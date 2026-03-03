@@ -833,7 +833,7 @@ The `streamBody` option has no effect when `mirrorBody` is false, and cannot be 
     
 !!! info "Supported Providers"
 
-    This service type can be defined currently with the [File](../../../install-configuration/providers/others/file.md) provider or [IngressRoute](../../../routing-configuration/kubernetes/crd/http/ingressroute.md).
+    This service type can be defined currently with the [File](../../../install-configuration/providers/others/file.md) provider, [IngressRoute](../../../routing-configuration/kubernetes/crd/http/ingressroute.md), or [Docker](../../../routing-configuration/other-providers/docker.md) labels.
 
 ```yaml tab="Structured (YAML)"
 ## Routing configuration

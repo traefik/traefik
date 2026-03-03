@@ -81,6 +81,26 @@ With Docker, Traefik can leverage labels attached to a container to generate rou
           - traefik.http.services.admin-service.loadbalancer.server.port=9000
     ```
 
+??? example "Configuring Mirroring with Docker Labels"
+
+    In this example, traffic is routed to `appv1` on port `8080`, while 10% of requests are mirrored to `appv2` on port `8081`:
+
+    ```yaml
+    services:
+      my-container:
+        # ...
+        labels:
+          - traefik.http.routers.my-router.rule=Host(`example.com`)
+          - traefik.http.routers.my-router.service=mirrored-api
+          - traefik.http.services.mirrored-api.mirroring.service=appv1
+          - traefik.http.services.mirrored-api.mirroring.mirrors[0].name=appv2
+          - traefik.http.services.mirrored-api.mirroring.mirrors[0].percent=10
+          - traefik.http.services.appv1.loadbalancer.server.port=8080
+          - traefik.http.services.appv2.loadbalancer.server.port=8081
+    ```
+
+    See [mirroring](../http/load-balancing/service.md#mirroring) for more information.
+
 ## Configuration Options
 
 !!! info "Labels"
@@ -202,6 +222,12 @@ you'd add the label `traefik.http.services.<name-of-your-choice>.loadbalancer.pa
 | <a id="opt-traefik-http-services-service-name-loadbalancer-sticky-cookie-samesite" href="#opt-traefik-http-services-service-name-loadbalancer-sticky-cookie-samesite" title="#opt-traefik-http-services-service-name-loadbalancer-sticky-cookie-samesite">`traefik.http.services.<service_name>.loadbalancer.sticky.cookie.samesite`</a> |  | `none` |
 | <a id="opt-traefik-http-services-service-name-loadbalancer-sticky-cookie-maxage" href="#opt-traefik-http-services-service-name-loadbalancer-sticky-cookie-maxage" title="#opt-traefik-http-services-service-name-loadbalancer-sticky-cookie-maxage">`traefik.http.services.<service_name>.loadbalancer.sticky.cookie.maxage`</a> |  | `42` |
 | <a id="opt-traefik-http-services-service-name-loadbalancer-responseforwarding-flushinterval" href="#opt-traefik-http-services-service-name-loadbalancer-responseforwarding-flushinterval" title="#opt-traefik-http-services-service-name-loadbalancer-responseforwarding-flushinterval">`traefik.http.services.<service_name>.loadbalancer.responseforwarding.flushinterval`</a> |  | `10` |
+| <a id="opt-traefik-http-services-service-name-mirroring-service" href="#opt-traefik-http-services-service-name-mirroring-service" title="#opt-traefik-http-services-service-name-mirroring-service">`traefik.http.services.<service_name>.mirroring.service`</a> | Sets the main service that receives the original traffic.<br/>See [mirroring](../http/load-balancing/service.md#mirroring) for more information. | `appv1` |
+| <a id="opt-traefik-http-services-service-name-mirroring-mirrorsn-name" href="#opt-traefik-http-services-service-name-mirroring-mirrorsn-name" title="#opt-traefik-http-services-service-name-mirroring-mirrorsn-name">`traefik.http.services.<service_name>.mirroring.mirrors[n].name`</a> | Sets the name of the nth mirror service. | `appv2` |
+| <a id="opt-traefik-http-services-service-name-mirroring-mirrorsn-percent" href="#opt-traefik-http-services-service-name-mirroring-mirrorsn-percent" title="#opt-traefik-http-services-service-name-mirroring-mirrorsn-percent">`traefik.http.services.<service_name>.mirroring.mirrors[n].percent`</a> | Sets the percentage of requests to mirror to the nth mirror service.<br/>Default value is `0`. | `10` |
+| <a id="opt-traefik-http-services-service-name-mirroring-mirrorbody" href="#opt-traefik-http-services-service-name-mirroring-mirrorbody" title="#opt-traefik-http-services-service-name-mirroring-mirrorbody">`traefik.http.services.<service_name>.mirroring.mirrorbody`</a> | Sets whether the request body is mirrored.<br/>Default value is `true`. | `false` |
+| <a id="opt-traefik-http-services-service-name-mirroring-maxbodysize" href="#opt-traefik-http-services-service-name-mirroring-maxbodysize" title="#opt-traefik-http-services-service-name-mirroring-maxbodysize">`traefik.http.services.<service_name>.mirroring.maxbodysize`</a> | Sets the maximum size allowed for the body of the request.<br/>If the body is larger, the request is not mirrored.<br/>Default value is `-1` (unlimited). | `1024` |
+| <a id="opt-traefik-http-services-service-name-mirroring-streambody" href="#opt-traefik-http-services-service-name-mirroring-streambody" title="#opt-traefik-http-services-service-name-mirroring-streambody">`traefik.http.services.<service_name>.mirroring.streambody`</a> | Sets whether the request body is streamed to the mirrors instead of being buffered.<br/>Default value is `false`. | `true` |
 
 ### Middleware
 
