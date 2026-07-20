@@ -1177,7 +1177,9 @@ func createRateLimitMiddleware(client *Client, namespace string, rateLimit *trae
 			rl.Redis.Password = refs.Add("/rateLimit/redis/password", rateLimit.Redis.Secret, "password", password)
 		}
 
-		rl.Redis.DenyOnError = rateLimit.Redis.DenyOnError
+		if rateLimit.Redis.DenyOnError != nil {
+			rl.Redis.DenyOnError = *rateLimit.Redis.DenyOnError
+		}
 	}
 
 	return rl, nil
