@@ -522,10 +522,10 @@ func TestHTTP3ECHHandshake(t *testing.T) {
 		ForwardedHeaders: &static.ForwardedHeaders{},
 		HTTP2:            &static.HTTP2Config{},
 		HTTP3:            &static.HTTP3Config{},
-	}, nil, nil)
+	}, nil, nil, nil)
 	require.NoError(t, err)
 
-	router, err := tcprouter.NewRouter(nil)
+	router, err := tcprouter.NewRouter(nil, "", nil)
 	require.NoError(t, err)
 
 	// The outer ClientHello carries the public name, so the ECH keys must live on its TLS config.
@@ -575,7 +575,7 @@ func TestHTTP3ECHHandshake(t *testing.T) {
 func TestHTTP3GetEncryptedClientHelloKeys(t *testing.T) {
 	expected := []tls.EncryptedClientHelloKey{{Config: []byte("config"), PrivateKey: []byte("key")}}
 
-	router, err := tcprouter.NewRouter(nil)
+	router, err := tcprouter.NewRouter(nil, "", nil)
 	require.NoError(t, err)
 	router.AddHTTPTLSConfig("public.example.com", &tls.Config{EncryptedClientHelloKeys: expected}, traefiktls.DefaultTLSConfigName)
 	router.SetHTTPSHandler(http.NotFoundHandler(), &tls.Config{})
