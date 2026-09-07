@@ -242,10 +242,15 @@ func (p *Provider) BuildConfiguration(ctx context.Context, client *Client) *dyna
 			continue
 		}
 
-		forwardAuth, err := createForwardAuthMiddleware(client, middleware.Namespace, middleware.Spec.ForwardAuth, refs)
+		forwardAuth, forwardAuthService, err := p.createForwardAuthMiddleware(ctxMid, client, middleware.Namespace, id+"-forwardauth-service", middleware.Spec.ForwardAuth, refs)
 		if err != nil {
 			logger.Error().Err(err).Msg("Error while reading forward auth middleware")
 			continue
+		}
+
+		if forwardAuthService != nil {
+			forwardAuthService.Metadata.Kubernetes.Sources.Add(dynamic.MakeKubernetesRef(middleware, "/spec/forwardAuth/service"))
+			addToConfig(log.Ctx(ctxMid), "service", forwardAuth.Service, conf.HTTP.Services, forwardAuthService)
 		}
 
 		errorPage, errorPageService, err := p.createErrorPageMiddleware(ctxMid, client, middleware.Namespace, id+"-errorpage-service", middleware.Spec.Errors)
@@ -1271,16 +1276,30 @@ func createRetryMiddleware(retry *traefikv1alpha1.Retry) (*dynamic.Retry, error)
 	return r, nil
 }
 
-func createForwardAuthMiddleware(k8sClient *Client, namespace string, auth *traefikv1alpha1.ForwardAuth, refs k8s.URNRefs) (*dynamic.ForwardAuth, error) {
+// createForwardAuthMiddleware builds the ForwardAuth dynamic configuration.
+// When the middleware references a service, it also returns the corresponding
+// dynamic service configuration, mirroring createErrorPageMiddleware.
+func (p *Provider) createForwardAuthMiddleware(ctx context.Context, client *Client, namespace, serviceKey string, auth *traefikv1alpha1.ForwardAuth, refs k8s.URNRefs) (*dynamic.ForwardAuth, *dynamic.Service, error) {
 	if auth == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	if len(auth.Address) == 0 {
-		return nil, errors.New("forward authentication requires an address")
+
+	if len(auth.Address) == 0 && auth.Service == nil {
+		return nil, nil, errors.New("forward authentication requires an address or a service")
+	}
+	if len(auth.Address) > 0 && auth.Service != nil {
+		return nil, nil, errors.New("forward authentication address and service options are mutually exclusive")
+	}
+	if auth.Service != nil && auth.TLS != nil {
+		return nil, nil, errors.New("forward authentication cannot use the tls option with a service, configure a ServersTransport on the service instead")
+	}
+	if len(auth.Path) > 0 && auth.Service == nil {
+		return nil, nil, errors.New("forward authentication path option requires the service option")
 	}
 
 	forwardAuth := &dynamic.ForwardAuth{
 		Address:                  auth.Address,
+		Path:                     auth.Path,
 		TrustForwardHeader:       auth.TrustForwardHeader,
 		AuthResponseHeaders:      auth.AuthResponseHeaders,
 		AuthResponseHeadersRegex: auth.AuthResponseHeadersRegex,
@@ -1308,17 +1327,17 @@ func createForwardAuthMiddleware(k8sClient *Client, namespace string, auth *trae
 		}
 
 		if len(auth.TLS.CASecret) > 0 {
-			caSecret, err := loadCASecret(namespace, auth.TLS.CASecret, k8sClient)
+			caSecret, err := loadCASecret(namespace, auth.TLS.CASecret, client)
 			if err != nil {
-				return nil, fmt.Errorf("failed to load auth ca secret: %w", err)
+				return nil, nil, fmt.Errorf("failed to load auth ca secret: %w", err)
 			}
 			forwardAuth.TLS.CA = caSecret
 		}
 
 		if len(auth.TLS.CertSecret) > 0 {
-			authSecretCert, authSecretKey, err := loadAuthTLSSecret(namespace, auth.TLS.CertSecret, k8sClient)
+			authSecretCert, authSecretKey, err := loadAuthTLSSecret(namespace, auth.TLS.CertSecret, client)
 			if err != nil {
-				return nil, fmt.Errorf("failed to load auth secret: %w", err)
+				return nil, nil, fmt.Errorf("failed to load auth secret: %w", err)
 			}
 			forwardAuth.TLS.Cert = refs.Add("/forwardAuth/tls/cert", auth.TLS.CertSecret, "tls.crt", authSecretCert)
 			forwardAuth.TLS.Key = refs.Add("/forwardAuth/tls/key", auth.TLS.CertSecret, "tls.key", authSecretKey)
@@ -1327,7 +1346,30 @@ func createForwardAuthMiddleware(k8sClient *Client, namespace string, auth *trae
 		forwardAuth.TLS.CAOptional = auth.TLS.CAOptional
 	}
 
-	return forwardAuth, nil
+	if auth.Service == nil {
+		return forwardAuth, nil, nil
+	}
+
+	cb := configBuilder{
+		client:                    client,
+		allowCrossNamespace:       p.AllowCrossNamespace,
+		allowExternalNameServices: p.AllowExternalNameServices,
+		allowEmptyServices:        p.AllowEmptyServices,
+		crossProviderNamespaces:   p.CrossProviderNamespaces,
+		nameBuilder:               p.nameBuilder,
+	}
+
+	serviceName, service, err := cb.nameAndService(ctx, namespace, auth.Service.LoadBalancerSpec, serviceKey)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	forwardAuth.Service = serviceName
+	if service != nil {
+		forwardAuth.Service = serviceKey
+	}
+
+	return forwardAuth, service, nil
 }
 
 func loadCASecret(namespace, secretName string, k8sClient *Client) (string, error) {
