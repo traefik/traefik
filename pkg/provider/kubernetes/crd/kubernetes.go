@@ -1178,7 +1178,7 @@ func createRateLimitMiddleware(client *Client, namespace string, rateLimit *trae
 		}
 
 		if rateLimit.Redis.DenyOnError != nil {
-			rl.Redis.DenyOnError = *rateLimit.Redis.DenyOnError
+			rl.Redis.DenyOnError = new(*rateLimit.Redis.DenyOnError)
 		}
 	}
 
