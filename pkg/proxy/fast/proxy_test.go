@@ -696,6 +696,99 @@ func TestResponseHeaderTimeout(t *testing.T) {
 	assert.Equal(t, http.StatusGatewayTimeout, res.Code)
 }
 
+// TestCloseConnOnRequestContextDone checks that the backend connection is closed when the request context is done
+// while the request waits for the backend, so the request goroutine and the connection do not wait for the backend.
+func TestCloseConnOnRequestContextDone(t *testing.T) {
+	testCases := []struct {
+		desc           string
+		writeHeaders   bool
+		expectedStatus int
+	}{
+		{
+			desc:           "waiting for the response headers",
+			expectedStatus: proxyhttputil.StatusClientClosedRequest,
+		},
+		{
+			// The response headers are already written to the client, the status does not change.
+			desc:           "waiting for the response body",
+			writeHeaders:   true,
+			expectedStatus: http.StatusOK,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			// The backend signals that it has the request, writes the headers when asked, and holds the request until the test ends.
+			received := make(chan struct{})
+			release := make(chan struct{})
+			backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				if test.writeHeaders {
+					rw.WriteHeader(http.StatusOK)
+					_ = http.NewResponseController(rw).Flush()
+				}
+				close(received)
+				<-release
+			}))
+			t.Cleanup(backend.Close)
+			t.Cleanup(func() { close(release) })
+
+			// The connection signals its close.
+			closed := make(chan struct{}, 1)
+			pool := newConnPool(1, 0, 0, func() (net.Conn, error) {
+				conn, err := net.Dial("tcp", backend.Listener.Addr().String())
+				if err != nil {
+					return nil, err
+				}
+				return closeNotifyingConn{Conn: conn, closed: closed}, nil
+			})
+			t.Cleanup(pool.Close)
+
+			proxy, err := NewReverseProxy(testhelpers.MustParseURL(backend.URL), nil, false, true, false, pool)
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			req := httptest.NewRequest(http.MethodGet, "/", http.NoBody).WithContext(ctx)
+			res := &headerNotifyingRecorder{ResponseRecorder: httptest.NewRecorder(), written: make(chan struct{})}
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				proxy.ServeHTTP(res, req)
+			}()
+
+			// The client goes away once the backend holds the request, or once the client has the headers the backend wrote.
+			ready := received
+			if test.writeHeaders {
+				ready = res.written
+			}
+			select {
+			case <-ready:
+			case <-time.After(10 * time.Second):
+				t.Fatal("request not received by the backend")
+			}
+			cancel()
+
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("request blocked waiting for the backend")
+			}
+
+			select {
+			case <-closed:
+			case <-time.After(10 * time.Second):
+				t.Fatal("backend connection not closed")
+			}
+
+			assert.Equal(t, test.expectedStatus, res.Code)
+			// The closed connection must not go back to the pool.
+			assert.Empty(t, pool.idleConns)
+		})
+	}
+}
+
 func TestNoContentLength(t *testing.T) {
 	backendListener, err := net.Listen("tcp", ":0")
 	require.NoError(t, err)
@@ -999,6 +1092,19 @@ func (c closeNotifyingConn) Close() error {
 	err := c.Conn.Close()
 	c.closed <- struct{}{}
 	return err
+}
+
+// headerNotifyingRecorder closes written once the response headers are written.
+type headerNotifyingRecorder struct {
+	*httptest.ResponseRecorder
+
+	once    sync.Once
+	written chan struct{}
+}
+
+func (r *headerNotifyingRecorder) WriteHeader(code int) {
+	r.ResponseRecorder.WriteHeader(code)
+	r.once.Do(func() { close(r.written) })
 }
 
 type transportManagerMock struct {
