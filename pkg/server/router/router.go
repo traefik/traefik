@@ -130,6 +130,11 @@ func (m *Manager) ParseRouterTree() {
 			continue
 		}
 
+		if router.OverrideEntryPointMiddlewares {
+			router.AddError(errors.New("non-root router cannot override entryPoint middlewares"), true)
+			continue
+		}
+
 		// Responding timeouts are set on one level only: the deadlines of a child router would silently replace its parent ones.
 		if router.RespondingTimeouts != nil && m.hasAncestorWithRespondingTimeouts(router, map[string]bool{routerName: true}) {
 			router.AddError(errors.New("router cannot have RespondingTimeouts configuration when a parent router has one"), true)

@@ -13,6 +13,16 @@ import (
 	"github.com/traefik/traefik/v3/pkg/types"
 )
 
+func TestDecodeOverrideEntryPointMiddlewares(t *testing.T) {
+	cfg, err := DecodeConfiguration(map[string]string{
+		"traefik.http.routers.test.overrideentrypointmiddlewares": "true",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, cfg.HTTP.Routers["test"])
+	assert.True(t, cfg.HTTP.Routers["test"].OverrideEntryPointMiddlewares)
+	assert.Empty(t, cfg.HTTP.Routers["test"].Middlewares)
+}
+
 func TestDecodeConfiguration(t *testing.T) {
 	labels := map[string]string{
 		"traefik.http.middlewares.Middleware0.addprefix.prefix":                                    "foobar",
@@ -1485,23 +1495,25 @@ func TestEncodeConfiguration(t *testing.T) {
 		"traefik.HTTP.Middlewares.Middleware20.Plugin.tomato.aaa":                                  "foo1",
 		"traefik.HTTP.Middlewares.Middleware20.Plugin.tomato.bbb":                                  "foo2",
 
-		"traefik.HTTP.Routers.Router0.EntryPoints":              "foobar, fiibar",
-		"traefik.HTTP.Routers.Router0.Middlewares":              "foobar, fiibar",
-		"traefik.HTTP.Routers.Router0.Priority":                 "42",
-		"traefik.HTTP.Routers.Router0.Rule":                     "foobar",
-		"traefik.HTTP.Routers.Router0.Service":                  "foobar",
-		"traefik.HTTP.Routers.Router0.TLS":                      "true",
-		"traefik.HTTP.Routers.Router0.Observability.AccessLogs": "true",
-		"traefik.HTTP.Routers.Router0.Observability.Tracing":    "true",
-		"traefik.HTTP.Routers.Router0.Observability.Metrics":    "true",
-		"traefik.HTTP.Routers.Router1.EntryPoints":              "foobar, fiibar",
-		"traefik.HTTP.Routers.Router1.Middlewares":              "foobar, fiibar",
-		"traefik.HTTP.Routers.Router1.Priority":                 "42",
-		"traefik.HTTP.Routers.Router1.Rule":                     "foobar",
-		"traefik.HTTP.Routers.Router1.Service":                  "foobar",
-		"traefik.HTTP.Routers.Router1.Observability.AccessLogs": "true",
-		"traefik.HTTP.Routers.Router1.Observability.Tracing":    "true",
-		"traefik.HTTP.Routers.Router1.Observability.Metrics":    "true",
+		"traefik.HTTP.Routers.Router0.EntryPoints":                   "foobar, fiibar",
+		"traefik.HTTP.Routers.Router0.Middlewares":                   "foobar, fiibar",
+		"traefik.HTTP.Routers.Router0.OverrideEntryPointMiddlewares": "false",
+		"traefik.HTTP.Routers.Router0.Priority":                      "42",
+		"traefik.HTTP.Routers.Router0.Rule":                          "foobar",
+		"traefik.HTTP.Routers.Router0.Service":                       "foobar",
+		"traefik.HTTP.Routers.Router0.TLS":                           "true",
+		"traefik.HTTP.Routers.Router0.Observability.AccessLogs":      "true",
+		"traefik.HTTP.Routers.Router0.Observability.Tracing":         "true",
+		"traefik.HTTP.Routers.Router0.Observability.Metrics":         "true",
+		"traefik.HTTP.Routers.Router1.EntryPoints":                   "foobar, fiibar",
+		"traefik.HTTP.Routers.Router1.Middlewares":                   "foobar, fiibar",
+		"traefik.HTTP.Routers.Router1.OverrideEntryPointMiddlewares": "false",
+		"traefik.HTTP.Routers.Router1.Priority":                      "42",
+		"traefik.HTTP.Routers.Router1.Rule":                          "foobar",
+		"traefik.HTTP.Routers.Router1.Service":                       "foobar",
+		"traefik.HTTP.Routers.Router1.Observability.AccessLogs":      "true",
+		"traefik.HTTP.Routers.Router1.Observability.Tracing":         "true",
+		"traefik.HTTP.Routers.Router1.Observability.Metrics":         "true",
 
 		"traefik.HTTP.Services.Service0.LoadBalancer.HealthCheck.Headers.name0":        "foobar",
 		"traefik.HTTP.Services.Service0.LoadBalancer.HealthCheck.Headers.name1":        "foobar",

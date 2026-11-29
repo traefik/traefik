@@ -20,6 +20,7 @@ func Test_buildConfiguration(t *testing.T) {
 		"traefik/http/routers/Router0/entryPoints/1":                                                 "foobar",
 		"traefik/http/routers/Router0/middlewares/0":                                                 "foobar",
 		"traefik/http/routers/Router0/middlewares/1":                                                 "foobar",
+		"traefik/http/routers/Router0/overrideEntryPointMiddlewares":                                 "true",
 		"traefik/http/routers/Router0/service":                                                       "foobar",
 		"traefik/http/routers/Router0/rule":                                                          "foobar",
 		"traefik/http/routers/Router0/priority":                                                      "42",
@@ -345,6 +346,7 @@ func Test_buildConfiguration(t *testing.T) {
 					},
 				},
 				"Router0": {
+					OverrideEntryPointMiddlewares: true,
 					EntryPoints: []string{
 						"foobar",
 						"foobar",

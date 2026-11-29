@@ -305,6 +305,7 @@ func (p *Provider) BuildConfiguration(ctx context.Context, client Client) *dynam
 			if rtConfig != nil && rtConfig.Router != nil {
 				rt.EntryPoints = rtConfig.Router.EntryPoints
 				rt.Middlewares = rtConfig.Router.Middlewares
+				rt.OverrideEntryPointMiddlewares = rtConfig.Router.OverrideEntryPointMiddlewares
 				rt.TLS = rtConfig.Router.TLS
 				rt.Observability = rtConfig.Router.Observability
 				rt.RespondingTimeouts = rtConfig.Router.RespondingTimeouts
@@ -789,6 +790,7 @@ func (p *Provider) loadRouter(rule netv1.IngressRule, pa netv1.HTTPIngressPath, 
 		rt.Priority = rtConfig.Router.Priority
 		rt.EntryPoints = rtConfig.Router.EntryPoints
 		rt.Middlewares = rtConfig.Router.Middlewares
+		rt.OverrideEntryPointMiddlewares = rtConfig.Router.OverrideEntryPointMiddlewares
 		rt.TLS = rtConfig.Router.TLS
 		rt.Observability = rtConfig.Router.Observability
 		rt.RespondingTimeouts = rtConfig.Router.RespondingTimeouts
