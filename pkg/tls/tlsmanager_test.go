@@ -115,6 +115,32 @@ func TestTLSInvalidStore(t *testing.T) {
 	}
 }
 
+func TestManager_Get_invalidDefaultCertificate(t *testing.T) {
+	tlsManager := NewManager(nil)
+	tlsManager.UpdateConfigs(t.Context(),
+		map[string]Store{
+			"default": {
+				DefaultCertificate: &Certificate{
+					CertFile: "/wrong",
+					KeyFile:  "/wrong",
+				},
+			},
+		},
+		map[string]Options{"default": {}},
+		nil,
+	)
+
+	config, err := tlsManager.Get("default", "default")
+	require.NoError(t, err)
+
+	var cert *tls.Certificate
+	require.NotPanics(t, func() {
+		cert, err = config.GetCertificate(&tls.ClientHelloInfo{ServerName: "unknown.localhost"})
+	})
+	require.NoError(t, err)
+	assert.Nil(t, cert)
+}
+
 func TestManager_Get(t *testing.T) {
 	dynamicConfigs := []*CertAndStores{{
 		CertFile: localhostCert,
