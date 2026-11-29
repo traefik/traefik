@@ -54,6 +54,9 @@ type Route struct {
 	// Middlewares defines the list of references to Middleware resources.
 	// More info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/kubernetes/crd/http/middleware/
 	Middlewares []MiddlewareRef `json:"middlewares,omitempty"`
+	// OverrideEntryPointMiddlewares replaces the EntryPoint middleware list with this route's list.
+	// An empty list skips all EntryPoint middlewares for this route.
+	OverrideEntryPointMiddlewares bool `json:"overrideEntryPointMiddlewares,omitempty"`
 	// Observability defines the observability configuration for a router.
 	// More info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/routing/observability/
 	Observability *RouterObservabilityConfig `json:"observability,omitempty"`
