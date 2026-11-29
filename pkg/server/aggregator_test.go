@@ -1295,6 +1295,48 @@ func Test_applyModel_tlsOptionsPerRouter(t *testing.T) {
 	assert.Equal(t, "opts@http", routers["bar@http"].TLS.ResolvedOptions)
 }
 
+func TestApplyModelEntryPointMiddlewares(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		override    bool
+		middlewares []string
+		wantWeb     []string
+		wantSecure  []string
+	}{
+		{name: "inherit", wantWeb: []string{"web@file"}, wantSecure: []string{"secure@file"}},
+		{name: "prepend", middlewares: []string{"one", "two"}, wantWeb: []string{"web@file", "one", "two"}, wantSecure: []string{"secure@file", "one", "two"}},
+		{name: "override with omitted list", override: true},
+		{name: "override with empty list", override: true, middlewares: []string{}, wantWeb: []string{}, wantSecure: []string{}},
+		{name: "replace", override: true, middlewares: []string{"two", "one"}, wantWeb: []string{"two", "one"}, wantSecure: []string{"two", "one"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			secure := &dynamic.Model{
+				Middlewares:                 []string{"secure@file"},
+				TLS:                         &dynamic.RouterTLSConfig{CertResolver: "resolver"},
+				DeniedEncodedPathCharacters: &dynamic.RouterDeniedEncodedPathCharacters{},
+				Observability:               dynamic.RouterObservabilityConfig{AccessLogs: new(false)},
+			}
+			cfg := applyModel(dynamic.Configuration{HTTP: &dynamic.HTTPConfiguration{
+				Models: map[string]*dynamic.Model{"web@internal": {Middlewares: []string{"web@file"}}, "secure@internal": secure},
+				Routers: map[string]*dynamic.Router{"test@file": {
+					EntryPoints: []string{"web", "secure"}, Middlewares: test.middlewares, OverrideEntryPointMiddlewares: test.override,
+				}},
+			}})
+
+			webRouter := cfg.HTTP.Routers["web-test@file"]
+			secureRouter := cfg.HTTP.Routers["secure-test@file"]
+			require.NotNil(t, webRouter)
+			require.NotNil(t, secureRouter)
+			assert.Equal(t, test.wantWeb, webRouter.Middlewares)
+			assert.Equal(t, test.wantSecure, secureRouter.Middlewares)
+			assert.Equal(t, secure.TLS, secureRouter.TLS)
+			assert.Equal(t, secure.DeniedEncodedPathCharacters, secureRouter.DeniedEncodedPathCharacters)
+			require.NotNil(t, secureRouter.Observability)
+			assert.Equal(t, secure.Observability.AccessLogs, secureRouter.Observability.AccessLogs)
+		})
+	}
+}
+
 func Test_resolveHTTPTLSOptions(t *testing.T) {
 	testCases := []struct {
 		desc              string
