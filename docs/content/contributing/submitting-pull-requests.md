@@ -95,6 +95,7 @@ Your PR will not be reviewed until these are green on the CI.
 * `make generate`
 * `make generate-crd`
 * `make test-gateway-api-conformance`
+* `make test-gateway-api-conformance-merged`
 * `make validate`
 * `make pull-images`
 * `make test`
@@ -205,7 +206,7 @@ here are some things you can do to move the process along:
 
 For more information on best practices, try these links:
 
-* [How to Write a Git Commit Message - Chris Beams](https://chris.beams.io/posts/git-commit/)
+* [How to Write a Git Commit Message - Chris Beams](https://chris.beams.io/git-commit)
 * [Distributed Git - Contributing to a Project (Commit Guidelines)](https://git-scm.com/book/en/v2/Distributed-Git-Contributing-to-a-Project)
 * [What’s with the 50/72 rule? - Preslav Rachev](https://preslav.me/2015/02/21/what-s-with-the-50-72-rule/)
 * [A Note About Git Commit Messages - Tim Pope](https://tbaggery.com/2008/04/19/a-note-about-git-commit-messages.html)

@@ -3,6 +3,7 @@ package ingressnginx
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -155,4 +156,109 @@ func TestApplyFromToWwwRedirect(t *testing.T) {
 			assert.Equal(t, test.expectedLoc, recorder.Header().Get("Location"))
 		})
 	}
+}
+
+func TestMakeTrailingGroupOptional(t *testing.T) {
+	testCases := []struct {
+		desc     string
+		path     string
+		expected string
+	}{
+		{
+			desc:     "trailing capture group",
+			path:     "/original/(.*)",
+			expected: "/original(?:/(.*))?",
+		},
+		{
+			desc:     "multiple groups wraps only the last one",
+			path:     "/foo/(bar)/(.*)",
+			expected: "/foo/(bar)(?:/(.*))?",
+		},
+		{
+			desc:     "path starting with a capture group is left unchanged",
+			path:     "/(.*)",
+			expected: "/(.*)",
+		},
+		{
+			desc:     "path starting with a capture group followed by another group is left unchanged",
+			path:     "/(something)(/.+)",
+			expected: "/(something)(/.+)",
+		},
+		{
+			desc:     "documented ingress-nginx rewrite pattern is left unchanged",
+			path:     "/something(/|$)(.*)",
+			expected: "/something(/|$)(.*)",
+		},
+		{
+			desc:     "literal after the group is left unchanged",
+			path:     "/foo/(.*)/bar",
+			expected: "/foo/(.*)/bar",
+		},
+		{
+			desc:     "escaped literal after the group is left unchanged",
+			path:     `/foo/(.*)\.json`,
+			expected: `/foo/(.*)\.json`,
+		},
+		{
+			desc:     "anchor after the group is left unchanged",
+			path:     "/foo/(.*)$",
+			expected: "/foo/(.*)$",
+		},
+		{
+			desc:     "nested groups closing at the end",
+			path:     "/foo/((a|b)/.*)",
+			expected: "/foo(?:/((a|b)/.*))?",
+		},
+		{
+			desc:     "unbalanced group is left unchanged",
+			path:     "/foo/((.*)",
+			expected: "/foo/((.*)",
+		},
+		{
+			desc:     "path without capture group",
+			path:     "/foo",
+			expected: "/foo",
+		},
+		{
+			desc:     "path with trailing slash",
+			path:     "/foo/",
+			expected: "/foo/",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			assert.Equal(t, test.expected, makeTrailingGroupOptional(test.path))
+		})
+	}
+}
+
+func TestApplyMiddlewaresUpstreamVhostAfterAuth(t *testing.T) {
+	conf := &dynamic.Configuration{
+		HTTP: &dynamic.HTTPConfiguration{
+			Routers:     make(map[string]*dynamic.Router),
+			Middlewares: make(map[string]*dynamic.Middleware),
+		},
+	}
+
+	loc := &location{
+		UpstreamVhost: &dynamic.UpstreamVHost{VHost: "svc.ns.svc.cluster.local:8084"},
+		SnippetAuth: &dynamic.Snippet{
+			Auth: &dynamic.Auth{
+				Address:       "http://oauth.ns.svc.cluster.local:4180/oauth2/auth",
+				AuthSigninURL: "https://$host/oauth2/start?rd=$escaped_request_uri",
+			},
+		},
+	}
+	rt := &dynamic.Router{EntryPoints: []string{"web"}, Service: "backend"}
+
+	p := &Provider{}
+	p.applyMiddlewares(&model{}, loc, "router", rt, conf)
+
+	require.Contains(t, rt.Middlewares, "router-snippet")
+	require.Contains(t, rt.Middlewares, "router-vhost")
+
+	assert.Less(t,
+		slices.Index(rt.Middlewares, "router-snippet"),
+		slices.Index(rt.Middlewares, "router-vhost"))
 }
