@@ -109,13 +109,9 @@ func (l *Listener) Close() error {
 // and a maximum of graceTimeout.
 // Then it forces close any session left.
 func (l *Listener) Shutdown(graceTimeout time.Duration) error {
-	l.mu.Lock()
-	if !l.accepting {
-		l.mu.Unlock()
+	if !l.stopAccepting() {
 		return nil
 	}
-	l.accepting = false
-	l.mu.Unlock()
 
 	retryInterval := min(closeRetryInterval, graceTimeout)
 	start := time.Now()
@@ -131,6 +127,21 @@ func (l *Listener) Shutdown(graceTimeout time.Duration) error {
 		time.Sleep(retryInterval)
 	}
 	return l.close()
+}
+
+// stopAccepting stops the listener accepting new sessions, and reports whether this call is the one that stopped it.
+// The listener is closed by that call's caller and by no other, which is what keeps close from being called twice.
+func (l *Listener) stopAccepting() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if !l.accepting {
+		return false
+	}
+
+	l.accepting = false
+
+	return true
 }
 
 // close should not be called more than once.
@@ -191,15 +202,11 @@ func (l *Listener) readLoop() {
 // Nothing reads the conn past such an error, so left open the listener would look alive and serve nothing:
 // its sessions would hang, and Accept would never return.
 func (l *Listener) fail(err error) {
-	l.mu.Lock()
-	if !l.accepting {
+	if !l.stopAccepting() {
 		// Shutdown is under way or done, and closes the listener itself:
 		// the error is the conn being closed, or is about to be moot.
-		l.mu.Unlock()
 		return
 	}
-	l.accepting = false
-	l.mu.Unlock()
 
 	log.Error().Err(err).Stringer("address", l.pConn.LocalAddr()).Msg("Error while reading UDP packets, closing the listener")
 
