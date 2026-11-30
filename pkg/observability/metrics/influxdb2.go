@@ -22,6 +22,8 @@ var (
 	influxDB2Ticker *time.Ticker
 	influxDB2Store  *influx.Influx
 	influxDB2Client influxdb2.Client
+
+	influxDB2CounterFlusher *counterFlusher
 )
 
 const (
@@ -83,10 +85,12 @@ func RegisterInfluxDB2(ctx context.Context, config *otypes.InfluxDB2) Registry {
 		)
 
 		influxDB2Ticker = time.NewTicker(time.Duration(config.PushInterval))
+		influxDB2CounterFlusher = &counterFlusher{}
+		flushedTicks := influxDB2CounterFlusher.flushOnTick(ctx, influxDB2Ticker.C)
 
 		safe.Go(func() {
 			wc := influxDB2Client.WriteAPIBlocking(config.Org, config.Bucket)
-			influxDB2Store.WriteLoop(ctx, influxDB2Ticker.C, influxDB2Writer{wc: wc})
+			influxDB2Store.WriteLoop(ctx, flushedTicks, influxDB2Writer{wc: wc})
 		})
 	}
 
@@ -132,10 +136,10 @@ func RegisterInfluxDB2(ctx context.Context, config *otypes.InfluxDB2) Registry {
 		registry.routerTCPTLSConnectionsCounter = influxDB2Store.NewCounter(influxDBRouterTCPTLSConnsName)
 		registry.routerTCPOpenConnectionsGauge = newStatefulGauge(influxDB2Store.NewGauge(influxDBRouterTCPOpenConnsName), false)
 		registry.routerTCPTLSOpenConnectionsGauge = newStatefulGauge(influxDB2Store.NewGauge(influxDBRouterTCPTLSOpenConnsName), false)
-		registry.routerTCPReceivedBytesCounter = influxDB2Store.NewCounter(influxDBRouterTCPReceivedBytesName)
-		registry.routerTCPTLSReceivedBytesCounter = influxDB2Store.NewCounter(influxDBRouterTCPTLSReceivedBytesName)
-		registry.routerTCPSentBytesCounter = influxDB2Store.NewCounter(influxDBRouterTCPSentBytesName)
-		registry.routerTCPTLSSentBytesCounter = influxDB2Store.NewCounter(influxDBRouterTCPTLSSentBytesName)
+		registry.routerTCPReceivedBytesCounter = newAggregatedCounter(influxDB2Store.NewCounter(influxDBRouterTCPReceivedBytesName), influxDB2CounterFlusher)
+		registry.routerTCPTLSReceivedBytesCounter = newAggregatedCounter(influxDB2Store.NewCounter(influxDBRouterTCPTLSReceivedBytesName), influxDB2CounterFlusher)
+		registry.routerTCPSentBytesCounter = newAggregatedCounter(influxDB2Store.NewCounter(influxDBRouterTCPSentBytesName), influxDB2CounterFlusher)
+		registry.routerTCPTLSSentBytesCounter = newAggregatedCounter(influxDB2Store.NewCounter(influxDBRouterTCPTLSSentBytesName), influxDB2CounterFlusher)
 		registry.routerTCPConnectionDurationHistogram, _ = NewHistogramWithScale(influxDB2Store.NewHistogram(influxDBRouterTCPConnDurationName), time.Second)
 		registry.routerTCPTLSConnectionDurationHistogram, _ = NewHistogramWithScale(influxDB2Store.NewHistogram(influxDBRouterTCPTLSConnDurationName), time.Second)
 	}
@@ -156,6 +160,7 @@ func StopInfluxDB2() {
 	influxDB2Ticker = nil
 
 	influxDB2Store = nil
+	influxDB2CounterFlusher = nil
 }
 
 // newInfluxDB2Client creates an influxdb2.Client.

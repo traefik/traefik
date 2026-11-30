@@ -14,6 +14,8 @@ import (
 var (
 	statsdClient *statsd.Statsd
 	statsdTicker *time.Ticker
+
+	statsdCounterFlusher *counterFlusher
 )
 
 const (
@@ -65,7 +67,8 @@ func RegisterStatsd(ctx context.Context, config *otypes.Statsd) Registry {
 	statsdClient = statsd.New(config.Prefix+".", logs.NewGoKitWrapper(*log.Ctx(ctx)))
 
 	if statsdTicker == nil {
-		statsdTicker = initStatsdTicker(ctx, config)
+		statsdCounterFlusher = &counterFlusher{}
+		statsdTicker = initStatsdTicker(ctx, config, statsdCounterFlusher)
 	}
 
 	registry := &standardRegistry{
@@ -110,10 +113,10 @@ func RegisterStatsd(ctx context.Context, config *otypes.Statsd) Registry {
 		registry.routerTCPTLSConnectionsCounter = statsdClient.NewCounter(statsdRouterTCPTLSConnsName, 1.0)
 		registry.routerTCPOpenConnectionsGauge = newStatefulGauge(statsdClient.NewGauge(statsdRouterTCPOpenConnsName), true)
 		registry.routerTCPTLSOpenConnectionsGauge = newStatefulGauge(statsdClient.NewGauge(statsdRouterTCPTLSOpenConnsName), true)
-		registry.routerTCPReceivedBytesCounter = statsdClient.NewCounter(statsdRouterTCPReceivedBytesName, 1.0)
-		registry.routerTCPTLSReceivedBytesCounter = statsdClient.NewCounter(statsdRouterTCPTLSReceivedBytesName, 1.0)
-		registry.routerTCPSentBytesCounter = statsdClient.NewCounter(statsdRouterTCPSentBytesName, 1.0)
-		registry.routerTCPTLSSentBytesCounter = statsdClient.NewCounter(statsdRouterTCPTLSSentBytesName, 1.0)
+		registry.routerTCPReceivedBytesCounter = newAggregatedCounter(statsdClient.NewCounter(statsdRouterTCPReceivedBytesName, 1.0), statsdCounterFlusher)
+		registry.routerTCPTLSReceivedBytesCounter = newAggregatedCounter(statsdClient.NewCounter(statsdRouterTCPTLSReceivedBytesName, 1.0), statsdCounterFlusher)
+		registry.routerTCPSentBytesCounter = newAggregatedCounter(statsdClient.NewCounter(statsdRouterTCPSentBytesName, 1.0), statsdCounterFlusher)
+		registry.routerTCPTLSSentBytesCounter = newAggregatedCounter(statsdClient.NewCounter(statsdRouterTCPTLSSentBytesName, 1.0), statsdCounterFlusher)
 		registry.routerTCPConnectionDurationHistogram, _ = NewHistogramWithScale(statsdClient.NewTiming(statsdRouterTCPConnDurationName, 1.0), time.Millisecond)
 		registry.routerTCPTLSConnectionDurationHistogram, _ = NewHistogramWithScale(statsdClient.NewTiming(statsdRouterTCPTLSConnDurationName, 1.0), time.Millisecond)
 	}
@@ -122,7 +125,7 @@ func RegisterStatsd(ctx context.Context, config *otypes.Statsd) Registry {
 }
 
 // initStatsdTicker initializes metrics pusher and creates a statsdClient if not created already.
-func initStatsdTicker(ctx context.Context, config *otypes.Statsd) *time.Ticker {
+func initStatsdTicker(ctx context.Context, config *otypes.Statsd, flusher *counterFlusher) *time.Ticker {
 	address := config.Address
 	if len(address) == 0 {
 		address = "localhost:8125"
@@ -131,7 +134,7 @@ func initStatsdTicker(ctx context.Context, config *otypes.Statsd) *time.Ticker {
 	report := time.NewTicker(time.Duration(config.PushInterval))
 
 	safe.Go(func() {
-		statsdClient.SendLoop(ctx, report.C, "udp", address)
+		statsdClient.SendLoop(ctx, flusher.flushOnTick(ctx, report.C), "udp", address)
 	})
 
 	return report
@@ -143,4 +146,5 @@ func StopStatsd() {
 		statsdTicker.Stop()
 	}
 	statsdTicker = nil
+	statsdCounterFlusher = nil
 }
