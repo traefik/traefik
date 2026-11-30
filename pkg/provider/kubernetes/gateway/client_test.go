@@ -7,12 +7,14 @@ import (
 	"io"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	certificatesv1 "k8s.io/api/certificates/v1"
+	corev1 "k8s.io/api/core/v1"
 	kerror "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -95,6 +97,55 @@ func TestWatchAll_clusterTrustBundleChecksError(t *testing.T) {
 			assert.Contains(t, client.factoryNamespace.WaitForCacheSync(stopCh), reflect.TypeFor[*certificatesv1.ClusterTrustBundle]())
 		})
 	}
+}
+
+func TestClientIgnoresHelmOwnedConfigMaps(t *testing.T) {
+	configMap := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "default",
+			Name:      "configmap",
+		},
+	}
+	helmConfigMap := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "default",
+			Name:      "helm-configmap",
+			Labels: map[string]string{
+				"owner": "helm",
+			},
+		},
+	}
+
+	kubeClient := kubefake.NewClientset(helmConfigMap, configMap)
+	client := NewClient(&Provider{}, kubeClient, newGatewaySimpleClientSet(t))
+
+	stopCh := make(chan struct{})
+	t.Cleanup(func() { close(stopCh) })
+
+	eventCh, err := client.WatchAll(t.Context(), nil, stopCh)
+	require.NoError(t, err)
+
+	select {
+	case event := <-eventCh:
+		cm, ok := event.(*corev1.ConfigMap)
+		require.True(t, ok)
+
+		assert.NotEqual(t, "helm-configmap", cm.Name)
+	case <-time.After(50 * time.Millisecond):
+		assert.Fail(t, "expected to receive event for configmap")
+	}
+
+	select {
+	case <-eventCh:
+		assert.Fail(t, "received more than one event")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	_, err = client.GetConfigMap("default", "configmap")
+	require.NoError(t, err)
+
+	_, err = client.GetConfigMap("default", "helm-configmap")
+	assert.True(t, kerror.IsNotFound(err))
 }
 
 func Test_newWatchErrorHandler(t *testing.T) {

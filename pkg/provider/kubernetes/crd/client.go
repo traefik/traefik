@@ -39,9 +39,10 @@ type Client struct {
 	clusterScopeFactory         kinformers.SharedInformerFactory
 	disableClusterScopeInformer bool
 
-	factoriesCrd    map[string]traefikinformers.SharedInformerFactory
-	factoriesKube   map[string]kinformers.SharedInformerFactory
-	factoriesSecret map[string]kinformers.SharedInformerFactory
+	factoriesCrd       map[string]traefikinformers.SharedInformerFactory
+	factoriesKube      map[string]kinformers.SharedInformerFactory
+	factoriesSecret    map[string]kinformers.SharedInformerFactory
+	factoriesConfigMap map[string]kinformers.SharedInformerFactory
 
 	labelSelector string
 
@@ -57,6 +58,7 @@ func NewClient(provider *Provider, csKube kclientset.Interface, csCrd traefikcli
 		factoriesCrd:                make(map[string]traefikinformers.SharedInformerFactory),
 		factoriesKube:               make(map[string]kinformers.SharedInformerFactory),
 		factoriesSecret:             make(map[string]kinformers.SharedInformerFactory),
+		factoriesConfigMap:          make(map[string]kinformers.SharedInformerFactory),
 		labelSelector:               provider.LabelSelector,
 		disableClusterScopeInformer: provider.DisableClusterScopeResources,
 	}
@@ -138,10 +140,6 @@ func (c *Client) WatchAll(namespaces []string, stopCh <-chan struct{}) (<-chan a
 		if err != nil {
 			return nil, err
 		}
-		_, err = factoryKube.Core().V1().ConfigMaps().Informer().AddEventHandler(eventHandler)
-		if err != nil {
-			return nil, err
-		}
 
 		factorySecret := kinformers.NewSharedInformerFactoryWithOptions(c.csKube, resyncPeriod, kinformers.WithNamespace(ns), kinformers.WithTweakListOptions(notOwnedByHelm), kinformers.WithTransform(k8s.StripManagedFields))
 		_, err = factorySecret.Core().V1().Secrets().Informer().AddEventHandler(eventHandler)
@@ -149,15 +147,23 @@ func (c *Client) WatchAll(namespaces []string, stopCh <-chan struct{}) (<-chan a
 			return nil, err
 		}
 
+		factoryConfigMap := kinformers.NewSharedInformerFactoryWithOptions(c.csKube, resyncPeriod, kinformers.WithNamespace(ns), kinformers.WithTweakListOptions(notOwnedByHelm), kinformers.WithTransform(k8s.StripManagedFieldsAndSetGVK(kscheme.Scheme)))
+		_, err = factoryConfigMap.Core().V1().ConfigMaps().Informer().AddEventHandler(eventHandler)
+		if err != nil {
+			return nil, err
+		}
+
 		c.factoriesCrd[ns] = factoryCrd
 		c.factoriesKube[ns] = factoryKube
 		c.factoriesSecret[ns] = factorySecret
+		c.factoriesConfigMap[ns] = factoryConfigMap
 	}
 
 	for _, ns := range namespaces {
 		c.factoriesCrd[ns].Start(stopCh)
 		c.factoriesKube[ns].Start(stopCh)
 		c.factoriesSecret[ns].Start(stopCh)
+		c.factoriesConfigMap[ns].Start(stopCh)
 	}
 
 	for _, ns := range namespaces {
@@ -174,6 +180,12 @@ func (c *Client) WatchAll(namespaces []string, stopCh <-chan struct{}) (<-chan a
 		}
 
 		for t, ok := range c.factoriesSecret[ns].WaitForCacheSync(stopCh) {
+			if !ok {
+				return nil, fmt.Errorf("timed out waiting for controller caches to sync %s in namespace %q", t.String(), ns)
+			}
+		}
+
+		for t, ok := range c.factoriesConfigMap[ns].WaitForCacheSync(stopCh) {
 			if !ok {
 				return nil, fmt.Errorf("timed out waiting for controller caches to sync %s in namespace %q", t.String(), ns)
 			}
@@ -396,7 +408,7 @@ func (c *Client) GetConfigMap(namespace, name string) (*corev1.ConfigMap, bool, 
 		return nil, false, fmt.Errorf("failed to get config map %s/%s: namespace is not within watched namespaces", namespace, name)
 	}
 
-	configMap, err := c.factoriesKube[c.lookupNamespace(namespace)].Core().V1().ConfigMaps().Lister().ConfigMaps(namespace).Get(name)
+	configMap, err := c.factoriesConfigMap[c.lookupNamespace(namespace)].Core().V1().ConfigMaps().Lister().ConfigMaps(namespace).Get(name)
 	exist, err := translateNotFoundError(err)
 	return configMap, exist, err
 }
