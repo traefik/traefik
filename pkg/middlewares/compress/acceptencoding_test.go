@@ -1,6 +1,7 @@
 package compress
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -262,6 +263,46 @@ func Test_parseAcceptEncoding(t *testing.T) {
 				{Type: identityName, Weight: 0.5},
 			},
 			assertWeight: assert.True,
+		},
+		{
+			desc:   "duplicates keep the highest weight",
+			values: []string{"gzip;q=0.2, br;q=0.5, gzip;q=0.7", "gzip;q=0.1, br, br;q=0.3"},
+			expected: []Encoding{
+				{Type: gzipName, Weight: 0.7},
+				{Type: brotliName, Weight: 1},
+			},
+		},
+		{
+			desc:   "duplicates with zero weight are ignored",
+			values: []string{"gzip, gzip;q=0"},
+			expected: []Encoding{
+				{Type: gzipName, Weight: 1},
+			},
+		},
+		{
+			desc:     "many repeated tokens",
+			values:   []string{strings.Repeat("identity,", 1000), strings.Repeat("br,", 1000)},
+			expected: []Encoding{{Type: identityName, Weight: 1}, {Type: brotliName, Weight: 1}},
+		},
+		{
+			desc:     "whitespace around tokens and parameters",
+			values:   []string{" gzip ; q=0.5 ,\tbr\t;\tq=0.4\t, , "},
+			expected: []Encoding{{Type: gzipName, Weight: 0.5}, {Type: brotliName, Weight: 0.4}},
+		},
+		{
+			desc:     "invalid weights are not acceptable",
+			values:   []string{"gzip;q=x, br;q=2, zstd;q=-1, *;q=0.1234, identity;q=1.01"},
+			expected: nil,
+		},
+		{
+			desc:     "valid weight forms",
+			values:   []string{"gzip;q=1.000, br;q=0., zstd;q=0.001, *;q=1."},
+			expected: []Encoding{{Type: gzipName, Weight: 1}, {Type: zstdName, Weight: 0.001}, {Type: wildcardName, Weight: 1}},
+		},
+		{
+			desc:     "unknown parameter keeps the default weight",
+			values:   []string{"gzip;level=1"},
+			expected: []Encoding{{Type: gzipName, Weight: 1}},
 		},
 	}
 
