@@ -949,12 +949,12 @@ func TestLoadHTTPRoutes(t *testing.T) {
 								},
 							},
 						},
-						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb": {
+						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-e0152e56ab1220f750dc": {
 							ParentRefs: []string{
 								"listener-web-http-5b3226d4ebd42b7200f1",
 								"listener-web-http-example-com-e7b9da953ca48d642d6b",
 							},
-							Service:    "httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb-wrr",
+							Service:    "httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-e0152e56ab1220f750dc-wrr",
 							Rule:       `Path("/catchall")`,
 							Priority:   100001,
 							RuleSyntax: "default",
@@ -969,9 +969,9 @@ func TestLoadHTTPRoutes(t *testing.T) {
 								},
 							},
 						},
-						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b": {
+						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-de6416ce06f711b86c97": {
 							ParentRefs: []string{"listener-web-http-abc-example-com-05dd4f497bcb27f2cdca"},
-							Service:    "httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b-wrr",
+							Service:    "httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-de6416ce06f711b86c97-wrr",
 							Rule:       `Host("abc.example.com") && Path("/precise")`,
 							Priority:   100016,
 							RuleSyntax: "default",
@@ -1030,11 +1030,11 @@ func TestLoadHTTPRoutes(t *testing.T) {
 					},
 					Middlewares: map[string]*dynamic.Middleware{},
 					Services: map[string]*dynamic.Service{
-						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb-wrr": {
+						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-e0152e56ab1220f750dc-wrr": {
 							Weighted: &dynamic.WeightedRoundRobin{
 								Services: []dynamic.WRRService{
 									{
-										Name:   "httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb-svc-default-whoami-0",
+										Name:   "httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-e0152e56ab1220f750dc-svc-default-whoami-0",
 										Weight: new(1),
 									},
 								},
@@ -1048,7 +1048,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 								},
 							},
 						},
-						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb-svc-default-whoami-0": {
+						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-e0152e56ab1220f750dc-svc-default-whoami-0": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy: dynamic.BalancerStrategyWRR,
 								Servers: []dynamic.Server{
@@ -1072,11 +1072,11 @@ func TestLoadHTTPRoutes(t *testing.T) {
 								},
 							},
 						},
-						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b-wrr": {
+						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-de6416ce06f711b86c97-wrr": {
 							Weighted: &dynamic.WeightedRoundRobin{
 								Services: []dynamic.WRRService{
 									{
-										Name:   "httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b-svc-default-whoami-0",
+										Name:   "httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-de6416ce06f711b86c97-svc-default-whoami-0",
 										Weight: new(1),
 									},
 								},
@@ -1090,7 +1090,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 								},
 							},
 						},
-						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b-svc-default-whoami-0": {
+						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-de6416ce06f711b86c97-svc-default-whoami-0": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy: dynamic.BalancerStrategyWRR,
 								Servers: []dynamic.Server{
@@ -1249,9 +1249,9 @@ func TestLoadHTTPRoutes(t *testing.T) {
 								},
 							},
 						},
-						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb": {
+						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-e0152e56ab1220f750dc": {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
-							Service:    "httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb-wrr",
+							Service:    "httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-e0152e56ab1220f750dc-wrr",
 							Rule:       `Path("/catchall")`,
 							Priority:   100001,
 							RuleSyntax: "default",
@@ -1266,9 +1266,9 @@ func TestLoadHTTPRoutes(t *testing.T) {
 								},
 							},
 						},
-						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b": {
+						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-de6416ce06f711b86c97": {
 							ParentRefs: []string{"listener-web-http-abc-example-com-05dd4f497bcb27f2cdca"},
-							Service:    "httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b-wrr",
+							Service:    "httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-de6416ce06f711b86c97-wrr",
 							Rule:       `Host("abc.example.com") && Path("/precise")`,
 							Priority:   100016,
 							RuleSyntax: "default",
@@ -1306,11 +1306,11 @@ func TestLoadHTTPRoutes(t *testing.T) {
 					},
 					Middlewares: map[string]*dynamic.Middleware{},
 					Services: map[string]*dynamic.Service{
-						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb-wrr": {
+						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-e0152e56ab1220f750dc-wrr": {
 							Weighted: &dynamic.WeightedRoundRobin{
 								Services: []dynamic.WRRService{
 									{
-										Name:   "httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb-svc-default-whoami-0",
+										Name:   "httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-e0152e56ab1220f750dc-svc-default-whoami-0",
 										Weight: new(1),
 									},
 								},
@@ -1324,7 +1324,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 								},
 							},
 						},
-						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb-svc-default-whoami-0": {
+						"httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-e0152e56ab1220f750dc-svc-default-whoami-0": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy: dynamic.BalancerStrategyWRR,
 								Servers: []dynamic.Server{
@@ -1348,11 +1348,11 @@ func TestLoadHTTPRoutes(t *testing.T) {
 								},
 							},
 						},
-						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b-wrr": {
+						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-de6416ce06f711b86c97-wrr": {
 							Weighted: &dynamic.WeightedRoundRobin{
 								Services: []dynamic.WRRService{
 									{
-										Name:   "httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b-svc-default-whoami-0",
+										Name:   "httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-de6416ce06f711b86c97-svc-default-whoami-0",
 										Weight: new(1),
 									},
 								},
@@ -1366,7 +1366,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 								},
 							},
 						},
-						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b-svc-default-whoami-0": {
+						"httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-de6416ce06f711b86c97-svc-default-whoami-0": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy: dynamic.BalancerStrategyWRR,
 								Servers: []dynamic.Server{
@@ -18576,8 +18576,8 @@ func TestLoadMixedRoutes(t *testing.T) {
 			expected: &dynamic.Configuration{
 				HTTP: &dynamic.HTTPConfiguration{
 					Routers: map[string]*dynamic.Router{
-						"httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-ba3a418469df6d6c8b5a": {
-							Service: "httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-ba3a418469df6d6c8b5a-wrr",
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-90ebd7bda70c76f3a72f": {
+							Service: "httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-90ebd7bda70c76f3a72f-wrr",
 							Rule:    `Host("baz.example.com") && Path("/bar")`,
 							ParentRefs: []string{
 								"listener-websecure-https-baz-example-com-dd68422a9ac9bfc6c47e",
@@ -18613,7 +18613,7 @@ func TestLoadMixedRoutes(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-ba3a418469df6d6c8b5a-svc-default-whoami-0": {
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-90ebd7bda70c76f3a72f-svc-default-whoami-0": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Servers: []dynamic.Server{
 									{
@@ -18641,11 +18641,11 @@ func TestLoadMixedRoutes(t *testing.T) {
 								},
 							},
 						},
-						"httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-ba3a418469df6d6c8b5a-wrr": {
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-90ebd7bda70c76f3a72f-wrr": {
 							Weighted: &dynamic.WeightedRoundRobin{
 								Services: []dynamic.WRRService{
 									{
-										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-ba3a418469df6d6c8b5a-svc-default-whoami-0",
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-90ebd7bda70c76f3a72f-svc-default-whoami-0",
 										Weight: new(1),
 									},
 								},
@@ -19981,6 +19981,74 @@ func Test_loadRoutes_multipleGatewaysParentRefs(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, gateway.Status.Listeners, 1)
 			assert.Equal(t, int32(1), gateway.Status.Listeners[0].AttachedRoutes)
+		})
+	}
+}
+
+func Test_loadHTTPAndGRPCRoutes_overlappingListeners(t *testing.T) {
+	testCases := []struct {
+		desc        string
+		reverse     bool
+		sectionName *gatev1.SectionName
+	}{
+		{desc: "narrow listener first"},
+		{desc: "broad listener first", reverse: true},
+		{desc: "explicit section name", sectionName: new(gatev1.SectionName("narrow"))},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			k8sObjects, gwObjects := readResources(t, []string{"services.yml", "mixed/with_overlapping_https_listeners.yml"})
+			k8sObjects = append(k8sObjects, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "listener-cert", Namespace: "default"},
+				Type:       corev1.SecretTypeTLS,
+				Data:       map[string][]byte{corev1.TLSCertKey: []byte(listenerCert), corev1.TLSPrivateKeyKey: []byte(listenerKey)},
+			})
+			for _, obj := range gwObjects {
+				switch obj := obj.(type) {
+				case *gatev1.Gateway:
+					if test.reverse {
+						slices.Reverse(obj.Spec.Listeners)
+					}
+				case *gatev1.HTTPRoute:
+					obj.Spec.ParentRefs[0].SectionName = test.sectionName
+				case *gatev1.GRPCRoute:
+					obj.Spec.ParentRefs[0].SectionName = test.sectionName
+				}
+			}
+
+			client := NewClient(&Provider{}, kubefake.NewClientset(k8sObjects...), newGatewaySimpleClientSet(t, gwObjects...))
+			eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+			require.NoError(t, err)
+			<-eventCh
+
+			p := Provider{
+				EntryPoints: map[string]Entrypoint{"websecure": {Address: ":443"}},
+				k8sClient:   client,
+			}
+			conf, _, err := p.BuildConfiguration(t.Context())
+			require.NoError(t, err)
+
+			wantParents := []string{`Host("**.sub.example.com")`}
+			if test.sectionName == nil {
+				wantParents = append(wantParents, `(Host("**.example.com")) && !(Host("**.sub.example.com"))`)
+			}
+			for _, hostname := range []string{"app.sub.example.com", "grpc.sub.example.com"} {
+				t.Run(hostname, func(t *testing.T) {
+					var parents []string
+					for _, router := range conf.HTTP.Routers {
+						if !strings.Contains(router.Rule, `Host("`+hostname+`")`) {
+							continue
+						}
+						require.Contains(t, conf.HTTP.Services, router.Service)
+						for _, name := range router.ParentRefs {
+							require.Contains(t, conf.HTTP.Routers, name)
+							parents = append(parents, conf.HTTP.Routers[name].Rule)
+						}
+					}
+					assert.ElementsMatch(t, wantParents, parents)
+				})
+			}
 		})
 	}
 }
