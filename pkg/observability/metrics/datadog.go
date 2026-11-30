@@ -79,7 +79,7 @@ func RegisterDatadog(ctx context.Context, config *otypes.Datadog) Registry {
 	datadogLogger := logs.NewGoKitWrapper(log.Logger.With().Str(logs.MetricsProviderName, "datadog").Logger())
 	datadogClient = dogstatsd.New(config.Prefix+".", datadogLogger)
 
-	flusher := &counterFlusher{}
+	flusher := &bufferedCounterFlusher{}
 	initDatadogClient(ctx, config, datadogLogger, flusher)
 
 	registry := &standardRegistry{
@@ -124,10 +124,10 @@ func RegisterDatadog(ctx context.Context, config *otypes.Datadog) Registry {
 		registry.routerTCPTLSConnectionsCounter = datadogClient.NewCounter(ddRouterTCPTLSConnsName, 1.0)
 		registry.routerTCPOpenConnectionsGauge = datadogClient.NewGauge(ddRouterTCPOpenConnsName)
 		registry.routerTCPTLSOpenConnectionsGauge = datadogClient.NewGauge(ddRouterTCPTLSOpenConnsName)
-		registry.routerTCPReceivedBytesCounter = newAggregatedCounter(datadogClient.NewCounter(ddRouterTCPReceivedBytesName, 1.0), flusher)
-		registry.routerTCPTLSReceivedBytesCounter = newAggregatedCounter(datadogClient.NewCounter(ddRouterTCPTLSReceivedBytesName, 1.0), flusher)
-		registry.routerTCPSentBytesCounter = newAggregatedCounter(datadogClient.NewCounter(ddRouterTCPSentBytesName, 1.0), flusher)
-		registry.routerTCPTLSSentBytesCounter = newAggregatedCounter(datadogClient.NewCounter(ddRouterTCPTLSSentBytesName, 1.0), flusher)
+		registry.routerTCPReceivedBytesCounter = newBufferedCounter(datadogClient.NewCounter(ddRouterTCPReceivedBytesName, 1.0), flusher)
+		registry.routerTCPTLSReceivedBytesCounter = newBufferedCounter(datadogClient.NewCounter(ddRouterTCPTLSReceivedBytesName, 1.0), flusher)
+		registry.routerTCPSentBytesCounter = newBufferedCounter(datadogClient.NewCounter(ddRouterTCPSentBytesName, 1.0), flusher)
+		registry.routerTCPTLSSentBytesCounter = newBufferedCounter(datadogClient.NewCounter(ddRouterTCPTLSSentBytesName, 1.0), flusher)
 		registry.routerTCPConnectionDurationHistogram, _ = NewHistogramWithScale(datadogClient.NewHistogram(ddRouterTCPConnDurationName, 1.0), time.Second)
 		registry.routerTCPTLSConnectionDurationHistogram, _ = NewHistogramWithScale(datadogClient.NewHistogram(ddRouterTCPTLSConnDurationName, 1.0), time.Second)
 	}
@@ -135,7 +135,7 @@ func RegisterDatadog(ctx context.Context, config *otypes.Datadog) Registry {
 	return registry
 }
 
-func initDatadogClient(ctx context.Context, config *otypes.Datadog, logger gokitlog.LoggerFunc, flusher *counterFlusher) {
+func initDatadogClient(ctx context.Context, config *otypes.Datadog, logger gokitlog.LoggerFunc, flusher *bufferedCounterFlusher) {
 	network, address := parseDatadogAddress(config.Address)
 
 	ctx, datadogLoopCancelFunc = context.WithCancel(ctx)
