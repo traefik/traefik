@@ -32,10 +32,11 @@ type aggregatedCounter struct {
 type counterMetric struct {
 	counter metrics.Counter
 
-	mu sync.Mutex
 	// The label sets are keyed by their joined label values.
 	// They are never removed, as the connections still open may hold them.
-	values map[string]*counterValue
+	// A label set is stored once and then loaded by every connection given its labels,
+	// which a sync.Map does without the connections contending on a lock.
+	values sync.Map
 }
 
 // counterValue is the sum of the additions to one label set of a metric since the last flush.
@@ -50,10 +51,7 @@ type counterValue struct {
 // newAggregatedCounter wraps a counter of a store which keeps every addition until the next push.
 // The sums are added to the store by the given flusher.
 func newAggregatedCounter(counter metrics.Counter, flusher *counterFlusher) metrics.Counter {
-	metric := &counterMetric{
-		counter: counter,
-		values:  make(map[string]*counterValue),
-	}
+	metric := &counterMetric{counter: counter}
 	flusher.register(metric)
 
 	return &aggregatedCounter{
@@ -88,46 +86,46 @@ func (c *aggregatedCounter) Add(delta float64) {
 func (m *counterMetric) valueFor(labelValues []string) *counterValue {
 	key := strings.Join(labelValues, "\x00")
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	value, ok := m.values[key]
-	if !ok {
-		value = &counterValue{counterWithLabels: m.counter.With(labelValues...)}
-		m.values[key] = value
+	if value, ok := m.values.Load(key); ok {
+		return value.(*counterValue)
 	}
 
-	return value
+	// When a label set is first used by several connections at once, only one of the values is stored,
+	// and the others are dropped, which is harmless as giving labels to a go-kit counter has no side effect.
+	value, _ := m.values.LoadOrStore(key, &counterValue{counterWithLabels: m.counter.With(labelValues...)})
+
+	return value.(*counterValue)
 }
 
 func (m *counterMetric) flush() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.values.Range(func(_, value any) bool {
+		v := value.(*counterValue)
 
-	for _, value := range m.values {
 		// Swap reads and resets the sum at once, so that an addition made meanwhile is kept for the next flush.
-		if sum := value.sum.Swap(0); sum > 0 {
-			value.counterWithLabels.Add(float64(sum))
+		if sum := v.sum.Swap(0); sum > 0 {
+			v.counterWithLabels.Add(float64(sum))
 		}
-	}
+
+		return true
+	})
 }
 
 // counterFlusher adds the sums of the aggregated counters of a store to the store.
 type counterFlusher struct {
-	mu      sync.Mutex
-	metrics []*counterMetric
+	metricsMu sync.RWMutex
+	metrics   []*counterMetric
 }
 
 func (f *counterFlusher) register(metric *counterMetric) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.metricsMu.Lock()
+	defer f.metricsMu.Unlock()
 
 	f.metrics = append(f.metrics, metric)
 }
 
 func (f *counterFlusher) flush() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.metricsMu.RLock()
+	defer f.metricsMu.RUnlock()
 
 	for _, metric := range f.metrics {
 		metric.flush()
