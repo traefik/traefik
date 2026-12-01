@@ -24,6 +24,22 @@ type ProvideTestCase struct {
 	expectedNumTLSOptions int
 }
 
+func TestOverrideEntryPointMiddlewares(t *testing.T) {
+	for name, content := range map[string]string{
+		"router.yaml": "http:\n  routers:\n    test:\n      overrideEntryPointMiddlewares: true\n",
+		"router.toml": "[http.routers.test]\noverrideEntryPointMiddlewares = true\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &Provider{}
+			cfg, err := p.decodeConfiguration(name, content)
+			require.NoError(t, err)
+			require.NotNil(t, cfg.HTTP.Routers["test"])
+			assert.True(t, cfg.HTTP.Routers["test"].OverrideEntryPointMiddlewares)
+			assert.Empty(t, cfg.HTTP.Routers["test"].Middlewares)
+		})
+	}
+}
+
 func TestTLSCertificateContent(t *testing.T) {
 	tempDir := t.TempDir()
 
