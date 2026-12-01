@@ -15,6 +15,7 @@ import (
 	"github.com/go-acme/lego/v5/challenge/tlsalpn01"
 	"github.com/rs/zerolog/log"
 	tcpmuxer "github.com/traefik/traefik/v3/pkg/muxer/tcp"
+	"github.com/traefik/traefik/v3/pkg/server/tcpaccesslog"
 	"github.com/traefik/traefik/v3/pkg/tcp"
 	traefiktls "github.com/traefik/traefik/v3/pkg/tls"
 )
@@ -54,10 +55,16 @@ type Router struct {
 	// hostHTTPTLSConfig contains TLS configs keyed by SNI.
 	// A nil config is the hint to set up a brokenTLSRouter.
 	hostHTTPTLSConfig map[string]tlsConfigWithOptionsName // TLS configs keyed by SNI
+
+	// accessLogger logs the connections closed without a router handling them.
+	// It is nil when the TCP access logs are disabled.
+	accessLogger   *tcpaccesslog.Logger
+	entryPointName string
 }
 
 // NewRouter returns a new TCP router.
-func NewRouter(providersPrecedence []string) (*Router, error) {
+// The access logger is nil when the TCP access logs are disabled.
+func NewRouter(providersPrecedence []string, entryPointName string, accessLogger *tcpaccesslog.Logger) (*Router, error) {
 	muxTCP, err := tcpmuxer.NewMuxer(providersPrecedence)
 	if err != nil {
 		return nil, err
@@ -74,9 +81,11 @@ func NewRouter(providersPrecedence []string) (*Router, error) {
 	}
 
 	return &Router{
-		muxerTCP:    *muxTCP,
-		muxerTCPTLS: *muxTCPTLS,
-		muxerHTTPS:  *muxHTTPS,
+		muxerTCP:       *muxTCP,
+		muxerTCPTLS:    *muxTCPTLS,
+		muxerHTTPS:     *muxHTTPS,
+		accessLogger:   accessLogger,
+		entryPointName: entryPointName,
 	}, nil
 }
 
@@ -109,6 +118,7 @@ func (r *Router) ServeTCP(conn tcp.WriteCloser) {
 		if err != nil {
 			log.Error().Err(err).Msg("Error while reading TCP connection data")
 			conn.Close()
+			r.accessLogger.LogConnection(conn, tcpaccesslog.Entry{EntryPointName: r.entryPointName, ErrorType: tcpaccesslog.ErrorTypeInvalidConnectionData})
 			return
 		}
 
@@ -140,6 +150,7 @@ func (r *Router) ServeTCP(conn tcp.WriteCloser) {
 			log.Debug().Err(err).Msg("Error while peeking first bytes")
 		}
 		_ = pConn.Close()
+		r.accessLogger.LogConnection(pConn, tcpaccesslog.Entry{EntryPointName: r.entryPointName, ErrorType: tcpaccesslog.ErrorTypeConnectionClosed, Err: err})
 		return
 	}
 
@@ -149,6 +160,7 @@ func (r *Router) ServeTCP(conn tcp.WriteCloser) {
 			if !errors.Is(err, io.EOF) && (!ok || !opErr.Timeout()) {
 				log.Debug().Err(err).Msg("Error while serving Postgres connection")
 			}
+			r.accessLogger.LogConnection(pConn, tcpaccesslog.Entry{EntryPointName: r.entryPointName, ErrorType: tcpaccesslog.ErrorTypePostgres, Err: err})
 		}
 		_ = pConn.Close()
 		return
@@ -161,6 +173,7 @@ func (r *Router) ServeTCP(conn tcp.WriteCloser) {
 			log.Debug().Err(err).Msg("Error while reading client hello")
 		}
 		_ = pConn.Close()
+		r.accessLogger.LogConnection(pConn, tcpaccesslog.Entry{EntryPointName: r.entryPointName, ErrorType: tcpaccesslog.ErrorTypeInvalidClientHello, Err: err})
 		return
 	}
 
@@ -175,6 +188,7 @@ func (r *Router) ServeTCP(conn tcp.WriteCloser) {
 	if err != nil {
 		log.Error().Err(err).Msg("Error while reading TCP connection data")
 		_ = pConn.Close()
+		r.accessLogger.LogConnection(pConn, tcpaccesslog.Entry{EntryPointName: r.entryPointName, ErrorType: tcpaccesslog.ErrorTypeInvalidConnectionData})
 		return
 	}
 
@@ -187,6 +201,7 @@ func (r *Router) ServeTCP(conn tcp.WriteCloser) {
 			r.httpForwarder.ServeTCP(pConn)
 		default:
 			_ = pConn.Close()
+			r.accessLogger.LogConnection(pConn, tcpaccesslog.Entry{EntryPointName: r.entryPointName, TLSMode: tcpaccesslog.TLSModeNone, ErrorType: tcpaccesslog.ErrorTypeNoMatchingRouter})
 		}
 		return
 	}
@@ -239,6 +254,7 @@ func (r *Router) ServeTCP(conn tcp.WriteCloser) {
 	}
 
 	_ = pConn.Close()
+	r.accessLogger.LogConnection(pConn, tcpaccesslog.Entry{EntryPointName: r.entryPointName, ErrorType: tcpaccesslog.ErrorTypeNoMatchingRouter})
 }
 
 // AddTCPRoute defines a handler for the given rule.
@@ -280,7 +296,7 @@ func (r *Router) SetHTTPSForwarder(handler tcp.Handler) {
 	for sniHost, tlsConf := range r.hostHTTPTLSConfig {
 		var tcpHandler tcp.Handler
 		if tlsConf.cfg == nil {
-			tcpHandler = &brokenTLSRouter{}
+			tcpHandler = &brokenTLSRouter{accessLogger: r.accessLogger, entryPointName: r.entryPointName}
 		} else {
 			tcpHandler = &tcp.TLSHandler{
 				Next:           handler,
@@ -298,7 +314,7 @@ func (r *Router) SetHTTPSForwarder(handler tcp.Handler) {
 	}
 
 	if r.httpsTLSConfig == nil {
-		r.httpsForwarder = &brokenTLSRouter{}
+		r.httpsForwarder = &brokenTLSRouter{accessLogger: r.accessLogger, entryPointName: r.entryPointName}
 		return
 	}
 
@@ -327,7 +343,7 @@ func (r *Router) EnableACMETLSPassthrough() {
 // acmeTLSALPNHandler returns a special handler to solve ACME-TLS/1 challenges.
 func (r *Router) acmeTLSALPNHandler() tcp.Handler {
 	if r.httpsTLSConfig == nil {
-		return &brokenTLSRouter{}
+		return &brokenTLSRouter{accessLogger: r.accessLogger, entryPointName: r.entryPointName}
 	}
 
 	return tcp.HandlerFunc(func(conn tcp.WriteCloser) {
@@ -348,11 +364,26 @@ func (r *Router) acmeTLSALPNHandler() tcp.Handler {
 // brokenTLSRouter is associated to a Host(SNI) rule for which we know the TLS conf is broken.
 // It is used to make sure any attempt to connect to that hostname is closed,
 // since we cannot proceed with the intended TLS conf.
-type brokenTLSRouter struct{}
+type brokenTLSRouter struct {
+	// accessLogger logs the closed connections, as the routers with invalid TLS options do not handle them.
+	// It is nil when the closed connections are not logged.
+	accessLogger   *tcpaccesslog.Logger
+	entryPointName string
+	// tcpRouterName is empty for the HTTPS routers, whose TLS options are checked per server name.
+	tcpRouterName string
+}
 
 // ServeTCP instantly closes the connection.
 func (t *brokenTLSRouter) ServeTCP(conn tcp.WriteCloser) {
 	_ = conn.Close()
+
+	// The TLS options are only used by the routers terminating the TLS connections.
+	t.accessLogger.LogConnection(conn, tcpaccesslog.Entry{
+		EntryPointName: t.entryPointName,
+		RouterName:     t.tcpRouterName,
+		TLSMode:        tcpaccesslog.TLSModeTerminated,
+		ErrorType:      tcpaccesslog.ErrorTypeInvalidTLSOptions,
+	})
 }
 
 // peekConn wraps a tcp.WriteCloser with a bufio.Reader for Peek operations
@@ -363,6 +394,10 @@ type peekConn struct {
 
 	peeked []byte
 	reader *bufio.Reader
+
+	// serverName is the SNI server name read from the ClientHello,
+	// which the TCP access logs need for the TLS connections whose handshake is not done by Traefik.
+	serverName string
 }
 
 func newPeekConn(conn tcp.WriteCloser) *peekConn {
@@ -370,6 +405,16 @@ func newPeekConn(conn tcp.WriteCloser) *peekConn {
 		WriteCloser: conn,
 		reader:      bufio.NewReader(conn),
 	}
+}
+
+// ServerName returns the SNI server name read from the ClientHello, if any.
+func (c *peekConn) ServerName() string {
+	return c.serverName
+}
+
+// Unwrap returns the wrapped connection.
+func (c *peekConn) Unwrap() net.Conn {
+	return c.WriteCloser
 }
 
 // Peek allows peeking into the connection without consuming bytes, by using the bufio.Reader's Peek method.
@@ -447,6 +492,8 @@ func clientHelloInfo(conn *peekConn) (*clientHello, error) {
 	if handshakeErr := server.Handshake(); !errors.Is(handshakeErr, errClientHelloRead) {
 		return nil, fmt.Errorf("reading client hello: %w", handshakeErr)
 	}
+
+	conn.serverName = sni
 
 	return &clientHello{
 		serverName: sni,
