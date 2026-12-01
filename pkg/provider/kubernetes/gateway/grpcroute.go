@@ -21,7 +21,7 @@ import (
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-func (p *Provider) loadGRPCRoute(ctx context.Context, gateways []gatewayWithListeners, route *gatev1.GRPCRoute, conf *dynamic.Configuration, attachedRoutes attachedRoutes, servedRules servedRules, statusReport *StatusReport) {
+func (p *Provider) loadGRPCRoute(ctx context.Context, gateways []gatewayWithListeners, route *gatev1.GRPCRoute, conf *dynamic.Configuration, servedRules servedRules, statusReport *StatusReport) {
 	logger := log.Ctx(ctx).With().
 		Str("grpc_route", route.Name).
 		Str("namespace", route.Namespace).
@@ -63,23 +63,9 @@ func (p *Provider) loadGRPCRoute(ctx context.Context, gateways []gatewayWithList
 				accepted = false
 			}
 
-			ref := listenerRef{
-				GatewayNamespace: match.GatewayNamespace,
-				GatewayName:      match.GatewayName,
-				SectionName:      listener.SectionName,
-			}
-			if accepted && attachedRoutes.Conflicts(ref, kindGRPCRoute, hostnames) {
-				if acceptedCondition.Status == metav1.ConditionFalse {
-					acceptedCondition.Reason = string(routeReasonHostnameConflict)
-				}
-				accepted = false
-			}
-
 			if accepted {
 				// Gateway listener should have AttachedRoutes set even when Gateway has unresolved refs.
 				listener.Status.AttachedRoutes++
-
-				attachedRoutes.Record(ref, kindGRPCRoute, hostnames)
 			}
 
 			// The ResolvedRefs condition must be reported for every parentRef,

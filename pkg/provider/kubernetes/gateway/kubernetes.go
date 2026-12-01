@@ -70,10 +70,6 @@ const (
 	schemeHTTPS = "https"
 	schemeH2C   = "h2c"
 
-	// routeReasonHostnameConflict is raised when an HTTP and a GRPC route are
-	// attached to the same listener with intersecting hostnames.
-	routeReasonHostnameConflict gatev1.RouteConditionReason = "HostnameConflict"
-
 	// listenerReasonFrontendValidationConflict reports a frontend validation that differs from the one an older Gateway applies on the port.
 	listenerReasonFrontendValidationConflict gatev1.ListenerConditionReason = "FrontendValidationConflict"
 
@@ -599,10 +595,8 @@ func (p *Provider) newK8sClient(ctx context.Context) (*Client, error) {
 	return NewClient(p, csKube, csGateway), nil
 }
 
-// loadHTTPAndGRPCRoutes loads the HTTPRoutes and the GRPCRoutes together, ordered by
-// creation timestamp then by "{namespace}/{name}".
-// As stated in the specification, when an HTTPRoute and a GRPCRoute attached to the same
-// listener have intersecting hostnames, only the first one in that order is accepted.
+// loadHTTPAndGRPCRoutes shares rule precedence across HTTPRoute and GRPCRoute
+// because both kinds can attach to the same listener and produce HTTP routers.
 func (p *Provider) loadHTTPAndGRPCRoutes(ctx context.Context, gateways []gatewayWithListeners, conf *dynamic.Configuration, statusReport *StatusReport) {
 	routes := make([]metav1.Object, 0)
 
@@ -624,14 +618,13 @@ func (p *Provider) loadHTTPAndGRPCRoutes(ctx context.Context, gateways []gateway
 
 	slices.SortStableFunc(routes, compareRoutes)
 
-	attached := make(attachedRoutes)
 	served := make(servedRules)
 	for _, route := range routes {
 		switch route := route.(type) {
 		case *gatev1.HTTPRoute:
-			p.loadHTTPRoute(ctx, gateways, route, conf, attached, served, statusReport)
+			p.loadHTTPRoute(ctx, gateways, route, conf, served, statusReport)
 		case *gatev1.GRPCRoute:
-			p.loadGRPCRoute(ctx, gateways, route, conf, attached, served, statusReport)
+			p.loadGRPCRoute(ctx, gateways, route, conf, served, statusReport)
 		}
 	}
 }
@@ -2048,56 +2041,6 @@ func (sr servedRules) register(name string, scope []string, rule string) (string
 	sr[key] = name
 
 	return "", false
-}
-
-// listenerRef identifies a listener of a Gateway.
-type listenerRef struct {
-	SectionName      string
-	GatewayNamespace string
-	GatewayName      string
-}
-
-// attachedRoutes holds, for each listener, the kind of the route already attached to a hostname.
-// It allows detecting the hostname Conflicts between the HTTPRoutes and the GRPCRoutes attached to the same listener.
-type attachedRoutes map[listenerRef]map[gatev1.Hostname]string
-
-func (ar attachedRoutes) Record(ref listenerRef, kind string, hostnames []gatev1.Hostname) {
-	if ar[ref] == nil {
-		ar[ref] = make(map[gatev1.Hostname]string)
-	}
-
-	// A route without hostname matches all of them.
-	if len(hostnames) == 0 {
-		ar[ref][""] = kind
-		return
-	}
-
-	for _, hostname := range hostnames {
-		ar[ref][hostname] = kind
-	}
-}
-
-// Conflicts returns whether one of the given hostnames is already attached to the listener by a route of another kind.
-func (ar attachedRoutes) Conflicts(ref listenerRef, kind string, hostnames []gatev1.Hostname) bool {
-	for attachedHostname, attachedKind := range ar[ref] {
-		if attachedKind == kind {
-			continue
-		}
-
-		// The empty hostname stands for all the hostnames,
-		// so an empty hostname on either side means they intersect.
-		if attachedHostname == "" || len(hostnames) == 0 {
-			return true
-		}
-
-		for _, hostname := range hostnames {
-			if findMatchingHostname(attachedHostname, hostname) != "" || findMatchingHostname(hostname, attachedHostname) != "" {
-				return true
-			}
-		}
-	}
-
-	return false
 }
 
 // gatewayListenersForParentRef associates a route ParentRef with the Listeners of

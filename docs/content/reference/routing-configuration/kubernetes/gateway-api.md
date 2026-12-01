@@ -12,6 +12,10 @@ The Kubernetes Gateway API provider supports version [v1.7.0](https://github.com
 
 It fully supports all `HTTPRoute` core and some extended features, like `BackendTLSPolicy`, `GRPCRoute`, `ListenerSet`, `TCPRoute`, and `TLSRoute` resources from the [Standard channel](https://gateway-api.sigs.k8s.io/docs/concepts/versioning/#release-channels).
 
+You can attach an `HTTPRoute` and a `GRPCRoute` to the same listener with a shared hostname.
+Use distinct matches, such as an HTTP path prefix for your web API and a gRPC service match for your RPCs.
+If both routes generate an identical routing rule on the listener, the older route serves that rule.
+
 For more details, check out the conformance [report](https://github.com/kubernetes-sigs/gateway-api/tree/main/conformance/reports/v1.7/traefik-traefik).
 
 
