@@ -207,7 +207,7 @@ the request to the service.
 - By default, Traefik runs the EntryPoint middlewares before the router middlewares. Set
 [`overrideEntryPointMiddlewares`](../routing-configuration/http/routing/router.md#opt-overrideEntryPointMiddlewares)
 on a root HTTP router to use its list instead. To keep some EntryPoint middlewares, declare them explicitly on that router.
-- If you rely on these middlewares for access control, restrict who can set the override in your routing configuration.
+- If you rely on these middlewares for access control, limit who can create or edit the IngressRoute, Ingress, or dynamic configuration resources that set `overrideEntryPointMiddlewares`.
 - Middlewares must be referenced by their **fully qualified name**, including the
 [provider namespace](../../reference/install-configuration/providers/overview.md#provider-namespace)
 suffix (`<middleware-name>@<provider-name>`). The exact value depends on the
