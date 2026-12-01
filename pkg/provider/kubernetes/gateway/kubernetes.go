@@ -2213,6 +2213,31 @@ func makeRouterName(kind, rule, namespace, name, gatewayNamespace, gatewayName, 
 	return fmt.Sprintf("%s-%.10x", label, h.Sum(nil))
 }
 
+// deduplicateRouterName returns a router name that no router already emitted for the route
+// uses. The router name does not cover the listener, so two listeners of the same Gateway can
+// produce the same name for the same rule, and merging their configurations would silently
+// drop one of them.
+func deduplicateRouterName(name string, listener gatewayListener, used map[string]int) string {
+	if used[name] == 0 {
+		used[name] = 1
+		return name
+	}
+
+	suffix := provider.Normalize(listener.SectionName)
+	if suffix == "" {
+		suffix = "listener"
+	}
+
+	base := name + "-" + suffix
+	candidate := base
+	for i := 2; used[candidate] != 0; i++ {
+		candidate = fmt.Sprintf("%s-%d", base, i)
+	}
+
+	used[candidate] = 1
+	return candidate
+}
+
 // makeListenerRouterName hashes the hostname, as provider.Normalize drops the characters
 // telling two of them apart: the "*.example.com" and "example.com" hostnames of an entry
 // point both normalize to the "listener-web-http-example-com" label.

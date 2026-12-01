@@ -1441,6 +1441,176 @@ func TestLoadHTTPRoutes(t *testing.T) {
 			},
 		},
 		{
+			desc:  "Listeners isolation with overlapping wildcard hostnames on the same entryPoint",
+			paths: []string{"services.yml", "httproute/listener_isolation_overlapping_hostnames.yml"},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					Services:          map[string]*dynamic.TCPService{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"listener-web-http-sub-example-com-b3fd0d1932069347a1d3": {
+							EntryPoints: []string{"web"},
+							Rule:        `Host("**.sub.example.com")`,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+						"listener-web-http-example-com-e7b9da953ca48d642d6b": {
+							EntryPoints: []string{"web"},
+							Rule:        `(Host("**.example.com")) && !(Host("**.sub.example.com"))`,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/1"},
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-gw-default-my-gateway-ep-web-0-da13ddbc0a29073a09ba": {
+							ParentRefs: []string{"listener-web-http-sub-example-com-b3fd0d1932069347a1d3"},
+							Service:    "httproute-default-http-app-gw-default-my-gateway-ep-web-0-da13ddbc0a29073a09ba-wrr",
+							Rule:       `Host("app.sub.example.com") && PathPrefix("/")`,
+							Priority:   21,
+							RuleSyntax: "default",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app", Path: "/spec/rules/0/matches/0"},
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-gw-default-my-gateway-ep-web-0-da13ddbc0a29073a09ba-wildcard": {
+							ParentRefs: []string{"listener-web-http-example-com-e7b9da953ca48d642d6b"},
+							Service:    "httproute-default-http-app-gw-default-my-gateway-ep-web-0-da13ddbc0a29073a09ba-wildcard-wrr",
+							Rule:       `Host("app.sub.example.com") && PathPrefix("/")`,
+							Priority:   21,
+							RuleSyntax: "default",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/1"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app", Path: "/spec/rules/0/matches/0"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares: map[string]*dynamic.Middleware{},
+					Services: map[string]*dynamic.Service{
+						"httproute-default-http-app-gw-default-my-gateway-ep-web-0-da13ddbc0a29073a09ba-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-gw-default-my-gateway-ep-web-0-da13ddbc0a29073a09ba-svc-default-whoami-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-gw-default-my-gateway-ep-web-0-da13ddbc0a29073a09ba-svc-default-whoami-0": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Strategy: dynamic.BalancerStrategyWRR,
+								Servers: []dynamic.Server{
+									{URL: "http://10.10.0.1:80"},
+									{URL: "http://10.10.0.2:80"},
+								},
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: ptypes.Duration(100 * time.Millisecond),
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/spec/ports/1"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "80",
+								},
+							},
+						},
+						"httproute-default-http-app-gw-default-my-gateway-ep-web-0-da13ddbc0a29073a09ba-wildcard-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-gw-default-my-gateway-ep-web-0-da13ddbc0a29073a09ba-wildcard-svc-default-whoami-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-gw-default-my-gateway-ep-web-0-da13ddbc0a29073a09ba-wildcard-svc-default-whoami-0": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Strategy: dynamic.BalancerStrategyWRR,
+								Servers: []dynamic.Server{
+									{URL: "http://10.10.0.1:80"},
+									{URL: "http://10.10.0.2:80"},
+								},
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: ptypes.Duration(100 * time.Millisecond),
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/spec/ports/1"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "80",
+								},
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+		{
 			desc:  "Simple HTTPRoute with a wildcard listener hostname",
 			paths: []string{"services.yml", "httproute/simple_with_wildcard_listener_hostname.yml"},
 			entryPoints: map[string]Entrypoint{"web": {

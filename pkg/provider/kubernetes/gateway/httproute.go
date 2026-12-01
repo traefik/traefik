@@ -38,6 +38,11 @@ func (p *Provider) loadHTTPRoute(ctx context.Context, gateways []gatewayWithList
 		return
 	}
 
+	// usedRouterNames tracks the names of the routers emitted for the route,
+	// so that routers built for different listeners do not overwrite each other
+	// when their configurations are merged.
+	usedRouterNames := map[string]int{}
+
 	for _, match := range routeParentRefs {
 		acceptedCondition := metav1.Condition{
 			Type:               string(gatev1.RouteConditionAccepted),
@@ -90,7 +95,13 @@ func (p *Provider) loadHTTPRoute(ctx context.Context, gateways []gatewayWithList
 
 			// The ResolvedRefs condition must be reported for every parentRef,
 			// even when the route does not attach to the listener.
-			routerConfs, condition := p.loadHTTPRouteConfiguration(logger.WithContext(ctx), match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef, hostnames, statusReport)
+			// Only the configurations of the attached listeners are merged,
+			// so only their router names have to be deduplicated.
+			var listenerRouterNames map[string]int
+			if accepted && listener.Attached {
+				listenerRouterNames = usedRouterNames
+			}
+			routerConfs, condition := p.loadHTTPRouteConfiguration(logger.WithContext(ctx), match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef, hostnames, statusReport, listenerRouterNames)
 			if resolvedRefCondition == nil || resolvedRefCondition.Status == metav1.ConditionTrue {
 				resolvedRefCondition = new(condition)
 			}
@@ -131,7 +142,7 @@ type httpRouteRouter struct {
 	Conf *dynamic.Configuration
 }
 
-func (p *Provider) loadHTTPRouteConfiguration(ctx context.Context, gatewayName, gatewayNamespace string, listener gatewayListener, route *gatev1.HTTPRoute, routeParentRef dynamic.KubernetesRef, hostnames []gatev1.Hostname, statusReport *StatusReport) ([]httpRouteRouter, metav1.Condition) {
+func (p *Provider) loadHTTPRouteConfiguration(ctx context.Context, gatewayName, gatewayNamespace string, listener gatewayListener, route *gatev1.HTTPRoute, routeParentRef dynamic.KubernetesRef, hostnames []gatev1.Hostname, statusReport *StatusReport, usedRouterNames map[string]int) ([]httpRouteRouter, metav1.Condition) {
 	var routers []httpRouteRouter
 
 	condition := metav1.Condition{
@@ -186,6 +197,9 @@ func (p *Provider) loadHTTPRouteConfiguration(ctx context.Context, gatewayName, 
 			}
 
 			routerName := makeRouterName(strings.ToLower(kindHTTPRoute), rule, route.Namespace, route.Name, gatewayNamespace, gatewayName, listener.EPName, ri)
+			if usedRouterNames != nil {
+				routerName = deduplicateRouterName(routerName, listener, usedRouterNames)
+			}
 
 			routerConf := &dynamic.Configuration{
 				HTTP: &dynamic.HTTPConfiguration{
