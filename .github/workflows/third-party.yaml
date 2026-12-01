@@ -104,4 +104,5 @@ jobs:
 
             Attributions generated at: `${{ steps.generate.outputs.generated_at }}`.
 
-            Review and merge this PR before tagging the release.
+            > [!WARNING]
+            > Review and merge this PR before tagging the release.
