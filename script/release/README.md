@@ -4,13 +4,26 @@ This directory contains tooling for preparing Traefik releases.
 
 ## Third-party attribution
 
-Before preparing a release, run **Third-party attribution** in Actions from the release branch using the **Use workflow from** dropdown, then review and merge the generated PR before creating the release tag. Make sure to check that `AIKIDO_REPO_CODE` matches the Aikido source for that branch.
+Before preparing a release, run **Third-party attribution** in Actions from the release branch using the **Use workflow from** dropdown, then review and merge the generated PR before creating the release tag. The workflow passes the selected branch to `make refresh-third-party`, which uses Assimilis to look up the Aikido repository code for `traefik` and that branch.
 
 The workflow prepares dependency sources, calls `make refresh-third-party`, commits the generated files locally, and runs `make validate-third-party` before opening a PR.
 
 If generation fails, the workflow fails without opening a PR. The generated files and generation log remain available as workflow artifacts.
 
-Local generation remains available with credentials from the environment or the optional `script/.third-party.env` file.
+Local generation requires an explicit branch. Credentials can come from the environment or the optional `script/.third-party.env` file:
+
+```bash
+make third-party BRANCH=v2.11
+make refresh-third-party BRANCH=v2.11
+```
+
+An explicit `AIKIDO_REPO_CODE` bypasses repository lookup and removes the need to provide `BRANCH`:
+
+```bash
+make third-party AIKIDO_REPO_CODE=1325139
+```
+
+Without either input, the command fails with a usage error before changing any attribution files.
 
 ## Automated (preferred)
 
