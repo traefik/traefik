@@ -286,7 +286,7 @@ The following annotations are organized by category for easier navigation.
 ### SSL/TLS
 
 Generated per-host TLS options inherit `minVersion`, `maxVersion`, and `cipherSuites`
-from a single `default` TLS option configured outside the Ingress-NGINX provider.
+from a single [`default` TLS option](../http/tls/tls-options.md) configured outside the Ingress-NGINX provider.
 Client certificate authentication continues to follow the provider's `auth-tls` annotations.
 
 | Annotation                                                                                                                                                                                                                                          | Limitations / Notes                                                                                            |
