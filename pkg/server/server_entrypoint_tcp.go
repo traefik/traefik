@@ -35,6 +35,7 @@ import (
 	"github.com/traefik/traefik/v3/pkg/safe"
 	tcprouter "github.com/traefik/traefik/v3/pkg/server/router/tcp"
 	"github.com/traefik/traefik/v3/pkg/server/service/kerberos"
+	"github.com/traefik/traefik/v3/pkg/server/tcpaccesslog"
 	"github.com/traefik/traefik/v3/pkg/tcp"
 	"github.com/traefik/traefik/v3/pkg/types"
 )
@@ -104,7 +105,8 @@ func (h *httpForwarder) Close() error {
 // TCPEntryPoints holds a map of TCPEntryPoint (the entrypoint names being the keys).
 type TCPEntryPoints map[string]*TCPEntryPoint
 
-func NewTCPEntryPoints(entryPointsConfig static.EntryPoints, hostResolverConfig *types.HostResolverConfig, metricsRegistry metrics.Registry) (TCPEntryPoints, error) {
+// NewTCPEntryPoints creates a new TCPEntryPoints.
+func NewTCPEntryPoints(entryPointsConfig static.EntryPoints, hostResolverConfig *types.HostResolverConfig, metricsRegistry metrics.Registry, tcpAccessLogger *tcpaccesslog.Logger) (TCPEntryPoints, error) {
 	if os.Getenv(debugConnectionEnv) != "" {
 		expvar.Publish("clientConnectionStates", expvar.Func(func() any {
 			return clientConnectionStates
@@ -128,7 +130,7 @@ func NewTCPEntryPoints(entryPointsConfig static.EntryPoints, hostResolverConfig 
 			OpenConnectionsGauge().
 			With("entrypoint", entryPointName, "protocol", "TCP")
 
-		serverEntryPointsTCP[entryPointName], err = NewTCPEntryPoint(ctx, entryPointName, config, hostResolverConfig, openConnectionsGauge)
+		serverEntryPointsTCP[entryPointName], err = NewTCPEntryPoint(ctx, entryPointName, config, hostResolverConfig, openConnectionsGauge, tcpAccessLogger)
 		if err != nil {
 			return nil, fmt.Errorf("error while building entryPoint %s: %w", entryPointName, err)
 		}
@@ -181,7 +183,8 @@ type TCPEntryPoint struct {
 }
 
 // NewTCPEntryPoint creates a new TCPEntryPoint.
-func NewTCPEntryPoint(ctx context.Context, name string, config *static.EntryPoint, hostResolverConfig *types.HostResolverConfig, openConnectionsGauge gokitmetrics.Gauge) (*TCPEntryPoint, error) {
+// The TCP access logger is nil when the TCP access logs are disabled.
+func NewTCPEntryPoint(ctx context.Context, name string, config *static.EntryPoint, hostResolverConfig *types.HostResolverConfig, openConnectionsGauge gokitmetrics.Gauge, tcpAccessLogger *tcpaccesslog.Logger) (*TCPEntryPoint, error) {
 	tracker := newConnectionTracker(openConnectionsGauge)
 
 	listener, err := buildListener(ctx, name, config)
@@ -189,26 +192,25 @@ func NewTCPEntryPoint(ctx context.Context, name string, config *static.EntryPoin
 		return nil, fmt.Errorf("building listener: %w", err)
 	}
 
-	rt, err := tcprouter.NewRouter(nil)
+	rt, err := tcprouter.NewRouter(nil, name, tcpAccessLogger)
 	if err != nil {
 		return nil, fmt.Errorf("creating TCP router: %w", err)
 	}
 
-	var tcpHandler tcp.Handler = rt
 	reqDecorator := requestdecorator.New(hostResolverConfig)
 
 	// The header names strategies warnings are logged here, and not in newHTTPServer,
 	// which is called once for the HTTP server and once for the HTTPS server.
 	logHeaderNamesStrategiesWarnings(ctx, config)
 
-	httpServer, err := newHTTPServer(ctx, listener, config, true, reqDecorator)
+	httpServer, err := newHTTPServer(ctx, listener, config, true, reqDecorator, name, tcpAccessLogger)
 	if err != nil {
 		return nil, fmt.Errorf("creating HTTP server: %w", err)
 	}
 
 	rt.SetHTTPForwarder(httpServer.Forwarder)
 
-	httpsServer, err := newHTTPServer(ctx, listener, config, false, reqDecorator)
+	httpsServer, err := newHTTPServer(ctx, listener, config, false, reqDecorator, name, tcpAccessLogger)
 	if err != nil {
 		return nil, fmt.Errorf("creating HTTPS server: %w", err)
 	}
@@ -221,7 +223,7 @@ func NewTCPEntryPoint(ctx context.Context, name string, config *static.EntryPoin
 	rt.SetHTTPSForwarder(httpsServer.Forwarder)
 
 	tcpSwitcher := &tcp.HandlerSwitcher{}
-	tcpSwitcher.Switch(tcpHandler)
+	tcpSwitcher.Switch(rt)
 
 	return &TCPEntryPoint{
 		listener:               listener,
@@ -644,7 +646,7 @@ type httpServer struct {
 	Switcher  *middlewares.HTTPHandlerSwitcher
 }
 
-func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.EntryPoint, withH2c bool, reqDecorator *requestdecorator.RequestDecorator) (*httpServer, error) {
+func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.EntryPoint, withH2c bool, reqDecorator *requestdecorator.RequestDecorator, entryPointName string, tcpAccessLogger *tcpaccesslog.Logger) (*httpServer, error) {
 	if configuration.HTTP2.MaxConcurrentStreams < 0 {
 		return nil, errors.New("max concurrent streams value must be greater than or equal to zero")
 	}
@@ -735,17 +737,32 @@ func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.E
 
 	handler = populateRequestTLS(handler)
 
-	// The round trippers and connection pools dedicated to a connection (Kerberos or NTLM) are only reachable from its
-	// context, which is kept until the ConnState hook reports the connection closed to release them.
-	var transportConnContexts connContexts
-
 	var connContext multipleConnContext
+
+	// The connections closed before any request reaches the handler are logged in the TCP access logs,
+	// hence the wrapping has to be done last so that it is the first handler executed.
+	// It is only done when the TCP access logs are enabled, as it runs for every request.
+	if tcpAccessLogger != nil {
+		handler = markConnServed(handler)
+
+		// The served flag is added before the connection context is kept by openConnContexts,
+		// from which the ConnState hook reads it.
+		connContext.AddConnContextFunc(func(ctx context.Context, _ net.Conn) context.Context {
+			return context.WithValue(ctx, servedKey{}, &atomic.Bool{})
+		})
+	}
+
+	// The round trippers and connection pools dedicated to a connection (Kerberos or NTLM),
+	// and the flag telling whether the connection served an HTTP request, are only reachable from its context,
+	// which is kept until the ConnState hook reports the connection closed to release them and log it.
+	var openConnContexts connContexts
+
 	connContext.AddConnContextFunc(func(ctx context.Context, c net.Conn) context.Context {
 		// This adds an empty struct in order to store a RoundTripper in the ConnContext in case of Kerberos or NTLM.
 		ctx = kerberos.AddTransportOnContext(ctx)
 		// Same as above for the FastProxy connection pools, storing a dedicated pool in case of Kerberos or NTLM.
 		ctx = fast.AddConnPoolsOnContext(ctx)
-		transportConnContexts.add(ctx, c)
+		openConnContexts.add(ctx, c)
 
 		if tlsConn, ok := c.(*tls.Conn); ok {
 			ctx = context.WithValue(ctx, tlsConnKey{}, tlsConn)
@@ -774,9 +791,21 @@ func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.E
 	connState := func(c net.Conn, state http.ConnState) {
 		// A hijacked connection never reports the closed state, and serves no further request.
 		if state == http.StateClosed || state == http.StateHijacked {
-			if ctx, ok := transportConnContexts.remove(c); ok {
+			if ctx, ok := openConnContexts.remove(c); ok {
 				kerberos.ReleaseTransportOnContext(ctx)
 				fast.ReleaseConnPoolsOnContext(ctx)
+
+				// The HTTP access logs never see the connections closed without serving any request,
+				// e.g. because of a failed TLS handshake or bytes which are not an HTTP request.
+				// A hijacked connection is never logged, as it is hijacked by a handler, i.e. once it has served a request.
+				if served, ok := ctx.Value(servedKey{}).(*atomic.Bool); ok && !served.Load() {
+					entry := tcpaccesslog.Entry{EntryPointName: entryPointName, ErrorType: tcpaccesslog.ErrorTypeNoHTTPRequest}
+					if tlsConn, ok := c.(*tls.Conn); ok && !tlsConn.ConnectionState().HandshakeComplete {
+						entry.ErrorType = tcpaccesslog.ErrorTypeTLSHandshake
+					}
+
+					tcpAccessLogger.LogConnection(c, entry)
+				}
 			}
 		}
 
@@ -830,6 +859,7 @@ func newTrackedConnection(conn tcp.WriteCloser, tracker *connectionTracker) *tra
 	return &trackedConnection{
 		WriteCloser: conn,
 		tracker:     tracker,
+		start:       time.Now(),
 	}
 }
 
@@ -837,6 +867,15 @@ type trackedConnection struct {
 	tcp.WriteCloser
 
 	tracker *connectionTracker
+
+	// start is when the connection was accepted,
+	// from which the TCP access logs measure the duration of the connection.
+	start time.Time
+}
+
+// StartTime returns when the connection was accepted.
+func (t *trackedConnection) StartTime() time.Time {
+	return t.start
 }
 
 func (t *trackedConnection) Close() error {
@@ -873,6 +912,24 @@ func populateRequestTLS(h http.Handler) http.Handler {
 				state := tlsConn.ConnectionState()
 				req.TLS = &state
 			}
+		}
+
+		h.ServeHTTP(rw, req)
+	})
+}
+
+// servedKey is the connection context key of the flag telling whether the connection served an HTTP request,
+// as the http.Server ConnState hook cannot tell it by itself:
+// a connection becomes active as soon as its first byte is read.
+type servedKey struct{}
+
+// markConnServed marks the connection of the request as having served at least one HTTP request,
+// so that the TCP access logs do not log it as unserved when it is closed.
+func markConnServed(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		// The flag is only written once, as the HTTP/2 streams of a connection would otherwise all write it concurrently.
+		if served, ok := req.Context().Value(servedKey{}).(*atomic.Bool); ok && !served.Load() {
+			served.Store(true)
 		}
 
 		h.ServeHTTP(rw, req)

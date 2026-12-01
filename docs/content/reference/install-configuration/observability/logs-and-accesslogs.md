@@ -405,24 +405,6 @@ Below the fields displayed with the generic CLF format:
 | <a id="opt-KubernetesServiceName" href="#opt-KubernetesServiceName" title="#opt-KubernetesServiceName">`KubernetesServiceName`</a> | The name of the Kubernetes Service that handled the request. See `KubernetesServiceNamespace` for the per-request semantics. |
 | <a id="opt-KubernetesServicePort" href="#opt-KubernetesServicePort" title="#opt-KubernetesServicePort">`KubernetesServicePort`</a> | The port of the Kubernetes Service that handled the request. See `KubernetesServiceNamespace` for the per-request semantics. |
 
-### TCP Access Logs
-
-When using TCP routers, Traefik can also generate access logs for TCP connections.
-The format of TCP access logs is always JSON, and it contains the following fields:
-
-| Field             | Description                                                                                             |
-|-------------------|---------------------------------------------------------------------------------------------------------|
-| `event`           | The event type, either `connection_start` or `connection_end`.                                          |
-| `client_addr`     | The remote address of the client.                                                                       |
-| `server_addr`     | The local address of the server.                                                                        |
-| `timestamp`       | The timestamp of the event.                                                                             |
-| `bytes_in`        | The number of bytes received from the client (only for `connection_end` events).                        |
-| `bytes_out`       | The number of bytes sent to the client (only for `connection_end` events).                              |
-| `duration_ms`     | The duration of the connection in milliseconds (only for `connection_end` events).                      |
-| `status`          | The status of the connection, either `success` or `error` (only for `connection_end` events).           |
-| `error`           | The error message if the connection status is `error` (only for `connection_end` events).               |
-| `client_cert_pem` | The PEM-encoded client certificate, if mTLS is used and a client certificate is provided.               |
-
 ### Log Rotation
 
 Traefik does not rotate the access log file.
@@ -460,5 +442,131 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
 ```
+
+## TCP Access Logs
+
+TCP access logs concern the connections handled by the TCP routers.
+They are configured independently from the HTTP [access logs](#accesslogs):
+enabling one does not enable the other.
+The `observability` options of the EntryPoints and routers do not apply to them.
+
+Traefik writes one log line per connection, in the JSON format, once the connection is closed.
+The fields are named after the [OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/) attributes,
+and use the `traefik.` prefix when no attribute exists.
+
+### Configuration Example
+
+```yaml tab="File (YAML)"
+tcpAccessLog:
+  filePath: "/var/log/traefik/tcp-access.log"
+```
+
+```toml tab="File (TOML)"
+[tcpAccessLog]
+  filePath = "/var/log/traefik/tcp-access.log"
+```
+
+```sh tab="CLI"
+--tcpaccesslog=true
+--tcpaccesslog.filepath=/var/log/traefik/tcp-access.log
+```
+
+### Configuration Options
+
+| Field      | Description    | Default | Required |
+|:-----------|:--------------------------|:--------|:---------|
+| <a id="opt-tcpAccessLog-filePath" href="#opt-tcpAccessLog-filePath" title="#opt-tcpAccessLog-filePath">`tcpAccessLog.filePath`</a> | By default, the TCP access logs are written to the standard output.<br />You can configure a file path instead using the `filePath` option. |  | No      |
+| <a id="opt-tcpAccessLog-dualOutput" href="#opt-tcpAccessLog-dualOutput" title="#opt-tcpAccessLog-dualOutput">`tcpAccessLog.dualOutput`</a> | Force Stdio logging, even if OTLP is configured. By default, Stdio logging is disabled when OTLP is enabled for performance reasons. | false      | No      |
+| <a id="opt-tcpAccessLog-bufferingSize" href="#opt-tcpAccessLog-bufferingSize" title="#opt-tcpAccessLog-bufferingSize">`tcpAccessLog.bufferingSize`</a> | To write the TCP access logs asynchronously, set `bufferingSize` to a value greater than zero.<br />The value specifies the capacity, in log lines, of the in-memory queue.<br />Each log line keeps the time the connection was closed, even when it is written later on. | 0 | No      |
+
+### Log Rotation
+
+As for the HTTP access logs, when Traefik receives a USR1 signal, it closes and opens again the TCP access log file.
+This lets an external program, such as `logrotate`, rotate the TCP access log file.
+See [Log Rotation](#log-rotation) for more details.
+
+### OpenTelemetry
+
+Traefik supports OpenTelemetry for TCP access logs.
+As for the HTTP access logs, it requires the [`experimental.otlpLogs`](#opentelemetry_1) option to be enabled.
+
+!!! warning
+    This is an experimental feature.
+
+The `tcpAccessLog.otlp` options are the same as the [`accessLog.otlp`](#opt-accesslog-otlp-serviceName) ones.
+Each field is sent as an attribute of the OpenTelemetry log record.
+
+```yaml tab="File (YAML)"
+experimental:
+  otlpLogs: true
+
+tcpAccessLog:
+  # Keep Stdio logs alongside OTEL logging
+  dualOutput: true
+  otlp:
+    http:
+      endpoint: https://collector:4318/v1/logs
+```
+
+```toml tab="File (TOML)"
+[experimental]
+  otlpLogs = true
+
+[tcpAccessLog]
+  dualOutput = true
+
+[tcpAccessLog.otlp]
+  http.endpoint = "https://collector:4318/v1/logs"
+```
+
+```sh tab="CLI"
+--experimental.otlpLogs=true
+--tcpaccesslog.dualoutput=true
+--tcpaccesslog.otlp.http.endpoint=https://collector:4318/v1/logs
+```
+
+### Fields
+
+| Field             | Description |
+|-------------------|-------------|
+| <a id="opt-time" href="#opt-time" title="#opt-time">`time`</a> | The time the connection was closed, in the RFC 3339 format. |
+| <a id="opt-traefik-entrypoint-name" href="#opt-traefik-entrypoint-name" title="#opt-traefik-entrypoint-name">`traefik.entrypoint.name`</a> | The name of the EntryPoint that accepted the connection. |
+| <a id="opt-traefik-router-name" href="#opt-traefik-router-name" title="#opt-traefik-router-name">`traefik.router.name`</a> | The name of the TCP router that handled the connection. |
+| <a id="opt-traefik-service-name" href="#opt-traefik-service-name" title="#opt-traefik-service-name">`traefik.service.name`</a> | The name of the TCP service the connection was forwarded to. |
+| <a id="opt-traefik-tls-mode" href="#opt-traefik-tls-mode" title="#opt-traefik-tls-mode">`traefik.tls.mode`</a> | How the router handles TLS: `none`, `terminated` or `passthrough`.<br />It can be absent for the [connections not handled by a router](#connections-not-handled-by-a-router). |
+| <a id="opt-traefik-connection-received-bytes" href="#opt-traefik-connection-received-bytes" title="#opt-traefik-connection-received-bytes">`traefik.connection.received_bytes`</a> | The number of bytes received from the client. With TLS termination, the decrypted bytes are counted. |
+| <a id="opt-traefik-connection-sent-bytes" href="#opt-traefik-connection-sent-bytes" title="#opt-traefik-connection-sent-bytes">`traefik.connection.sent_bytes`</a> | The number of bytes sent to the client. With TLS termination, the decrypted bytes are counted. |
+| <a id="opt-traefik-connection-duration" href="#opt-traefik-connection-duration" title="#opt-traefik-connection-duration">`traefik.connection.duration`</a> | The duration of the connection, in seconds, from the time the EntryPoint accepted it.<br />It includes the time spent reading the first bytes used for routing, e.g. the TLS ClientHello, and the TLS handshake. |
+| <a id="opt-client-address" href="#opt-client-address" title="#opt-client-address">`client.address`</a> | The IP address of the client. |
+| <a id="opt-client-port" href="#opt-client-port" title="#opt-client-port">`client.port`</a> | The port of the client. |
+| <a id="opt-server-address" href="#opt-server-address" title="#opt-server-address">`server.address`</a> | The server name sent by the client (SNI), for the TLS connections, including the passthrough ones. |
+| <a id="opt-tls-protocol-version" href="#opt-tls-protocol-version" title="#opt-tls-protocol-version">`tls.protocol.version`</a> | The TLS version, when the TLS is terminated by Traefik. |
+| <a id="opt-tls-cipher" href="#opt-tls-cipher" title="#opt-tls-cipher">`tls.cipher`</a> | The TLS cipher suite, when the TLS is terminated by Traefik. |
+| <a id="opt-tls-client-subject" href="#opt-tls-client-subject" title="#opt-tls-client-subject">`tls.client.subject`</a> | The subject of the client certificate, when the TLS is terminated by Traefik and the client provides one. |
+| <a id="opt-tls-client-hash-sha256" href="#opt-tls-client-hash-sha256" title="#opt-tls-client-hash-sha256">`tls.client.hash.sha256`</a> | The SHA-256 fingerprint of the client certificate, as an uppercase hexadecimal string, when the TLS is terminated by Traefik and the client provides one.<br />Unlike the subject, it identifies the certificate uniquely, e.g. when a certificate is renewed with the same subject. |
+| <a id="opt-error-type" href="#opt-error-type" title="#opt-error-type">`error.type`</a> | Why the EntryPoint closed the connection before a router handled it (see [below](#connections-not-handled-by-a-router)). |
+
+### Connections Not Handled by a Router
+
+Traefik also logs the connections an EntryPoint closes before a router handles them.
+Their `error.type` field tells why.
+They have no service and no byte counts,
+and the other fields are only present when Traefik knows them,
+e.g. the `server.address` once the TLS ClientHello is read.
+
+| Error type | Description |
+|------------|-------------|
+| <a id="opt-connection-closed" href="#opt-connection-closed" title="#opt-connection-closed">`connection_closed`</a> | The client closed the connection before sending enough data to route it. |
+| <a id="opt-timeout" href="#opt-timeout" title="#opt-timeout">`timeout`</a> | The client did not send enough data to route the connection in time. |
+| <a id="opt-invalid-client-hello" href="#opt-invalid-client-hello" title="#opt-invalid-client-hello">`invalid_client_hello`</a> | The TLS ClientHello could not be read. |
+| <a id="opt-invalid-connection-data" href="#opt-invalid-connection-data" title="#opt-invalid-connection-data">`invalid_connection_data`</a> | The connection data used for routing could not be read. |
+| <a id="opt-no-matching-router" href="#opt-no-matching-router" title="#opt-no-matching-router">`no_matching_router`</a> | No TCP router matches the Postgres STARTTLS connection.<br />The other connections no TCP router matches are forwarded to the HTTP routers. |
+| <a id="opt-postgres-error" href="#opt-postgres-error" title="#opt-postgres-error">`postgres_error`</a> | The Postgres STARTTLS negotiation failed. |
+| <a id="opt-invalid-tls-options" href="#opt-invalid-tls-options" title="#opt-invalid-tls-options">`invalid_tls_options`</a> | The TLS options of the router matching the connection are invalid.<br />The log line has the router name for a TCP router. |
+| <a id="opt-tls-handshake-error" href="#opt-tls-handshake-error" title="#opt-tls-handshake-error">`tls_handshake_error`</a> | The TLS handshake of the connection forwarded to the HTTPS routers failed. |
+| <a id="opt-no-http-request" href="#opt-no-http-request" title="#opt-no-http-request">`no_http_request`</a> | The connection forwarded to the HTTP routers was closed without serving any request, e.g. because its bytes are not an HTTP request. |
+
+The connections forwarded to the HTTP routers are only part of the TCP access logs when they serve no request,
+as the HTTP access logs log their requests.
 
 {% include-markdown "includes/traefik-for-business-applications.md" %}

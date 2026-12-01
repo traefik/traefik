@@ -198,3 +198,44 @@ When using the `json` format, you can customize which fields are included in you
 !!! info
 
     For detailed configuration options, refer to the [reference documentation](../reference/install-configuration/observability/logs-and-accesslogs.md).
+
+## TCP Access Logs
+
+TCP access logs concern the connections handled by the TCP routers.
+They are enabled independently from the HTTP access logs:
+enabling one does not enable the other.
+
+Traefik writes one line per connection, in the JSON format, once the connection is closed.
+Each line tells which EntryPoint, router and service handled the connection,
+who the client is, how the TLS was handled, how many bytes were exchanged, and how long the connection lasted.
+
+TCP access logs also cover the connections an EntryPoint closes before any router handles them,
+such as a client never sending data, a TLS connection for a server name no router matches,
+or a connection forwarded to the HTTP routers that is closed without serving any request, e.g. after a failed TLS handshake.
+The HTTP access logs never see these connections.
+The connections serving HTTP requests are only logged in the HTTP access logs.
+
+### Configuration Example
+
+```yaml tab="Structured (YAML)"
+tcpAccessLog:
+  filePath: "/path/to/tcp-access.log"
+```
+
+```toml tab="Structured (TOML)"
+[tcpAccessLog]
+  filePath = "/path/to/tcp-access.log"
+```
+
+```yaml tab="Helm Chart Values"
+additionalArguments:
+  - "--tcpaccesslog.filepath=/path/to/tcp-access.log"
+```
+
+The HTTP access log formats, filters and fields customization do not apply to the TCP access logs,
+nor do the `observability` options of the entrypoints and routers.
+
+!!! info
+
+    For the list of fields, the error types of the connections not handled by a router, and the OpenTelemetry export,
+    refer to the [reference documentation](../reference/install-configuration/observability/logs-and-accesslogs.md#tcp-access-logs).

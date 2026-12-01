@@ -46,6 +46,7 @@ import (
 	"github.com/traefik/traefik/v3/pkg/server"
 	"github.com/traefik/traefik/v3/pkg/server/middleware"
 	"github.com/traefik/traefik/v3/pkg/server/service"
+	"github.com/traefik/traefik/v3/pkg/server/tcpaccesslog"
 	"github.com/traefik/traefik/v3/pkg/tcp"
 	traefiktls "github.com/traefik/traefik/v3/pkg/tls"
 	"github.com/traefik/traefik/v3/pkg/version"
@@ -220,14 +221,14 @@ func setupServer(staticConfiguration *static.Configuration) (*server.Server, err
 		}
 	}
 	metricsRegistry := metrics.NewMultiRegistry(metricRegistries)
-	   accessLog := setupAccessLog(ctx, staticConfiguration.AccessLog)
-	   tcpAccessLog := setupTCPAccessLog(staticConfiguration.AccessLog)
+	accessLog := setupAccessLog(ctx, staticConfiguration.AccessLog)
+	tcpAccessLog := setupTCPAccessLog(ctx, staticConfiguration.TCPAccessLog)
 	tracer, tracerCloser := setupTracing(ctx, staticConfiguration.Tracing)
 	observabilityMgr := middleware.NewObservabilityMgr(*staticConfiguration, metricsRegistry, semConvMetricRegistry, accessLog, tcpAccessLog, tracer, tracerCloser)
 
 	// Entrypoints
 
-	serverEntryPointsTCP, err := server.NewTCPEntryPoints(staticConfiguration.EntryPoints, staticConfiguration.HostResolver, metricsRegistry)
+	serverEntryPointsTCP, err := server.NewTCPEntryPoints(staticConfiguration.EntryPoints, staticConfiguration.HostResolver, metricsRegistry, tcpAccessLog)
 	if err != nil {
 		return nil, err
 	}
@@ -611,6 +612,20 @@ func setupAccessLog(ctx context.Context, conf *otypes.AccessLog) *accesslog.Hand
 	}
 
 	return accessLoggerMiddleware
+}
+
+func setupTCPAccessLog(ctx context.Context, conf *otypes.TCPAccessLog) *tcpaccesslog.Logger {
+	if conf == nil {
+		return nil
+	}
+
+	logger, err := tcpaccesslog.NewLogger(ctx, conf)
+	if err != nil {
+		log.Warn().Err(err).Msg("Unable to create TCP access logger")
+		return nil
+	}
+
+	return logger
 }
 
 func setupTracing(ctx context.Context, conf *static.Tracing) (*tracing.Tracer, io.Closer) {
