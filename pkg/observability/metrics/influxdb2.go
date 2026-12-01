@@ -22,6 +22,8 @@ var (
 	influxDB2Ticker *time.Ticker
 	influxDB2Store  *influx.Influx
 	influxDB2Client influxdb2.Client
+
+	influxDB2BufferedCounterFlusher *bufferedCounterFlusher
 )
 
 const (
@@ -51,8 +53,16 @@ const (
 	influxDBServiceReqsBytesName    = "traefik.service.requests.bytes.total"
 	influxDBServiceRespsBytesName   = "traefik.service.responses.bytes.total"
 
-	influxDBRouterTCPOpenConnsName    = "traefik.router.tcp.open.connections"
-	influxDBRouterTCPTLSOpenConnsName = "traefik.router.tcp.tls.open.connections"
+	influxDBRouterTCPConnsName            = "traefik.router.tcp.connections.total"
+	influxDBRouterTCPTLSConnsName         = "traefik.router.tcp.tls.connections.total"
+	influxDBRouterTCPOpenConnsName        = "traefik.router.tcp.open.connections"
+	influxDBRouterTCPTLSOpenConnsName     = "traefik.router.tcp.tls.open.connections"
+	influxDBRouterTCPReceivedBytesName    = "traefik.router.tcp.received.bytes.total"
+	influxDBRouterTCPTLSReceivedBytesName = "traefik.router.tcp.tls.received.bytes.total"
+	influxDBRouterTCPSentBytesName        = "traefik.router.tcp.sent.bytes.total"
+	influxDBRouterTCPTLSSentBytesName     = "traefik.router.tcp.tls.sent.bytes.total"
+	influxDBRouterTCPConnDurationName     = "traefik.router.tcp.connection.duration"
+	influxDBRouterTCPTLSConnDurationName  = "traefik.router.tcp.tls.connection.duration"
 )
 
 // RegisterInfluxDB2 creates metrics exporter for InfluxDB2.
@@ -75,10 +85,12 @@ func RegisterInfluxDB2(ctx context.Context, config *otypes.InfluxDB2) Registry {
 		)
 
 		influxDB2Ticker = time.NewTicker(time.Duration(config.PushInterval))
+		influxDB2BufferedCounterFlusher = &bufferedCounterFlusher{}
+		flushedTicks := influxDB2BufferedCounterFlusher.flushOnTick(ctx, influxDB2Ticker.C)
 
 		safe.Go(func() {
 			wc := influxDB2Client.WriteAPIBlocking(config.Org, config.Bucket)
-			influxDB2Store.WriteLoop(ctx, influxDB2Ticker.C, influxDB2Writer{wc: wc})
+			influxDB2Store.WriteLoop(ctx, flushedTicks, influxDB2Writer{wc: wc})
 		})
 	}
 
@@ -120,8 +132,16 @@ func RegisterInfluxDB2(ctx context.Context, config *otypes.InfluxDB2) Registry {
 
 	if config.EnableTCPRouterMetrics {
 		registry.tcpRouterEnabled = config.EnableTCPRouterMetrics
+		registry.routerTCPConnectionsCounter = influxDB2Store.NewCounter(influxDBRouterTCPConnsName)
+		registry.routerTCPTLSConnectionsCounter = influxDB2Store.NewCounter(influxDBRouterTCPTLSConnsName)
 		registry.routerTCPOpenConnectionsGauge = newStatefulGauge(influxDB2Store.NewGauge(influxDBRouterTCPOpenConnsName), false)
 		registry.routerTCPTLSOpenConnectionsGauge = newStatefulGauge(influxDB2Store.NewGauge(influxDBRouterTCPTLSOpenConnsName), false)
+		registry.routerTCPReceivedBytesCounter = newBufferedCounter(influxDB2Store.NewCounter(influxDBRouterTCPReceivedBytesName), influxDB2BufferedCounterFlusher)
+		registry.routerTCPTLSReceivedBytesCounter = newBufferedCounter(influxDB2Store.NewCounter(influxDBRouterTCPTLSReceivedBytesName), influxDB2BufferedCounterFlusher)
+		registry.routerTCPSentBytesCounter = newBufferedCounter(influxDB2Store.NewCounter(influxDBRouterTCPSentBytesName), influxDB2BufferedCounterFlusher)
+		registry.routerTCPTLSSentBytesCounter = newBufferedCounter(influxDB2Store.NewCounter(influxDBRouterTCPTLSSentBytesName), influxDB2BufferedCounterFlusher)
+		registry.routerTCPConnectionDurationHistogram, _ = NewHistogramWithScale(influxDB2Store.NewHistogram(influxDBRouterTCPConnDurationName), time.Second)
+		registry.routerTCPTLSConnectionDurationHistogram, _ = NewHistogramWithScale(influxDB2Store.NewHistogram(influxDBRouterTCPTLSConnDurationName), time.Second)
 	}
 
 	return registry
@@ -140,6 +160,7 @@ func StopInfluxDB2() {
 	influxDB2Ticker = nil
 
 	influxDB2Store = nil
+	influxDB2BufferedCounterFlusher = nil
 }
 
 // newInfluxDB2Client creates an influxdb2.Client.
