@@ -214,6 +214,12 @@ func TestClientAuth(t *testing.T) {
 		"ucat": {
 			ClientAuth: ClientAuth{ClientAuthType: "Unknown"},
 		},
+		"cadir": {
+			ClientAuth: ClientAuth{
+				// A path that exists but cannot be read as a file.
+				CAFiles: []FileOrContent{FileOrContent(t.TempDir())},
+			},
+		},
 	}
 
 	block, _ := pem.Decode([]byte(localhostCert))
@@ -286,6 +292,11 @@ func TestClientAuth(t *testing.T) {
 			tlsOptionsName:     "ravccwbca",
 			expectedClientAuth: tls.NoClientCert,
 			expectedError:      true,
+		},
+		{
+			desc:           "Unreadable CA file without ClientAuthType yields an error",
+			tlsOptionsName: "cadir",
+			expectedError:  true,
 		},
 	}
 
