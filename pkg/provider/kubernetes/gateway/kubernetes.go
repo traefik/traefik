@@ -1066,17 +1066,16 @@ func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, fronten
 			}
 
 			if uniq.protocol == gatev1.HTTPSProtocolType {
-				listenerTLSOptions := tls.Options{}
-				listenerTLSOptions.SetDefaults()
-
+				listenerRouter.TLS = &dynamic.RouterTLSConfig{}
 				if validation != nil {
-					listenerTLSOptions.ClientAuth = *validation
-				}
+					listenerTLSOptions := tls.Options{ClientAuth: *validation}
+					listenerTLSOptions.SetDefaults()
 
-				conf.TLS.Options[listenerRouterName] = listenerTLSOptions
-
-				listenerRouter.TLS = &dynamic.RouterTLSConfig{
-					Options: listenerRouterName,
+					conf.TLS.Options[listenerRouterName] = listenerTLSOptions
+					listenerRouter.TLS.Options = listenerRouterName
+				} else if len(listenerRouter.Middlewares) == 0 {
+					listenerRouter.MatchChildRoutes = true
+					listenerRouter.RuleSyntax = "default"
 				}
 			}
 
