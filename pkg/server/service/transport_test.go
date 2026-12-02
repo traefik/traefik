@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	"github.com/traefik/traefik/v3/pkg/server/service/kerberos"
 	traefiktls "github.com/traefik/traefik/v3/pkg/tls"
 	"github.com/traefik/traefik/v3/pkg/types"
 )
@@ -739,40 +740,75 @@ func (s *fakeSpiffeSource) GetX509SVID() (*x509svid.SVID, error) {
 	return s.svid, nil
 }
 
-type roundTripperFn func(req *http.Request) (*http.Response, error)
+func TestKerberosRoundTripperDoesNotLeakAcrossServersTransports(t *testing.T) {
+	ntlmSrv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.Header().Set("WWW-Authenticate", "NTLM")
+		rw.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(ntlmSrv.Close)
 
-func (r roundTripperFn) RoundTrip(request *http.Request) (*http.Response, error) {
-	return r(request)
+	// The httptest certificate is not signed by the root CA pinned below.
+	untrustedSrv := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(untrustedSrv.Close)
+
+	transportManager := NewTransportManager(nil)
+	transportManager.Update(map[string]*dynamic.ServersTransport{
+		"insecure": {InsecureSkipVerify: true},
+		"pinned": {
+			ServerName: "example.com",
+			RootCAs:    []types.FileOrContent{types.FileOrContent(LocalhostCert)},
+		},
+	})
+
+	insecureRT, err := transportManager.GetRoundTripper("insecure")
+	require.NoError(t, err)
+
+	pinnedRT, err := transportManager.GetRoundTripper("pinned")
+	require.NoError(t, err)
+
+	// Every request below carries this context, that is they all belong to the same client connection.
+	ctx := kerberos.AddTransportOnContext(t.Context())
+
+	var certErr x509.UnknownAuthorityError
+
+	// As long as nothing is stuck on the connection, the pinned ServersTransport enforces its own root CA.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, untrustedSrv.URL, http.NoBody)
+	require.NoError(t, err)
+
+	_, err = pinnedRT.RoundTrip(req)
+	require.ErrorAs(t, err, &certErr)
+
+	// The NTLM credential sticks a dedicated round tripper for the insecure ServersTransport on this connection.
+	req, err = http.NewRequestWithContext(ctx, http.MethodGet, ntlmSrv.URL, http.NoBody)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "NTLM TlRMTVNTUAAB")
+
+	resp, err := insecureRT.RoundTrip(req)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	// The pinned ServersTransport must not be served by the round tripper stuck for the insecure one.
+	req, err = http.NewRequestWithContext(ctx, http.MethodGet, untrustedSrv.URL, http.NoBody)
+	require.NoError(t, err)
+
+	_, err = pinnedRT.RoundTrip(req)
+	assert.ErrorAs(t, err, &certErr)
 }
 
-func TestKerberosRoundTripper(t *testing.T) {
+func TestReleaseTransportOnContext(t *testing.T) {
 	testCases := []struct {
-		desc string
-
-		originalRoundTripperHeaders map[string][]string
-
-		expectedStatusCode     []int
-		expectedDedicatedCount int
-		expectedOriginalCount  int
+		desc         string
+		disableHTTP2 bool
 	}{
 		{
-			desc:                  "without special header",
-			expectedStatusCode:    []int{http.StatusUnauthorized, http.StatusUnauthorized, http.StatusUnauthorized},
-			expectedOriginalCount: 3,
+			desc: "with HTTP/2 enabled",
 		},
 		{
-			desc:                        "with Negotiate (Kerberos)",
-			originalRoundTripperHeaders: map[string][]string{"Www-Authenticate": {"Negotiate"}},
-			expectedStatusCode:          []int{http.StatusUnauthorized, http.StatusOK, http.StatusOK},
-			expectedOriginalCount:       1,
-			expectedDedicatedCount:      2,
-		},
-		{
-			desc:                        "with NTLM",
-			originalRoundTripperHeaders: map[string][]string{"Www-Authenticate": {"NTLM"}},
-			expectedStatusCode:          []int{http.StatusUnauthorized, http.StatusOK, http.StatusOK},
-			expectedOriginalCount:       1,
-			expectedDedicatedCount:      2,
+			desc:         "with HTTP/2 disabled",
+			disableHTTP2: true,
 		},
 	}
 
@@ -780,37 +816,44 @@ func TestKerberosRoundTripper(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			origCount := 0
-			dedicatedCount := 0
-			rt := kerberosRoundTripper{
-				new: func() http.RoundTripper {
-					return roundTripperFn(func(req *http.Request) (*http.Response, error) {
-						dedicatedCount++
-						return &http.Response{
-							StatusCode: http.StatusOK,
-						}, nil
-					})
-				},
-				OriginalRoundTripper: roundTripperFn(func(req *http.Request) (*http.Response, error) {
-					origCount++
-					return &http.Response{
-						StatusCode: http.StatusUnauthorized,
-						Header:     test.originalRoundTripperHeaders,
-					}, nil
-				}),
-			}
+			var backendConns atomic.Int32
 
-			ctx := AddTransportOnContext(t.Context())
-			for _, expected := range test.expectedStatusCode {
-				req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1", http.NoBody)
-				require.NoError(t, err)
-				resp, err := rt.RoundTrip(req)
-				require.NoError(t, err)
-				require.Equal(t, expected, resp.StatusCode)
+			backend := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				rw.WriteHeader(http.StatusOK)
+			}))
+			backend.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+				switch state {
+				case http.StateNew:
+					backendConns.Add(1)
+				case http.StateClosed, http.StateHijacked:
+					backendConns.Add(-1)
+				}
 			}
+			backend.Start()
+			t.Cleanup(backend.Close)
 
-			require.Equal(t, test.expectedOriginalCount, origCount)
-			require.Equal(t, test.expectedDedicatedCount, dedicatedCount)
+			transportManager := NewTransportManager(nil)
+			transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {DisableHTTP2: test.disableHTTP2}})
+
+			roundTripper, err := transportManager.GetRoundTripper("default@internal")
+			require.NoError(t, err)
+
+			ctx := kerberos.AddTransportOnContext(t.Context())
+
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, backend.URL, http.NoBody)
+			require.NoError(t, err)
+			req.Header.Set("Authorization", "NTLM TlRMTVNTUAAB")
+
+			resp, err := roundTripper.RoundTrip(req)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			require.EqualValues(t, 1, backendConns.Load())
+
+			kerberos.ReleaseTransportOnContext(ctx)
+
+			assert.Eventually(t, func() bool { return backendConns.Load() == 0 }, time.Second, 10*time.Millisecond)
 		})
 	}
 }
