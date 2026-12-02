@@ -52,6 +52,70 @@ func Test_basicAuthUsers(t *testing.T) {
 	}
 }
 
+func TestProvider_resolveBasicAuth_errors(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		desc string
+		cfg  IngressConfig
+	}{
+		{
+			desc: "missing secret",
+			cfg:  IngressConfig{AuthType: new("basic"), AuthSecret: new("missing")},
+		},
+		{
+			desc: "auth-file secret without the auth key",
+			cfg:  IngressConfig{AuthType: new("basic"), AuthSecret: new("no-auth-key"), AuthSecretType: new("auth-file")},
+		},
+		{
+			desc: "auth-map secret without keys",
+			cfg:  IngressConfig{AuthType: new("basic"), AuthSecret: new("empty"), AuthSecretType: new("auth-map")},
+		},
+		{
+			desc: "cross-namespace secret not allowed",
+			cfg:  IngressConfig{AuthType: new("basic"), AuthSecret: new("other/basic-auth")},
+		},
+		{
+			desc: "invalid auth-type",
+			cfg:  IngressConfig{AuthType: new("foo"), AuthSecret: new("basic-auth")},
+		},
+		{
+			desc: "invalid auth-secret-type",
+			cfg:  IngressConfig{AuthType: new("basic"), AuthSecret: new("basic-auth"), AuthSecretType: new("foo")},
+		},
+		{
+			desc: "empty auth-secret",
+			cfg:  IngressConfig{AuthType: new("basic"), AuthSecret: new("")},
+		},
+		{
+			desc: "invalid auth-secret format",
+			cfg:  IngressConfig{AuthType: new("basic"), AuthSecret: new("a/b/c")},
+		},
+	}
+
+	kubeClient := kubefake.NewClientset(
+		&corev1.Secret{Name: "basic-auth", Namespace: "default", Data: map[string][]byte{"auth": []byte("user:hash")}},
+		&corev1.Secret{Name: "basic-auth", Namespace: "other", Data: map[string][]byte{"auth": []byte("user:hash")}},
+		&corev1.Secret{Name: "no-auth-key", Namespace: "default", Data: map[string][]byte{"user": []byte("hash")}},
+		&corev1.Secret{Name: "empty", Namespace: "default"},
+	)
+	client := newClient(kubeClient)
+
+	_, err := client.WatchAll(t.Context(), "", "")
+	require.NoError(t, err)
+
+	p := Provider{k8sClient: client}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, _, err := p.resolveBasicAuth("default", test.cfg)
+			assert.Error(t, err)
+		})
+	}
+}
+
 func TestProvider_resolveBasicAuth_authMap(t *testing.T) {
 	t.Parallel()
 
