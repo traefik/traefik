@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"time"
 
 	"github.com/traefik/traefik/v2/pkg/config/runtime"
 	"github.com/traefik/traefik/v2/pkg/config/static"
@@ -25,6 +26,7 @@ type RouterFactory struct {
 	entryPointsUDP []string
 
 	allowACMEByPass map[string]bool
+	readTimeouts    map[string]time.Duration
 
 	managerFactory *service.ManagerFactory
 
@@ -48,9 +50,14 @@ func NewRouterFactory(staticConfiguration static.Configuration, managerFactory *
 	}
 
 	allowACMEByPass := map[string]bool{}
+	readTimeouts := map[string]time.Duration{}
 	var entryPointsTCP, entryPointsUDP []string
 	for name, ep := range staticConfiguration.EntryPoints {
 		allowACMEByPass[name] = ep.AllowACMEByPass || !handlesTLSChallenge
+
+		if ep.Transport != nil && ep.Transport.RespondingTimeouts != nil {
+			readTimeouts[name] = time.Duration(ep.Transport.RespondingTimeouts.ReadTimeout)
+		}
 
 		protocol, err := ep.GetProtocol()
 		if err != nil {
@@ -74,6 +81,7 @@ func NewRouterFactory(staticConfiguration static.Configuration, managerFactory *
 		chainBuilder:    chainBuilder,
 		pluginBuilder:   pluginBuilder,
 		allowACMEByPass: allowACMEByPass,
+		readTimeouts:    readTimeouts,
 	}
 }
 
@@ -98,7 +106,7 @@ func (f *RouterFactory) CreateRouters(rtConf *runtime.Configuration) (map[string
 
 	middlewaresTCPBuilder := tcpmiddleware.NewBuilder(rtConf.TCPMiddlewares)
 
-	rtTCPManager := tcprouter.NewManager(rtConf, svcTCPManager, middlewaresTCPBuilder, handlersNonTLS, handlersTLS, f.tlsManager)
+	rtTCPManager := tcprouter.NewManager(rtConf, svcTCPManager, middlewaresTCPBuilder, handlersNonTLS, handlersTLS, f.tlsManager, f.readTimeouts)
 	routersTCP := rtTCPManager.BuildHandlers(ctx, f.entryPointsTCP)
 
 	for ep, r := range routersTCP {

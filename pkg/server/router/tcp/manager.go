@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/traefik/traefik/v2/pkg/config/runtime"
 	"github.com/traefik/traefik/v2/pkg/log"
@@ -32,15 +33,18 @@ type Manager struct {
 	httpsHandlers      map[string]http.Handler
 	tlsManager         *traefiktls.Manager
 	conf               *runtime.Configuration
+	readTimeouts       map[string]time.Duration
 }
 
 // NewManager Creates a new Manager.
+// readTimeouts are the readTimeout configurations, by entryPoint.
 func NewManager(conf *runtime.Configuration,
 	serviceManager *tcpservice.Manager,
 	middlewaresBuilder middlewareBuilder,
 	httpHandlers map[string]http.Handler,
 	httpsHandlers map[string]http.Handler,
 	tlsManager *traefiktls.Manager,
+	readTimeouts map[string]time.Duration,
 ) *Manager {
 	return &Manager{
 		serviceManager:     serviceManager,
@@ -49,6 +53,7 @@ func NewManager(conf *runtime.Configuration,
 		httpsHandlers:      httpsHandlers,
 		tlsManager:         tlsManager,
 		conf:               conf,
+		readTimeouts:       readTimeouts,
 	}
 }
 
@@ -63,7 +68,7 @@ func (m *Manager) BuildHandlers(rootCtx context.Context, entryPoints []string) m
 
 		ctx := log.With(rootCtx, log.Str(log.EntryPointName, entryPointName))
 
-		handler, err := m.buildEntryPointHandler(ctx, routers, entryPointsRoutersHTTP[entryPointName], m.httpHandlers[entryPointName], m.httpsHandlers[entryPointName])
+		handler, err := m.buildEntryPointHandler(ctx, entryPointName, routers, entryPointsRoutersHTTP[entryPointName], m.httpHandlers[entryPointName], m.httpsHandlers[entryPointName])
 		if err != nil {
 			log.FromContext(ctx).Error(err)
 			continue
@@ -89,7 +94,7 @@ func (m *Manager) getHTTPRouters(ctx context.Context, entryPoints []string, tls 
 	return make(map[string]map[string]*runtime.RouterInfo)
 }
 
-func (m *Manager) buildEntryPointHandler(ctx context.Context, configs map[string]*runtime.TCPRouterInfo, configsHTTP map[string]*runtime.RouterInfo, handlerHTTP, handlerHTTPS http.Handler) (*Router, error) {
+func (m *Manager) buildEntryPointHandler(ctx context.Context, entryPointName string, configs map[string]*runtime.TCPRouterInfo, configsHTTP map[string]*runtime.RouterInfo, handlerHTTP, handlerHTTPS http.Handler) (*Router, error) {
 	// Build a new Router.
 	router, err := NewRouter()
 	if err != nil {
@@ -201,13 +206,13 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, configs map[string
 	// Keep in mind that defaultTLSConf might be nil here.
 	router.SetHTTPSHandler(handlerHTTPS, defaultTLSConf)
 
-	m.addTCPHandlers(ctx, configs, router)
+	m.addTCPHandlers(ctx, entryPointName, configs, router)
 
 	return router, nil
 }
 
 // addTCPHandlers creates the TCP handlers defined in configs, and adds them to router.
-func (m *Manager) addTCPHandlers(ctx context.Context, configs map[string]*runtime.TCPRouterInfo, router *Router) {
+func (m *Manager) addTCPHandlers(ctx context.Context, entryPointName string, configs map[string]*runtime.TCPRouterInfo, router *Router) {
 	for routerName, routerConfig := range configs {
 		ctxRouter := log.With(provider.AddInContext(ctx, routerName), log.Str(log.RouterName, routerName))
 		logger := log.FromContext(ctxRouter)
@@ -332,10 +337,13 @@ func (m *Manager) addTCPHandlers(ctx context.Context, configs map[string]*runtim
 			continue
 		}
 
+		// The TLS handshake is bounded by the entryPoint readTimeout,
+		// as it is for HTTPS routers by the HTTP server.
 		handler = &tcp.TLSHandler{
-			Next:           handler,
-			Config:         tlsConf,
-			TLSOptionsName: tlsOptionsName,
+			Next:             handler,
+			Config:           tlsConf,
+			TLSOptionsName:   tlsOptionsName,
+			HandshakeTimeout: m.readTimeouts[entryPointName],
 		}
 
 		logger.Debugf("Adding TLS route for %q", routerConfig.Rule)
