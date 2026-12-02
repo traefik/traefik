@@ -6,13 +6,13 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
-	"github.com/traefik/traefik/v3/pkg/provider"
 	"github.com/traefik/traefik/v3/pkg/tls"
 	"github.com/traefik/traefik/v3/pkg/types"
 	netv1 "k8s.io/api/networking/v1"
@@ -32,7 +32,9 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 			Routers:  make(map[string]*dynamic.TCPRouter),
 			Services: make(map[string]*dynamic.TCPService),
 		},
-		TLS: &dynamic.TLSConfiguration{},
+		TLS: &dynamic.TLSConfiguration{
+			Options: make(map[string]tls.Options),
+		},
 	}
 
 	lb := &dynamic.ServersLoadBalancer{}
@@ -42,34 +44,33 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 	for _, k := range slices.Sorted(maps.Keys(mc.Certs)) {
 		cp := mc.Certs[k]
 		conf.TLS.Certificates = append(conf.TLS.Certificates, &tls.CertAndStores{
-			Certificate: tls.Certificate{
-				CertFile: types.FileOrContent(cp.Cert),
-				KeyFile:  types.FileOrContent(cp.Key),
-			},
+			CertFile: types.FileOrContent(cp.Cert),
+			KeyFile:  types.FileOrContent(cp.Key),
 		})
 	}
 
 	if mc.DefaultBackend != nil {
 		obs := &dynamic.RouterObservabilityConfig{
 			Metadata: &dynamic.ObservabilityMetadata{
-				Ingress: &dynamic.KubernetesIngressMetadata{
-					Namespace:   mc.DefaultBackend.Namespace,
-					ServiceName: mc.DefaultBackend.ServiceName,
+				Ingress: &dynamic.KubernetesMetadata{
+					Kind:      "Ingress",
+					Namespace: mc.DefaultBackend.Namespace,
 				},
 			},
 		}
 
 		var serversTransportName string
 		if loc := mc.DefaultBackendLocation; loc != nil {
-			obs.Metadata.Ingress.IngressName = loc.IngressName
-			obs.Metadata.Ingress.ServicePort = loc.ServicePort
+			obs.Metadata.Ingress.Name = loc.IngressName
 			if loc.ServersTransport != nil && loc.ServersTransportName != "" {
 				serversTransportName = loc.ServersTransportName
 				conf.HTTP.ServersTransports[loc.ServersTransportName] = loc.ServersTransport
 			}
 		}
 
-		conf.HTTP.Services[defaultBackendName] = buildService(mc.DefaultBackend, serversTransportName)
+		defaultBackendSvc := buildService(mc.DefaultBackend, serversTransportName)
+		defaultBackendSvc.Observability = buildServiceObservability(mc.DefaultBackend)
+		conf.HTTP.Services[defaultBackendName] = defaultBackendSvc
 
 		rt := &dynamic.Router{
 			EntryPoints:   p.NonTLSEntryPoints,
@@ -94,18 +95,6 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 		// rate-limits, redirects, etc. configured on a "spec.defaultBackend only"
 		// ingress reach its catch-all routers.
 		if loc := mc.DefaultBackendLocation; loc != nil {
-			// Client-auth TLS option (auth-tls-secret) must gate the catch-all TLS
-			// router too, matching ingress-nginx which enforces it server-wide.
-			if loc.TLSOption != nil && loc.TLSOptionName != "" {
-				if conf.TLS.Options == nil {
-					conf.TLS.Options = make(map[string]tls.Options)
-				}
-				if _, exists := conf.TLS.Options[loc.TLSOptionName]; !exists {
-					conf.TLS.Options[loc.TLSOptionName] = *loc.TLSOption
-				}
-				rtTLS.TLS.Options = loc.TLSOptionName
-			}
-
 			p.applyMiddlewares(mc, loc, defaultBackendName, rt, conf)
 			p.applyMiddlewares(mc, loc, defaultBackendTLSName, rtTLS, conf)
 		}
@@ -137,19 +126,15 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 	}
 
 	for _, srv := range mc.Servers {
+		if srv.AuthTLSError != "" {
+			p.addAuthTLSErrorRouters(ctx, mc, srv, conf)
+			continue
+		}
+
 		for _, loc := range srv.Locations {
 			if loc.ServersTransport != nil && loc.ServersTransportName != "" {
 				if _, exists := conf.HTTP.ServersTransports[loc.ServersTransportName]; !exists {
 					conf.HTTP.ServersTransports[loc.ServersTransportName] = loc.ServersTransport
-				}
-			}
-
-			if loc.TLSOption != nil && loc.TLSOptionName != "" {
-				if conf.TLS.Options == nil {
-					conf.TLS.Options = make(map[string]tls.Options)
-				}
-				if _, exists := conf.TLS.Options[loc.TLSOptionName]; !exists {
-					conf.TLS.Options[loc.TLSOptionName] = *loc.TLSOption
 				}
 			}
 
@@ -160,15 +145,16 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 			}
 
 			primarySvcName := loc.BackendName
-			conf.HTTP.Services[primarySvcName] = buildServiceWithLocConfig(backend, loc.ServersTransportName, loc.Config)
+			primarySvc := buildServiceWithLocConfig(backend, loc.ServersTransportName, loc.Config)
+			primarySvc.Observability = buildServiceObservability(backend)
+			conf.HTTP.Services[primarySvcName] = primarySvc
 
 			obs := &dynamic.RouterObservabilityConfig{
 				Metadata: &dynamic.ObservabilityMetadata{
-					Ingress: &dynamic.KubernetesIngressMetadata{
-						Namespace:   loc.Namespace,
-						IngressName: loc.IngressName,
-						ServiceName: loc.ServiceName,
-						ServicePort: loc.ServicePort,
+					Ingress: &dynamic.KubernetesMetadata{
+						Kind:      "Ingress",
+						Namespace: loc.Namespace,
+						Name:      loc.IngressName,
 					},
 				},
 			}
@@ -181,6 +167,7 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 					canaryWRRName := primarySvcName + "-wrr"
 
 					canarySvc := buildServiceWithLocConfig(canaryBackend, loc.ServersTransportName, loc.Config)
+					canarySvc.Observability = buildServiceObservability(canaryBackend)
 					conf.HTTP.Services[canarySvcName] = canarySvc
 
 					conf.HTTP.Services[canaryWRRName] = &dynamic.Service{
@@ -200,9 +187,9 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 
 			var routerKey string
 			if loc.IsIngressDefaultBackend {
-				routerKey = provider.Normalize(fmt.Sprintf("%s-%s-default-backend", loc.Namespace, loc.IngressName))
+				routerKey = makeKey(loc.Namespace, loc.IngressName) + fmt.Sprintf("-rule-%d-default-backend", loc.RuleIndex)
 			} else {
-				routerKey = provider.Normalize(fmt.Sprintf("%s-%s-rule-%d-path-%d", loc.Namespace, loc.IngressName, loc.RuleIndex, loc.LocationIndex))
+				routerKey = makeKey(loc.Namespace, loc.IngressName) + fmt.Sprintf("-rule-%d-path-%d", loc.RuleIndex, loc.LocationIndex)
 			}
 
 			rt := &dynamic.Router{
@@ -213,31 +200,48 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 				Observability: obs,
 			}
 
-			rtTLS := &dynamic.Router{
-				EntryPoints: p.TLSEntryPoints,
-				Rule:        rule,
-				RuleSyntax:  "default",
-				Service:     routerSvcName,
-				TLS: &dynamic.RouterTLSConfig{
-					Options: loc.TLSOptionName,
-				},
-				Observability: obs,
-			}
-
 			// TODO: in case we want to add the unavailable service only when it is used this should be done here.
 			if loc.Error {
 				rt.Service = unavailableServiceName
-				rtTLS.Service = unavailableServiceName
 			}
 
 			conf.HTTP.Routers[routerKey] = rt
-			conf.HTTP.Routers[routerKey+"-tls"] = rtTLS
 
 			if !loc.Error {
 				p.applyMiddlewares(mc, loc, routerKey, rt, conf)
-				p.applyMiddlewares(mc, loc, routerKey+"-tls", rtTLS, conf)
 				applyFromToWwwRedirect(loc, routerKey, rt, obs, conf)
-				applyFromToWwwRedirect(loc, routerKey+"-tls", rtTLS, obs, conf)
+				applyAppRootRedirect(loc, routerKey, rt, obs, conf)
+			}
+
+			// An ssl-passthrough host is served over TCP on the TLS entryPoints, so it gets no TLS router at all.
+			var rtTLS *dynamic.Router
+			if !loc.SSLPassthrough {
+				rtTLS = &dynamic.Router{
+					EntryPoints: p.TLSEntryPoints,
+					Rule:        rule,
+					RuleSyntax:  "default",
+					Service:     routerSvcName,
+					TLS: &dynamic.RouterTLSConfig{
+						Options: srv.TLSOptionName,
+					},
+					Observability: obs,
+				}
+
+				if srv.TLSOption != nil {
+					conf.TLS.Options[srv.TLSOptionName] = *srv.TLSOption
+				}
+
+				if loc.Error {
+					rtTLS.Service = unavailableServiceName
+				}
+
+				conf.HTTP.Routers[routerKey+"-tls"] = rtTLS
+
+				if !loc.Error {
+					p.applyMiddlewares(mc, loc, routerKey+"-tls", rtTLS, conf)
+					applyFromToWwwRedirect(loc, routerKey+"-tls", rtTLS, obs, conf)
+					applyAppRootRedirect(loc, routerKey+"-tls", rtTLS, obs, conf)
+				}
 			}
 
 			if loc.Canary != nil && loc.Canary.RequiresCanaryRouter() {
@@ -252,17 +256,19 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 				conf.HTTP.Routers[canaryKey] = canaryRouter
 				p.applyMiddlewares(mc, loc, canaryKey, canaryRouter, conf)
 
-				canaryKeyTLS := canaryKey + "-tls"
-				canaryRouterTLS := &dynamic.Router{
-					EntryPoints:   rtTLS.EntryPoints,
-					Rule:          appendCanaryRule(rule, loc.Canary),
-					RuleSyntax:    rtTLS.RuleSyntax,
-					Service:       canarySvcName,
-					TLS:           rtTLS.TLS,
-					Observability: obs,
+				if rtTLS != nil {
+					canaryKeyTLS := canaryKey + "-tls"
+					canaryRouterTLS := &dynamic.Router{
+						EntryPoints:   rtTLS.EntryPoints,
+						Rule:          appendCanaryRule(rule, loc.Canary),
+						RuleSyntax:    rtTLS.RuleSyntax,
+						Service:       canarySvcName,
+						TLS:           rtTLS.TLS,
+						Observability: obs,
+					}
+					conf.HTTP.Routers[canaryKeyTLS] = canaryRouterTLS
+					p.applyMiddlewares(mc, loc, canaryKeyTLS, canaryRouterTLS, conf)
 				}
-				conf.HTTP.Routers[canaryKeyTLS] = canaryRouterTLS
-				p.applyMiddlewares(mc, loc, canaryKeyTLS, canaryRouterTLS, conf)
 			}
 
 			if loc.Canary != nil && loc.Canary.RequiresNonCanaryRouter() {
@@ -277,22 +283,39 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 				conf.HTTP.Routers[nonCanaryKey] = nonCanaryRouter
 				p.applyMiddlewares(mc, loc, nonCanaryKey, nonCanaryRouter, conf)
 
-				nonCanaryKeyTLS := nonCanaryKey + "-tls"
-				nonCanaryRouterTLS := &dynamic.Router{
-					EntryPoints:   rtTLS.EntryPoints,
-					Rule:          appendNonCanaryRule(rule, loc.Canary),
-					RuleSyntax:    rtTLS.RuleSyntax,
-					Service:       primarySvcName,
-					TLS:           rtTLS.TLS,
-					Observability: obs,
+				if rtTLS != nil {
+					nonCanaryKeyTLS := nonCanaryKey + "-tls"
+					nonCanaryRouterTLS := &dynamic.Router{
+						EntryPoints:   rtTLS.EntryPoints,
+						Rule:          appendNonCanaryRule(rule, loc.Canary),
+						RuleSyntax:    rtTLS.RuleSyntax,
+						Service:       primarySvcName,
+						TLS:           rtTLS.TLS,
+						Observability: obs,
+					}
+					conf.HTTP.Routers[nonCanaryKeyTLS] = nonCanaryRouterTLS
+					p.applyMiddlewares(mc, loc, nonCanaryKeyTLS, nonCanaryRouterTLS, conf)
 				}
-				conf.HTTP.Routers[nonCanaryKeyTLS] = nonCanaryRouterTLS
-				p.applyMiddlewares(mc, loc, nonCanaryKeyTLS, nonCanaryRouterTLS, conf)
 			}
 		}
 	}
 
 	return conf
+}
+
+func buildServiceObservability(b *backend) *dynamic.ServiceObservabilityConfig {
+	if b == nil {
+		return nil
+	}
+	return &dynamic.ServiceObservabilityConfig{
+		Metadata: &dynamic.ServiceObservabilityMetadata{
+			Kubernetes: &dynamic.KubernetesServiceMetadata{
+				Namespace: b.Namespace,
+				Name:      b.ServiceName,
+				Port:      b.ServicePort,
+			},
+		},
+	}
 }
 
 func buildService(backend *backend, serversTransportName string) *dynamic.Service {
@@ -392,14 +415,15 @@ func buildSticky(cfg IngressConfig, nameSuffix string) *dynamic.Sticky {
 
 	return &dynamic.Sticky{
 		Cookie: &dynamic.Cookie{
-			Name:     name,
-			Secure:   ptr.Deref(cfg.SessionCookieSecure, false),
-			HTTPOnly: true,
-			SameSite: strings.ToLower(ptr.Deref(cfg.SessionCookieSameSite, "")),
-			MaxAge:   ptr.Deref(cfg.SessionCookieMaxAge, 0),
-			Expires:  ptr.Deref(cfg.SessionCookieExpires, 0),
-			Path:     new(ptr.Deref(cfg.SessionCookiePath, "/")),
-			Domain:   ptr.Deref(cfg.SessionCookieDomain, ""),
+			Name:               name,
+			Secure:             ptr.Deref(cfg.SessionCookieSecure, false),
+			HTTPOnly:           true,
+			SameSite:           strings.ToLower(ptr.Deref(cfg.SessionCookieSameSite, "")),
+			MaxAge:             ptr.Deref(cfg.SessionCookieMaxAge, 0),
+			Expires:            ptr.Deref(cfg.SessionCookieExpires, 0),
+			Path:               new(ptr.Deref(cfg.SessionCookiePath, "/")),
+			Domain:             ptr.Deref(cfg.SessionCookieDomain, ""),
+			PreserveLeadingDot: true,
 		},
 	}
 }
@@ -426,7 +450,9 @@ func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, 
 		if e.ErrorBackendName != "" {
 			errorSvcName = "default-backend-" + routerKey
 			if errBackend, ok := mc.Backends[e.ErrorBackendName]; ok {
-				conf.HTTP.Services[errorSvcName] = buildServiceWithLocConfig(errBackend, "", loc.Config)
+				errSvc := buildServiceWithLocConfig(errBackend, "", loc.Config)
+				errSvc.Observability = buildServiceObservability(errBackend)
+				conf.HTTP.Services[errorSvcName] = errSvc
 			}
 		}
 		headers := http.Header{
@@ -452,6 +478,12 @@ func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, 
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
+	if loc.CORS != nil {
+		name := routerKey + "-cors"
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{Headers: loc.CORS}
+		rt.Middlewares = append(rt.Middlewares, name)
+	}
+
 	if loc.Redirect != nil {
 		name := routerKey + "-redirect"
 		conf.HTTP.Middlewares[name] = &dynamic.Middleware{RedirectRegex: loc.Redirect}
@@ -460,14 +492,31 @@ func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, 
 
 	if loc.BasicAuth != nil {
 		name := routerKey + "-basic-auth"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{BasicAuth: loc.BasicAuth}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{BasicAuth: loc.BasicAuth, URNRefs: loc.AuthURNRefs}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	if loc.DigestAuth != nil {
 		name := routerKey + "-digest-auth"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{DigestAuth: loc.DigestAuth}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{DigestAuth: loc.DigestAuth, URNRefs: loc.AuthURNRefs}
 		rt.Middlewares = append(rt.Middlewares, name)
+	}
+
+	// Mirrors the proxy_set_header Authorization "" directive ingress-nginx emits alongside basic
+	// and digest auth. It is a service middleware because ingress-nginx still forwards the header
+	// to the auth-url service, which Traefik reaches through a router middleware.
+	if loc.BasicAuth != nil || loc.DigestAuth != nil {
+		if svc, ok := conf.HTTP.Services[rt.Service]; ok {
+			name := rt.Service + "-remove-authorization-header"
+			conf.HTTP.Middlewares[name] = &dynamic.Middleware{
+				Headers: &dynamic.Headers{CustomRequestHeaders: map[string]string{"Authorization": ""}},
+			}
+
+			// The TLS and non-TLS routers of a location share the same service.
+			if !slices.Contains(svc.Middlewares, name) {
+				svc.Middlewares = append(svc.Middlewares, name)
+			}
+		}
 	}
 
 	if loc.Buffering != nil {
@@ -482,21 +531,9 @@ func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, 
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
-	if loc.CORS != nil {
-		name := routerKey + "-cors"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{Headers: loc.CORS}
-		rt.Middlewares = append(rt.Middlewares, name)
-	}
-
 	if loc.RewriteTarget != nil {
 		name := routerKey + "-rewrite-target"
 		conf.HTTP.Middlewares[name] = &dynamic.Middleware{RewriteTarget: loc.RewriteTarget}
-		rt.Middlewares = append(rt.Middlewares, name)
-	}
-
-	if loc.UpstreamVhost != nil {
-		name := routerKey + "-vhost"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{UpstreamVHost: loc.UpstreamVhost}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
@@ -517,7 +554,9 @@ func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, 
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
-	if loc.AuthTLSPassCert != nil && rt.TLS != nil {
+	// The middleware is attached to the plaintext router as well, and not only to the TLS one:
+	// it owns the Ssl-Client-* headers, and is what removes the values a client supplied for them.
+	if loc.AuthTLSPassCert != nil {
 		name := routerKey + "-pass-certificate-to-upstream"
 		conf.HTTP.Middlewares[name] = &dynamic.Middleware{AuthTLSPassCertificateToUpstream: loc.AuthTLSPassCert}
 		rt.Middlewares = append(rt.Middlewares, name)
@@ -534,6 +573,13 @@ func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, 
 	if loc.SnippetAuth != nil {
 		name := routerKey + "-snippet"
 		conf.HTTP.Middlewares[name] = &dynamic.Middleware{Snippet: loc.SnippetAuth}
+		rt.Middlewares = append(rt.Middlewares, name)
+	}
+
+	// Apply upstream-vhost after auth so auth-signin uses the original request host.
+	if loc.UpstreamVhost != nil {
+		name := routerKey + "-vhost"
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{UpstreamVHost: loc.UpstreamVhost}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
@@ -564,44 +610,180 @@ func applyFromToWwwRedirect(loc *location, routerKey string, rt *dynamic.Router,
 	mwName := routerKey + "-from-to-www-redirect"
 	conf.HTTP.Middlewares[mwName] = &dynamic.Middleware{
 		RedirectRegex: &dynamic.RedirectRegex{
-			Regex:       `(https?)://[^/:]+(:[0-9]+)?/(.*)`,
+			// Anchored to prevent ReplaceAllString from rewriting past the leading URL.
+			// The trailing slash is dropped to mirror ingress-nginx ngx_srv_redirect.lua.
+			Regex:       `^(https?)://(?:\[[^/\]]*\]|[^/:]+)(:[0-9]+)?[^/]*/(.*?)/?$`,
 			Replacement: fmt.Sprintf("$1://%s$2/$3", f.TargetHostname),
 			StatusCode:  new(http.StatusPermanentRedirect),
 		},
 	}
 
+	// The redirect router does not carry the location middlewares (auth included),
+	// so it must never reach the backend.
 	conf.HTTP.Routers[routerKey+"-from-to-www-redirect"] = &dynamic.Router{
 		EntryPoints:   rt.EntryPoints,
 		Rule:          f.ExtraRouterRule,
 		Priority:      rt.Priority,
 		RuleSyntax:    "default",
 		Middlewares:   []string{mwName},
-		Service:       rt.Service,
+		Service:       unavailableServiceName,
 		TLS:           rt.TLS,
 		Observability: obs,
 	}
+}
+
+// applyAppRootRedirect registers the extra router matching "/" for the app-root
+// middleware. The middleware itself is registered by applyMiddlewares.
+func applyAppRootRedirect(loc *location, routerKey string, rt *dynamic.Router, obs *dynamic.RouterObservabilityConfig, conf *dynamic.Configuration) {
+	if loc.AppRoot == nil || loc.AppRootExtraRouterRule == "" {
+		return
+	}
+
+	// The redirect router does not carry the location middlewares (auth included),
+	// so it must never reach the backend.
+	conf.HTTP.Routers[routerKey+"-app-root-redirect"] = &dynamic.Router{
+		EntryPoints:   rt.EntryPoints,
+		Rule:          loc.AppRootExtraRouterRule,
+		Priority:      rt.Priority,
+		RuleSyntax:    "default",
+		Middlewares:   []string{routerKey + "-app-root"},
+		Service:       unavailableServiceName,
+		TLS:           rt.TLS,
+		Observability: obs,
+	}
+}
+
+// buildAppRootRouterRule builds the rule of the extra "/" router carrying the app-root middleware.
+// A host-less rule lands on the ingress-nginx catch-all server, which redirects "/" too.
+func buildAppRootRouterRule(host string, aliases []string) string {
+	if host == "" {
+		return `Path("/")`
+	}
+	return fmt.Sprintf("%s && Path(%q)", buildHostRule(host, aliases), "/")
+}
+
+// addAuthTLSErrorRouters registers the routers answering 403 to every request for a host whose auth-tls-secret cannot be used.
+// ingress-nginx returns 403 at the server level, before selecting a location, so none of the locations of the host,
+// and none of their middlewares, ever handle a request, over HTTPS as well as over HTTP.
+func (p *Provider) addAuthTLSErrorRouters(ctx context.Context, mc *model, srv *server, conf *dynamic.Configuration) {
+	log.Ctx(ctx).Error().Msgf("Host %q answers 403: %s", srv.Hostname, srv.AuthTLSError)
+
+	if _, exists := conf.HTTP.Services[forbiddenServiceName]; !exists {
+		conf.HTTP.Services[forbiddenServiceName] = &dynamic.Service{
+			Weighted: &dynamic.WeightedRoundRobin{
+				Services: []dynamic.WRRService{
+					{
+						Name:   forbiddenServiceName,
+						Status: new(http.StatusForbidden),
+						Weight: new(1),
+					},
+				},
+			},
+		}
+	}
+
+	var rule string
+	priority := math.MaxInt32
+	if srv.Hostname != "" {
+		// The host is matched before any path, so the routers of other servers with a longer rule must not win.
+		rule = buildHostRule(srv.Hostname, serverAliases(srv))
+	} else {
+		// The default server only receives the requests for the hosts no other server matches,
+		// and the routers it loses to have a lower priority than the routers of these hosts.
+		rule = `PathPrefix("/")`
+		priority = 1
+
+		var hosts []string
+		for _, other := range mc.Servers {
+			if other.Hostname != "" {
+				hosts = append(hosts, other.Hostname)
+				hosts = append(hosts, serverAliases(other)...)
+			}
+		}
+		slices.Sort(hosts)
+		hosts = slices.Compact(hosts)
+
+		if len(hosts) > 0 {
+			rule += " && !" + buildHostRule(hosts[0], hosts[1:])
+		}
+	}
+
+	// The hostname comes last, after the scheme, so that the names of two servers cannot collide:
+	// as a suffix, "-tls" would give the same name to the TLS router of "foo" and to the other router of "foo-tls".
+	routerKey, routerKeyTLS := "auth-tls-error-http", "auth-tls-error-https"
+	if srv.Hostname != "" {
+		routerKey += "-" + srv.Hostname
+		routerKeyTLS += "-" + srv.Hostname
+	}
+	conf.HTTP.Routers[routerKey] = &dynamic.Router{
+		EntryPoints: p.NonTLSEntryPoints,
+		Rule:        rule,
+		RuleSyntax:  "default",
+		Priority:    priority,
+		Service:     forbiddenServiceName,
+	}
+	conf.HTTP.Routers[routerKeyTLS] = &dynamic.Router{
+		EntryPoints: p.TLSEntryPoints,
+		Rule:        rule,
+		RuleSyntax:  "default",
+		Priority:    priority,
+		Service:     forbiddenServiceName,
+		TLS: &dynamic.RouterTLSConfig{
+			Options: srv.TLSOptionName,
+		},
+	}
+
+	// ingress-nginx answers 403 without configuring client auth on the server block,
+	// so a host keeps a TLS option of its own, free of the client auth the default one may carry.
+	if srv.Hostname != "" {
+		tlsOption := tls.Options{}
+		tlsOption.SetDefaults()
+		conf.TLS.Options[srv.TLSOptionName] = tlsOption
+	}
+}
+
+// serverAliases returns the sorted server-alias hostnames resolved for the locations of a server.
+func serverAliases(srv *server) []string {
+	var aliases []string
+	for _, loc := range srv.Locations {
+		aliases = append(aliases, loc.Aliases...)
+	}
+	slices.Sort(aliases)
+
+	return slices.Compact(aliases)
+}
+
+// buildHostRule builds the host part of a router rule, covering the hostname and
+// all the server-alias hostnames resolved for the location.
+func buildHostRule(host string, aliases []string) string {
+	hostRules := make([]string, 0, len(aliases)+1)
+	for _, h := range append([]string{host}, aliases...) {
+		hostRules = append(hostRules, fmt.Sprintf("Host(%q)", h))
+	}
+
+	if len(hostRules) > 1 {
+		return "(" + strings.Join(hostRules, " || ") + ")"
+	}
+
+	return hostRules[0]
 }
 
 func buildRule(host string, loc *location) string {
 	var rules []string
 
 	if host != "" {
-		hosts := append([]string{host}, loc.Aliases...)
-		hostRules := make([]string, 0, len(hosts))
-		for _, h := range hosts {
-			hostRules = append(hostRules, fmt.Sprintf("Host(%q)", h))
-		}
-		if len(hostRules) > 1 {
-			rules = append(rules, "("+strings.Join(hostRules, " || ")+")")
-		} else {
-			rules = append(rules, hostRules[0])
-		}
+		rules = append(rules, buildHostRule(host, loc.Aliases))
 	}
 
 	if len(loc.Path) > 0 {
 		pathType := ptr.Deref(loc.PathType, netv1.PathTypePrefix)
+
+		regexPath := loc.Path
 		if pathType == netv1.PathTypeImplementationSpecific {
 			pathType = netv1.PathTypePrefix
+			if hasAbsoluteRewriteTarget(loc) {
+				regexPath = makeTrailingGroupOptional(loc.Path)
+			}
 		}
 
 		switch pathType {
@@ -609,7 +791,7 @@ func buildRule(host string, loc *location) string {
 			rules = append(rules, fmt.Sprintf("Path(%q)", loc.Path))
 		case netv1.PathTypePrefix:
 			if loc.UseRegex {
-				rules = append(rules, fmt.Sprintf("PathRegexp(%q)", "(?i)^"+loc.Path))
+				rules = append(rules, fmt.Sprintf("PathRegexp(%q)", "(?i)^"+regexPath))
 			} else {
 				rules = append(rules, buildPrefixRule(loc.Path))
 			}
@@ -631,4 +813,55 @@ func buildPrefixRule(path string) string {
 	}
 	path = strings.TrimSuffix(path, "/")
 	return fmt.Sprintf("(Path(%q) || PathPrefix(%q))", path, path+"/")
+}
+
+// hasAbsoluteRewriteTarget reports whether the location's rewrite-target
+// annotation is an absolute URL (e.g. https://bar.example.org/$1).
+// With an absolute rewrite-target, requests that do not match the nginx
+// location fall through to the implicit catch-all whose rewrite still issues
+// the redirect, so nginx answers 302 for any path on the host. Traefik has no
+// such catch-all: widening the route regex with makeTrailingGroupOptional
+// approximates it for paths sharing the location prefix. With a non-absolute
+// rewrite-target, the catch-all proxies to the default backend (404), so the
+// route must not be widened.
+func hasAbsoluteRewriteTarget(loc *location) bool {
+	rewrite := ptr.Deref(loc.Config.RewriteTarget, "")
+	if rewrite == "" {
+		return false
+	}
+	parsed, err := url.Parse(rewrite)
+	return err == nil && parsed.Scheme != ""
+}
+
+// makeTrailingGroupOptional converts an ImplementationSpecific regex path like /foo/(.*)
+// into /foo(?:/(.*))? so it also matches the bare /foo (without trailing slash).
+// Only applies when the path starts with a literal prefix (not a capture group),
+// and the group opened after the last "/(" closes at the very end of the path:
+// otherwise trailing literals (e.g. /foo/(.*)/bar) would become optional too.
+func makeTrailingGroupOptional(path string) string {
+	if strings.HasPrefix(path, "/(") {
+		return path
+	}
+	idx := strings.LastIndex(path, "/(")
+	if idx < 0 {
+		return path
+	}
+
+	depth := 0
+	for i := idx + 1; i < len(path); i++ {
+		switch path[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 && i != len(path)-1 {
+				return path
+			}
+		}
+	}
+	if depth != 0 {
+		return path
+	}
+
+	return path[:idx] + "(?:" + path[idx:] + ")?"
 }
