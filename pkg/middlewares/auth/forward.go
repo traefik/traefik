@@ -87,6 +87,7 @@ func NewForward(ctx context.Context, next http.Handler, config dynamic.ForwardAu
 		headerField:              config.HeaderField,
 		forwardBody:              config.ForwardBody,
 		maxBodySize:              dynamic.ForwardAuthDefaultMaxBodySize,
+		maxResponseBodySize:      dynamic.ForwardAuthDefaultMaxResponseBodySize,
 		preserveLocationHeader:   config.PreserveLocationHeader,
 		preserveRequestMethod:    config.PreserveRequestMethod,
 		authSigninURL:            config.AuthSigninURL,
@@ -103,9 +104,10 @@ func NewForward(ctx context.Context, next http.Handler, config dynamic.ForwardAu
 
 	if config.MaxResponseBodySize != nil {
 		fa.maxResponseBodySize = *config.MaxResponseBodySize
-	} else {
-		fa.maxResponseBodySize = -1
-		logger.Warn().Msg("maxResponseBodySize is not configured, allowing unlimited response body size which can lead to DoS attacks and memory exhaustion. Please set an appropriate limit.")
+	}
+
+	if fa.maxResponseBodySize < 0 {
+		logger.Warn().Msg("maxResponseBodySize is not configured or negative, allowing unlimited response body size which can lead to DoS attacks and memory exhaustion. Please set an appropriate limit.")
 	}
 
 	// Ensure our request client does not follow redirects
