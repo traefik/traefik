@@ -497,7 +497,11 @@ Setting them has no effect for UDP entryPoints.
 
     _Optional, Default=60s_
 
-    `readTimeout` is the maximum duration for reading the entire request, including the body.
+    For HTTP, `readTimeout` is the maximum duration for reading the entire request, including the body.
+
+    For TCP, `readTimeout` is the maximum duration for the first bytes to be read on the connection.
+    For TCP routers with TLS termination,
+    it is also the maximum duration of the TLS handshake.
 
     If zero, no timeout exists.  
     Can be provided in a format supported by [time.ParseDuration](https://golang.org/pkg/time/#ParseDuration) or as raw values (digits).
