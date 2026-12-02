@@ -41,7 +41,9 @@ jobs:
           ImageOS: ${{ matrix.os }}
         with:
           go-version-file: '.go-version'
-          check-latest: true
+          # The actions/go-versions manifest used by check-latest lags behind Go releases by hours,
+          # resolving the latest patch from go.dev ensures a release never ships the previous one.
+          go-download-base-url: 'https://go.dev/dl'
           cache: false
 
       - name: Artifact webui

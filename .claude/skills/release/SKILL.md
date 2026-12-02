@@ -188,7 +188,7 @@ Prepend the processed result to the top of `CHANGELOG.md`.
 Show the added lines (first ~30 lines of the new block).
 
 Check the Go toolchain pin.
-The binaries are built with the latest patch of the Go version in `.go-version` (setup-go with `check-latest`),
+The binaries are built with the latest patch of the Go version in `.go-version` (the release job resolves it from go.dev),
 and the `toolchain` directive of `go.mod` must match it:
 scanners read it to tell which standard library the release is built with, and a stale one makes them report vulnerabilities already fixed in the binaries.
 
