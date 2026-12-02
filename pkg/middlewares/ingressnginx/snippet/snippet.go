@@ -160,6 +160,9 @@ func (s *Snippet) GetTracingInformation() (string, string) {
 }
 
 func (s *Snippet) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
+	// A rewrite directive changes the request URI, but not $request_uri.
+	req = ingressnginx.WithRequestURI(req)
+
 	ctx := &actionContext{
 		vars: make(map[string]string),
 		req:  req,
@@ -585,6 +588,8 @@ func WriteResponse(rw http.ResponseWriter, req *http.Request, ctx *actionContext
 // ingress-nginx sets them in the external auth location (X-Original-URI and
 // X-Scheme only when auth-method is set). They are always derived from the
 // request here, and the client values are dropped.
+// The URI headers use $request_uri: the URI sent by the client, before a rewrite.
+// X-Real-IP comes from a trusted X-Forwarded-For when there is one (see realIP).
 // X-Sent-From is only removed: Traefik does not claim to be ingress-nginx.
 // An auth-snippet proxy_set_header can still override them, as it runs after.
 func writeHeader(req, forwardReq *http.Request) {
@@ -602,7 +607,7 @@ func writeHeader(req, forwardReq *http.Request) {
 	forwardReq.Header.Del(xRealIP)
 	if clientIP, _, err := net.SplitHostPort(req.RemoteAddr); err == nil {
 		forwardReq.Header.Set(forward.XForwardedFor, clientIP)
-		forwardReq.Header.Set(xRealIP, clientIP)
+		forwardReq.Header.Set(xRealIP, realIP(req, clientIP))
 	}
 
 	forwardReq.Header.Del(xForwardedMethod)
@@ -624,13 +629,17 @@ func writeHeader(req, forwardReq *http.Request) {
 		forwardReq.Header.Set(forward.XForwardedHost, req.Host)
 	}
 
-	requestURI := req.URL.RequestURI()
-
 	forwardReq.Header.Del(xForwardedURI)
+	if forwardedURI := req.URL.RequestURI(); forwardedURI != "" {
+		forwardReq.Header.Set(xForwardedURI, forwardedURI)
+	}
+
+	// $request_uri in ingress-nginx: the URI sent by the client, before any rewrite.
+	requestURI := ingressnginx.RequestURI(req)
+
 	forwardReq.Header.Del(xOriginalURI)
 	forwardReq.Header.Del(xAuthRequestRedirect)
 	if requestURI != "" {
-		forwardReq.Header.Set(xForwardedURI, requestURI)
 		forwardReq.Header.Set(xOriginalURI, requestURI)
 		// The auth-request-redirect annotation is not supported,
 		// so the value is the request URI, as in ingress-nginx without this annotation.
@@ -643,4 +652,24 @@ func writeHeader(req, forwardReq *http.Request) {
 	// xSentFrom is set to "nginx-ingress-controller" by ingress-nginx.
 	// Traefik does not claim to be ingress-nginx: it only removes the client value.
 	forwardReq.Header.Del(xSentFrom)
+}
+
+// realIP returns the X-Real-IP value of the auth request: $remote_addr in ingress-nginx.
+// The entrypoint removes X-Forwarded-For when it does not trust the source,
+// so a remaining X-Forwarded-For comes from a trusted source.
+// ingress-nginx with use-forwarded-headers then takes the first address of X-Forwarded-For
+// (real_ip_header X-Forwarded-For, real_ip_recursive on, proxy-real-ip-cidr 0.0.0.0/0 by default).
+// The client X-Real-IP is never used, as in ingress-nginx.
+func realIP(req *http.Request, remoteIP string) string {
+	xff := req.Header.Get(forward.XForwardedFor)
+	if xff == "" {
+		return remoteIP
+	}
+
+	first, _, _ := strings.Cut(xff, ",")
+	if ip := net.ParseIP(strings.TrimSpace(first)); ip != nil {
+		return ip.String()
+	}
+
+	return remoteIP
 }

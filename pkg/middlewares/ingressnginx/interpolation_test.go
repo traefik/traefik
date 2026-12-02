@@ -138,6 +138,18 @@ func Test_ReplaceVariables(t *testing.T) {
 			expected: "val=/foo/bar?key=value&other=test",
 		},
 		{
+			desc:     "$request_uri after a rewrite",
+			src:      "val=$request_uri",
+			req:      mustNewRewrittenRequest(t, "http://baz.com/foo/bar?key=value", "/internal"),
+			expected: "val=/foo/bar?key=value",
+		},
+		{
+			desc:     "$escaped_request_uri after a rewrite",
+			src:      "val=$escaped_request_uri",
+			req:      mustNewRewrittenRequest(t, "http://baz.com/foo/bar?key=value", "/internal"),
+			expected: "val=%2Ffoo%2Fbar%3Fkey%3Dvalue",
+		},
+		{
 			desc:     "$remote_addr",
 			src:      "val=$remote_addr",
 			req:      mustNewRequestWithRemoteAddr(t, http.MethodGet, "http://baz.com/foo/bar", "192.168.1.1:12345"),
@@ -337,6 +349,15 @@ func mustNewRequestWithCookie(t *testing.T, method, target, cookieName, cookieVa
 
 	req := httptest.NewRequest(method, target, http.NoBody)
 	req.AddCookie(&http.Cookie{Name: cookieName, Value: cookieValue})
+
+	return req
+}
+
+func mustNewRewrittenRequest(t *testing.T, target, rewrittenPath string) *http.Request {
+	t.Helper()
+
+	req := WithRequestURI(httptest.NewRequest(http.MethodGet, target, http.NoBody))
+	req.URL.Path = rewrittenPath
 
 	return req
 }

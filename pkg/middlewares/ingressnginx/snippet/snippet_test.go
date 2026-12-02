@@ -2126,11 +2126,12 @@ func TestForwardAuthAddress_interpolation(t *testing.T) {
 
 func TestForwardAuth_nginxIdentityHeaders(t *testing.T) {
 	testCases := []struct {
-		desc            string
-		authSnippet     string
-		method          string
-		requestHeaders  map[string]string
-		expectedHeaders map[string][]string
+		desc                 string
+		configurationSnippet string
+		authSnippet          string
+		method               string
+		requestHeaders       map[string]string
+		expectedHeaders      map[string][]string
 	}{
 		{
 			desc:   "headers are derived from the request",
@@ -2184,6 +2185,38 @@ func TestForwardAuth_nginxIdentityHeaders(t *testing.T) {
 				"X-Sent-From":             nil,
 			},
 		},
+		{
+			desc:                 "rewrite keeps the client URI",
+			configurationSnippet: `rewrite ^/protected(.*)$ /internal$1;`,
+			method:               http.MethodGet,
+			expectedHeaders: map[string][]string{
+				"X-Original-URL":          {"http://admin.example.com/protected?foo=bar"},
+				"X-Original-URI":          {"/protected?foo=bar"},
+				"X-Auth-Request-Redirect": {"/protected?foo=bar"},
+				"X-Forwarded-Uri":         {"/internal?foo=bar"},
+			},
+		},
+		{
+			desc:   "X-Real-IP is the first trusted X-Forwarded-For address",
+			method: http.MethodGet,
+			requestHeaders: map[string]string{
+				"X-Forwarded-For": "1.2.3.4, 10.0.0.1",
+				"X-Real-IP":       "10.10.10.10",
+			},
+			expectedHeaders: map[string][]string{
+				"X-Real-IP": {"1.2.3.4"},
+			},
+		},
+		{
+			desc:   "X-Real-IP ignores an invalid X-Forwarded-For address",
+			method: http.MethodGet,
+			requestHeaders: map[string]string{
+				"X-Forwarded-For": "unknown",
+			},
+			expectedHeaders: map[string][]string{
+				"X-Real-IP": {"127.0.0.1"},
+			},
+		},
 	}
 
 	for _, test := range testCases {
@@ -2202,6 +2235,7 @@ func TestForwardAuth_nginxIdentityHeaders(t *testing.T) {
 			})
 
 			middleware, err := New(t.Context(), next, &dynamic.Snippet{
+				ConfigurationSnippet: test.configurationSnippet,
 				Auth: &dynamic.Auth{
 					Address: authSrv.URL,
 					Snippet: test.authSnippet,
