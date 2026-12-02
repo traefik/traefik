@@ -2265,3 +2265,25 @@ func TestSnippetUpstreamVhost(t *testing.T) {
 		})
 	}
 }
+
+func TestSnippetMoreClearHeadersBeforeAddHeader(t *testing.T) {
+	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		rw.WriteHeader(http.StatusOK)
+	})
+
+	handler, err := New(t.Context(), next, &dynamic.Snippet{
+		ConfigurationSnippet: `
+more_clear_headers "Strict-Transport-Security";
+add_header Strict-Transport-Security "max-age=600";
+`,
+	}, "snippet")
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+
+	assert.Equal(t, http.StatusOK, recorder.Code)
+	assert.Equal(t, "max-age=600", recorder.Header().Get("Strict-Transport-Security"))
+}

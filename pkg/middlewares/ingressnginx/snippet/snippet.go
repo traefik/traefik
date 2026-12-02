@@ -309,6 +309,16 @@ func (s *Snippet) wrapResponseWriterWithCollectors(rw http.ResponseWriter, ctx *
 		// Create a minimal response writer that operates on the header map
 		headerRW := &headerOnlyWriter{header: h}
 
+		// more_*, proxy_hide_header, expires: Additive behavior - both apply.
+		// Runs before add_header to match nginx header filter ordering so
+		// more_clear_headers followed by add_header keeps the added header.
+		for _, act := range serverCollector.HeaderFilterAdditive {
+			_, _ = act(headerRW, ctx.req, ctx)
+		}
+		for _, act := range locationCollector.HeaderFilterAdditive {
+			_, _ = act(headerRW, ctx.req, ctx)
+		}
+
 		// add_header: Override behavior - location replaces server
 		var overrideEntries []addHeaderEntry
 		if locationCollector.HasHeaderOverride() {
@@ -324,14 +334,6 @@ func (s *Snippet) wrapResponseWriterWithCollectors(rw http.ResponseWriter, ctx *
 			}
 			resolvedVal := ingressnginx.ReplaceVariables(entry.value, ctx.req, nil, ctx.vars)
 			h.Add(entry.key, resolvedVal)
-		}
-
-		// more_*, proxy_hide_header, expires: Additive behavior - both apply
-		for _, act := range serverCollector.HeaderFilterAdditive {
-			_, _ = act(headerRW, ctx.req, ctx)
-		}
-		for _, act := range locationCollector.HeaderFilterAdditive {
-			_, _ = act(headerRW, ctx.req, ctx)
 		}
 	})
 
