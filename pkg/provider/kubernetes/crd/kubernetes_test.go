@@ -7401,9 +7401,10 @@ func TestLoadIngressRoutes(t *testing.T) {
 						},
 						"default-forwardauth": {
 							ForwardAuth: &dynamic.ForwardAuth{
-								Address:     "test.com",
-								MaxBodySize: new(int64(-1)),
-								HeaderField: "X-Header-Field",
+								Address:             "test.com",
+								MaxBodySize:         new(int64(-1)),
+								MaxResponseBodySize: new(int64(-1)),
+								HeaderField:         "X-Header-Field",
 								TLS: &dynamic.ClientTLS{
 									CA:   "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----",
 									Cert: "urn:k8s:secret:tlssecret:tls.crt",
