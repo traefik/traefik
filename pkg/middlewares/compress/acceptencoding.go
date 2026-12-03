@@ -81,11 +81,11 @@ func parseAcceptableEncodings(acceptEncoding []string, supportedEncodings map[st
 			// If no "q" parameter is present, the default weight is 1.
 			// https://www.rfc-editor.org/rfc/rfc9110.html#name-quality-values
 			weight := 1.0
-			params = strings.TrimSpace(params)
+			// Whitespace around "=" is tolerated, so that a weight such as "gzip;q = 0" is still honored.
 			// The "q" parameter name is case-insensitive.
-			if len(params) >= 2 && strings.EqualFold(params[:2], "q=") {
+			if key, value, ok := strings.Cut(params, "="); ok && strings.EqualFold(strings.TrimSpace(key), "q") {
 				// An invalid weight makes the encoding not acceptable.
-				weight, _ = parseQValue(params[2:])
+				weight, _ = parseQValue(strings.TrimSpace(value))
 			}
 
 			// If the weight is 0, the encoding is not acceptable.
