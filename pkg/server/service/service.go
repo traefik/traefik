@@ -245,7 +245,7 @@ func (m *Manager) getMirrorServiceHandler(ctx context.Context, config *dynamic.M
 	}
 
 	if maxBodySize < 0 {
-		log.FromContext(ctx).Warn("maxBodySize is not configured or negative, allowing unlimited request body size which can lead to DoS attacks and memory exhaustion. Please set an appropriate limit.")
+		log.FromContext(ctx).Warn("maxBodySize is set to -1, allowing unlimited request body size which can lead to memory exhaustion. Please set an appropriate limit.")
 	}
 
 	handler := mirror.New(serviceHandler, m.routinePool, maxBodySize, config.HealthCheck)
