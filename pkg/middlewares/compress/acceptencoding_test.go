@@ -133,6 +133,11 @@ func Test_getCompressionEncoding(t *testing.T) {
 			expected:       brotliName,
 		},
 		{
+			desc:           "Zero weight with whitespace around the equal sign, no compression",
+			acceptEncoding: []string{"gzip;q = 0"},
+			expected:       notAcceptable,
+		},
+		{
 			desc:           "Same weight, first supported encoding",
 			acceptEncoding: []string{"br;q=1.0, gzip;q=1.0, zstd;q=1.0"},
 			expected:       gzipName,
@@ -303,6 +308,11 @@ func Test_parseAcceptEncoding(t *testing.T) {
 			desc:     "unknown parameter keeps the default weight",
 			values:   []string{"gzip;level=1"},
 			expected: []Encoding{{Type: gzipName, Weight: 1}},
+		},
+		{
+			desc:     "whitespace around the weight equal sign",
+			values:   []string{"gzip;q = 0, br;q= 0.5, zstd;Q =0.3, *; q =\t1"},
+			expected: []Encoding{{Type: brotliName, Weight: 0.5}, {Type: zstdName, Weight: 0.3}, {Type: wildcardName, Weight: 1}},
 		},
 	}
 
