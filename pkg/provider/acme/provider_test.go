@@ -633,3 +633,11 @@ func Test_getCertificateRenewDurations(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildMessage_resolverNamedTLSALPN(t *testing.T) {
+	// The certificates of a resolver named "tlsalpn" must not be published under the
+	// same provider name as the TLS-ALPN challenge certificates, or one replaces the other.
+	p := &Provider{ResolverName: "tlsalpn"}
+
+	assert.NotEqual(t, createMessage(nil).ProviderName, p.buildMessage().ProviderName)
+}
