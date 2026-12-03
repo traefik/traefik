@@ -79,7 +79,7 @@ echo "latest=${latest} pinned=${pinned}"
 ```
 
 If `latest` is empty, stop and check the lookup.
-If they differ, bump the pin:
+If they differ, bump the pin, the `Check Go Toolchain` CI job fails the pull request otherwise:
 
 ```bash
 GOTOOLCHAIN=local go mod edit -toolchain="${latest}"

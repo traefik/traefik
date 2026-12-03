@@ -200,7 +200,8 @@ echo "latest=${latest} pinned=${pinned}"
 ```
 
 If `latest` is empty, stop and ask.
-If they differ, bump the pin (it is committed with `CHANGELOG.md` in the next step):
+If they differ, bump the pin (it is committed with `CHANGELOG.md` in the next step).
+The `Check Go Toolchain` CI job fails the pull request otherwise:
 
 ```bash
 GOTOOLCHAIN=local go mod edit -toolchain="${latest}"
