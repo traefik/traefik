@@ -70,7 +70,7 @@ func NewForward(ctx context.Context, next http.Handler, config dynamic.ForwardAu
 		fa.maxResponseBodySize = *config.MaxResponseBodySize
 	} else {
 		fa.maxResponseBodySize = -1
-		logger.Warn("maxResponseBodySize is not configured, allowing unlimited response body size which can lead to DoS attacks and memory exhaustion. Please set an appropriate limit.")
+		logger.Warn("maxResponseBodySize is set to -1, allowing unlimited response body size which can lead to memory exhaustion. Please set an appropriate limit.")
 	}
 
 	// Ensure our request client does not follow redirects
