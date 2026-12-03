@@ -108,10 +108,10 @@ func variableValue(rawVariable, variable string, req *http.Request, responseHead
 		return h, nil
 
 	case requestURI:
-		return req.URL.RequestURI(), nil
+		return RequestURI(req), nil
 
 	case escapedRequestURI:
-		return url.QueryEscape(req.URL.RequestURI()), nil
+		return url.QueryEscape(RequestURI(req)), nil
 
 	case scheme:
 		if req.TLS != nil {
