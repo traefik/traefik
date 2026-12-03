@@ -37,7 +37,7 @@ type Mirroring struct {
 // New returns a new instance of *Mirroring.
 func New(ctx context.Context, handler http.Handler, pool *safe.Pool, mirrorBody bool, maxBodySize int64, hc *dynamic.HealthCheck) *Mirroring {
 	if mirrorBody && maxBodySize < 0 {
-		log.Ctx(ctx).Warn().Msg("maxBodySize is not configured or negative with 'mirrorBody: true', allowing unlimited request body size which can lead to DoS attacks and memory exhaustion. Please set an appropriate limit.")
+		log.Ctx(ctx).Warn().Msg("maxBodySize is set to -1 with 'mirrorBody: true', allowing unlimited request body size which can lead to memory exhaustion. Please set an appropriate limit.")
 	}
 
 	return &Mirroring{

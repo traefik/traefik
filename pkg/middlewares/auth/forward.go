@@ -99,7 +99,7 @@ func NewForward(ctx context.Context, next http.Handler, config dynamic.ForwardAu
 
 	// The default value is set as -1 by providers decoding the configuration with SetDefaults which means unlimited body size.
 	if fa.forwardBody && fa.maxBodySize < 0 {
-		logger.Warn().Msg("maxBodySize is not configured or negative with 'forwardBody: true', allowing unlimited request body size which can lead to DoS attacks and memory exhaustion. Please set an appropriate limit.")
+		logger.Warn().Msg("maxBodySize is set to -1 with 'forwardBody: true', allowing unlimited request body size which can lead to memory exhaustion. Please set an appropriate limit.")
 	}
 
 	if config.MaxResponseBodySize != nil {
@@ -107,7 +107,7 @@ func NewForward(ctx context.Context, next http.Handler, config dynamic.ForwardAu
 	}
 
 	if fa.maxResponseBodySize < 0 {
-		logger.Warn().Msg("maxResponseBodySize is not configured or negative, allowing unlimited response body size which can lead to DoS attacks and memory exhaustion. Please set an appropriate limit.")
+		logger.Warn().Msg("maxResponseBodySize is set to -1, allowing unlimited response body size which can lead to memory exhaustion. Please set an appropriate limit.")
 	}
 
 	// Ensure our request client does not follow redirects
