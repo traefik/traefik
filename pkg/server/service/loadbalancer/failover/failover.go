@@ -34,7 +34,7 @@ type Failover struct {
 }
 
 // New creates a new Failover handler.
-func New(config *dynamic.Failover) (*Failover, error) {
+func New(ctx context.Context, config *dynamic.Failover) (*Failover, error) {
 	f := &Failover{wantsHealthCheck: config.HealthCheck != nil}
 
 	if config.Errors != nil {
@@ -52,6 +52,11 @@ func New(config *dynamic.Failover) (*Failover, error) {
 		}
 
 		f.maxRequestBodyBytes = maxRequestBodyBytes
+	}
+
+	// The request body is only buffered when error status codes are configured.
+	if len(f.statusCode) > 0 && f.maxRequestBodyBytes < 0 {
+		log.Ctx(ctx).Warn().Msg("errors.maxRequestBodyBytes is not configured or negative, allowing unlimited request body size which can lead to DoS attacks and memory exhaustion. Please set an appropriate limit.")
 	}
 
 	return f, nil
