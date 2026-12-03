@@ -19,6 +19,7 @@ import (
 	"github.com/armon/go-socks5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/config/static"
 	proxyhttputil "github.com/traefik/traefik/v3/pkg/proxy/httputil"
@@ -541,6 +542,111 @@ func TestTransferEncodingChunked(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "chunk 0\nchunk 1\nchunk 2\n", string(body))
+}
+
+func TestResponseHeaderTimeoutBeforeFirstByte(t *testing.T) {
+	backendListener, err := net.Listen("tcp", ":0")
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		_ = backendListener.Close()
+	})
+
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+
+	go func() {
+		conn, err := backendListener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+
+		// The backend stays silent longer than the response header timeout before answering.
+		select {
+		case <-time.After(2 * time.Second):
+			_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"))
+		case <-release:
+		}
+	}()
+
+	const responseHeaderTimeout = 200 * time.Millisecond
+
+	transportManager := &transportManagerMock{serversTransport: &dynamic.ServersTransport{
+		ForwardingTimeouts: &dynamic.ForwardingTimeouts{
+			ResponseHeaderTimeout: ptypes.Duration(responseHeaderTimeout),
+		},
+	}}
+	builder := NewProxyBuilder(transportManager, static.FastProxyConfig{})
+
+	serverURL := "http://" + backendListener.Addr().String()
+
+	proxyHandler, err := builder.Build("", testhelpers.MustParseURL(serverURL), true, true)
+	require.NoError(t, err)
+
+	proxyServer := httptest.NewServer(proxyHandler)
+	t.Cleanup(proxyServer.Close)
+
+	client := http.Client{Timeout: 5 * time.Second}
+
+	start := time.Now()
+	res, err := client.Get(proxyServer.URL)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = res.Body.Close() })
+
+	assert.Equal(t, http.StatusGatewayTimeout, res.StatusCode)
+	assert.Less(t, time.Since(start), time.Second)
+}
+
+func TestResponseHeaderTimeoutDoesNotApplyToBody(t *testing.T) {
+	backendListener, err := net.Listen("tcp", ":0")
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		_ = backendListener.Close()
+	})
+
+	go func() {
+		conn, err := backendListener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+
+		// The headers are sent right away, the body arrives after the response header timeout.
+		_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n"))
+		time.Sleep(500 * time.Millisecond)
+		_, _ = conn.Write([]byte("ok"))
+	}()
+
+	transportManager := &transportManagerMock{serversTransport: &dynamic.ServersTransport{
+		ForwardingTimeouts: &dynamic.ForwardingTimeouts{
+			ResponseHeaderTimeout: ptypes.Duration(100 * time.Millisecond),
+		},
+	}}
+	builder := NewProxyBuilder(transportManager, static.FastProxyConfig{})
+
+	serverURL := "http://" + backendListener.Addr().String()
+
+	proxyHandler, err := builder.Build("", testhelpers.MustParseURL(serverURL), true, true)
+	require.NoError(t, err)
+
+	proxyServer := httptest.NewServer(proxyHandler)
+	t.Cleanup(proxyServer.Close)
+
+	client := http.Client{Timeout: 5 * time.Second}
+
+	res, err := client.Get(proxyServer.URL)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = res.Body.Close() })
+
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+
+	assert.Equal(t, http.StatusOK, res.StatusCode)
+	assert.Equal(t, "ok", string(body))
 }
 
 func TestConnectRequest(t *testing.T) {

@@ -311,6 +311,8 @@ func (p *ReverseProxy) roundTrip(rw http.ResponseWriter, req *http.Request, outR
 			trace.WroteRequest(httptrace.WroteRequestInfo{})
 		}
 		if err == nil {
+			// The request is fully written: the response header timeout starts now.
+			co.startResponseHeaderTimer()
 			break
 		}
 

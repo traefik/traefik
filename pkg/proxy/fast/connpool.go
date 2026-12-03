@@ -40,6 +40,8 @@ type conn struct {
 	idleTimeout time.Duration
 
 	responseHeaderTimeout time.Duration
+	responseHeaderTimer   *time.Timer
+	responseHeaderErr     atomic.Pointer[timeoutError]
 
 	expectedResponse atomic.Bool
 	broken           atomic.Bool
@@ -88,6 +90,28 @@ func (c *conn) isUpgraded() bool {
 	return c.upgraded.Load()
 }
 
+// startResponseHeaderTimer starts the response header timeout once the request has been fully written,
+// so that a backend silent before its first byte is covered as well.
+func (c *conn) startResponseHeaderTimer() {
+	if c.responseHeaderTimeout <= 0 {
+		return
+	}
+
+	c.responseHeaderErr.Store(nil)
+	c.responseHeaderTimer = time.AfterFunc(c.responseHeaderTimeout, func() {
+		c.responseHeaderErr.Store(&timeoutError{errors.New("timeout awaiting response headers")})
+		c.Close() // This close call is needed to interrupt the pending read.
+	})
+}
+
+// stopResponseHeaderTimer stops the response header timeout, if any.
+func (c *conn) stopResponseHeaderTimer() {
+	if c.responseHeaderTimer != nil {
+		c.responseHeaderTimer.Stop()
+		c.responseHeaderTimer = nil
+	}
+}
+
 // readLoop handles the successive HTTP response read operations on the connection,
 // and watches for unsolicited bytes or connection errors when idle.
 func (c *conn) readLoop() {
@@ -96,6 +120,12 @@ func (c *conn) readLoop() {
 	for {
 		_, err := c.br.Peek(1)
 		if err != nil {
+			// The response header timeout closes the connection to interrupt the pending read,
+			// report the timeout rather than the resulting connection error.
+			if errTimeout := c.responseHeaderErr.Load(); errTimeout != nil {
+				err = errTimeout
+			}
+
 			select {
 			// An error occurred while a response was expected to be handled.
 			case <-c.RWCh:
@@ -134,32 +164,17 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 	res := fasthttp.AcquireResponse()
 	defer fasthttp.ReleaseResponse(res)
 
+	defer c.stopResponseHeaderTimer()
+
 	res.Header.SetNoDefaultContentType(true)
 
 	for {
-		var (
-			timer      *time.Timer
-			errTimeout atomic.Pointer[timeoutError]
-		)
-		if c.responseHeaderTimeout > 0 {
-			timer = time.AfterFunc(c.responseHeaderTimeout, func() {
-				errTimeout.Store(&timeoutError{errors.New("timeout awaiting response headers")})
-				c.Close() // This close call is needed to interrupt the read operation below when the timeout is over.
-			})
-		}
-
 		res.Header.SetNoDefaultContentType(true)
 		if err := res.Header.Read(c.br); err != nil {
-			if c.responseHeaderTimeout > 0 {
-				if errT := errTimeout.Load(); errT != nil {
-					return errT
-				}
+			if errTimeout := c.responseHeaderErr.Load(); errTimeout != nil {
+				return errTimeout
 			}
 			return err
-		}
-
-		if timer != nil {
-			timer.Stop()
 		}
 
 		fixPragmaCacheControl(&res.Header)
@@ -198,6 +213,9 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 		}
 		break
 	}
+
+	// Response headers are fully read: the timeout must not cover the response body.
+	c.stopResponseHeaderTimer()
 
 	announcedTrailers := res.Header.Peek("Trailer")
 
