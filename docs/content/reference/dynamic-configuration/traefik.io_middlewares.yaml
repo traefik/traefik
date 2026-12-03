@@ -841,6 +841,27 @@ spec:
                       ReferrerPolicy defines the Referrer-Policy header value.
                       This allows sites to control whether browsers forward the Referer header to other sites.
                     type: string
+                  requestHeader:
+                    description: RequestHeader defines operations on the request headers.
+                    properties:
+                      setIfAbsent:
+                        additionalProperties:
+                          type: string
+                        description: SetIfAbsent sets the header only when it is not
+                          already present.
+                        type: object
+                    type: object
+                  responseHeader:
+                    description: ResponseHeader defines operations on the response
+                      headers.
+                    properties:
+                      setIfAbsent:
+                        additionalProperties:
+                          type: string
+                        description: SetIfAbsent sets the header only when it is not
+                          already present.
+                        type: object
+                    type: object
                   sslForceHost:
                     description: 'Deprecated: SSLForceHost option is deprecated, please
                       use RedirectRegex instead.'

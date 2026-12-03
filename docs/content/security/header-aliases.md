@@ -54,7 +54,7 @@ handled before routing:
 
     Setting `aliasHeadersStrategy` to `delete` or `reject` is strongly recommended when an entry point fronts a backend
     normalizing the header names. The middlewares managing request headers (ForwardAuth `authResponseHeaders`,
-    BasicAuth and DigestAuth `headerField`, PassTLSClientCert, Headers `customRequestHeaders`, StripPrefix,
+    BasicAuth and DigestAuth `headerField`, PassTLSClientCert, Headers `customRequestHeaders` and `requestHeader`, StripPrefix,
     ReplacePath, ...) only manage the canonical form of the headers they set, and rely on this option to not be
     spoofed with an aliasing name.
 
