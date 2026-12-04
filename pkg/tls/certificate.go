@@ -42,6 +42,17 @@ var (
 		`CurveP521`: tls.CurveP521,
 		`x25519`:    tls.X25519,
 		`X25519`:    tls.X25519,
+		// Post-quantum hybrid key exchanges, enabled by default since Go 1.24 for X25519MLKEM768,
+		// and since Go 1.26 for SecP256r1MLKEM768 and SecP384r1MLKEM1024.
+		`x25519mlkem768`:     tls.X25519MLKEM768,
+		`X25519MLKEM768`:     tls.X25519MLKEM768,
+		`secp256r1mlkem768`:  tls.SecP256r1MLKEM768,
+		`SecP256r1MLKEM768`:  tls.SecP256r1MLKEM768,
+		`secp384r1mlkem1024`: tls.SecP384r1MLKEM1024,
+		`SecP384r1MLKEM1024`: tls.SecP384r1MLKEM1024,
+		// Pure post-quantum key exchange, not enabled by default.
+		`mlkem1024`: tls.MLKEM1024,
+		`MLKEM1024`: tls.MLKEM1024,
 	}
 )
 
