@@ -188,6 +188,9 @@ type gatewayListener struct {
 	// the listener is the most specific match for.
 	RouterNames []string
 
+	// SharedHTTPEntryPoint indicates that another HTTP or HTTPS listener of the same Gateway uses this entry point.
+	SharedHTTPEntryPoint bool
+
 	// Middlewares are the middlewares of the listener filters (GEP-5224), in their declaration order.
 	// They are set on the parent routers, so that they run before the route matching.
 	Middlewares []string
@@ -1007,11 +1010,13 @@ func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, fronten
 
 	hostnamesByListener := map[uniqListener][]string{}
 	for _, gateway := range gateways {
+		listenersPerEntryPoint := map[string]int{}
 		for _, listener := range gateway.listeners {
 			if !listener.Attached ||
 				listener.Protocol != gatev1.HTTPProtocolType && listener.Protocol != gatev1.HTTPSProtocolType {
 				continue
 			}
+			listenersPerEntryPoint[listener.EPName]++
 
 			uniq := uniqListener{epName: listener.EPName, protocol: listener.Protocol, port: listener.Port}
 
@@ -1019,6 +1024,10 @@ func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, fronten
 			if !slices.Contains(hostnamesByListener[uniq], hostname) {
 				hostnamesByListener[uniq] = append(hostnamesByListener[uniq], hostname)
 			}
+		}
+		for i := range gateway.listeners {
+			listener := &gateway.listeners[i]
+			listener.SharedHTTPEntryPoint = listenersPerEntryPoint[listener.EPName] > 1
 		}
 	}
 
@@ -2196,13 +2205,25 @@ func matchListener(listener gatewayListener, parentRef gatev1.ParentReference) b
 	return true
 }
 
-func makeRouterName(kind, rule, namespace, name, gatewayNamespace, gatewayName, epName string, ruleIndex int) string {
+func makeHTTPRouterName(kind, rule, namespace, name, gatewayNamespace, gatewayName string, listener gatewayListener, ruleIndex int) string {
+	if listener.SharedHTTPEntryPoint {
+		// Distinct HTTP listeners on the same entry point can produce identical child rules.
+		return makeRouterName(kind, rule, namespace, name, gatewayNamespace, gatewayName, listener.EPName, ruleIndex,
+			string(listener.Protocol), string(ptr.Deref(listener.Hostname, "")))
+	}
+	return makeRouterName(kind, rule, namespace, name, gatewayNamespace, gatewayName, listener.EPName, ruleIndex)
+}
+
+func makeRouterName(kind, rule, namespace, name, gatewayNamespace, gatewayName, epName string, ruleIndex int, listenerKey ...string) string {
 	label := provider.Normalize(fmt.Sprintf("%s-%s-%s-gw-%s-%s-ep-%s-%d", kind, namespace, name, gatewayNamespace, gatewayName, epName, ruleIndex))
 
 	h := sha256.New()
 
 	for _, c := range []string{namespace, name, gatewayNamespace, gatewayName, epName, strconv.Itoa(ruleIndex)} {
 		// Length-prefixing to avoid ambiguity between distinct components with embedded delimiter.
+		fmt.Fprintf(h, "%d:%s", len(c), c)
+	}
+	for _, c := range listenerKey {
 		fmt.Fprintf(h, "%d:%s", len(c), c)
 	}
 
