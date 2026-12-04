@@ -92,6 +92,7 @@ tls:
       minVersion: VersionTLS13
       curvePreferences:
         - X25519MLKEM768
+        - SecP256r1MLKEM768
         - SecP384r1MLKEM1024
 ```
 
@@ -101,7 +102,7 @@ tls:
 [tls.options]
   [tls.options.default]
     minVersion = "VersionTLS13"
-    curvePreferences = ["X25519MLKEM768", "SecP384r1MLKEM1024"]
+    curvePreferences = ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"]
 ```
 
 ```yaml tab="Kubernetes"
@@ -115,6 +116,7 @@ spec:
   minVersion: VersionTLS13
   curvePreferences:
     - X25519MLKEM768
+    - SecP256r1MLKEM768
     - SecP384r1MLKEM1024
 ```
 

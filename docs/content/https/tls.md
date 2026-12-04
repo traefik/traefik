@@ -433,6 +433,7 @@ tls:
     default:
       curvePreferences:
         - X25519MLKEM768
+        - SecP256r1MLKEM768
         - SecP384r1MLKEM1024
 ```
 
@@ -441,7 +442,7 @@ tls:
 
 [tls.options]
   [tls.options.default]
-    curvePreferences = ["X25519MLKEM768", "SecP384r1MLKEM1024"]
+    curvePreferences = ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"]
 ```
 
 ```yaml tab="Kubernetes"
@@ -454,6 +455,7 @@ metadata:
 spec:
   curvePreferences:
     - X25519MLKEM768
+    - SecP256r1MLKEM768
     - SecP384r1MLKEM1024
 ```
 
