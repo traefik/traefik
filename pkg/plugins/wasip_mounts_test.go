@@ -5,6 +5,7 @@ package plugins
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -97,6 +98,30 @@ func TestConfineMounts(t *testing.T) {
 	content, err = os.ReadFile(filepath.Join(mount, "renamed.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "written", string(content))
+}
+
+func TestConfineMounts_concurrent(t *testing.T) {
+	mount := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(mount, "hello.txt"), []byte("hello"), 0o644))
+
+	ctx := t.Context()
+	system, preopen := newConfinedTestSystem(t, mount)
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 100 {
+				_, errno := system.PathFileStatGet(ctx, preopen, wasi.SymlinkFollow, "hello.txt")
+				assert.Equal(t, wasi.ESUCCESS, errno)
+
+				fd, errno := system.PathOpen(ctx, preopen, wasi.SymlinkFollow, "hello.txt", 0, wasi.FDReadRight, wasi.FDReadRight, 0)
+				if assert.Equal(t, wasi.ESUCCESS, errno) {
+					assert.Equal(t, wasi.ESUCCESS, system.FDClose(ctx, fd))
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func newConfinedTestSystem(t *testing.T, mount string) (wasi.System, wasi.FD) {
