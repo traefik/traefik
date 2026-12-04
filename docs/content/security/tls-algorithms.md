@@ -128,6 +128,10 @@ The certificate signature authenticates the server during the handshake.
 A future quantum computer cannot use a recorded handshake to impersonate the server afterwards,
 so RSA and ECDSA certificates are not exposed to "harvest now, decrypt later".
 
+Traefik also serves post-quantum ML-DSA certificates, with the private key in the PKCS #8 seed format.
+The clients that do not support ML-DSA, including all the TLS 1.2 clients, cannot connect.
+As public certificate authorities do not issue ML-DSA certificates yet, they require a private certificate authority.
+
 ## Connections to the Backends
 
 Traefik connects to the backends over TLS with the Go defaults for the TLS versions, the cipher suites, and the key exchange.
