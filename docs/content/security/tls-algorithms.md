@@ -162,3 +162,15 @@ As public certificate authorities do not issue ML-DSA certificates yet, they req
 Traefik connects to the backends over TLS with the Go defaults for the key exchange.
 It offers the post-quantum hybrid key exchanges to the backends that support TLS 1.3,
 and the key exchange offered to the backends is not configurable.
+
+The [HTTP servers transport](../reference/routing-configuration/http/load-balancing/serverstransport.md) options still change the protection of these connections:
+
+- [`maxVersion`](../reference/routing-configuration/http/load-balancing/serverstransport.md#opt-maxVersion) set to `VersionTLS12` removes the post-quantum key exchange,
+  and the connections to the backends use a classical key exchange.
+- [`minVersion`](../reference/routing-configuration/http/load-balancing/serverstransport.md#opt-minVersion) follows the same advice as for the TLS options:
+  do not set it below `VersionTLS12`.
+- [`cipherSuites`](../reference/routing-configuration/http/load-balancing/serverstransport.md#opt-cipherSuites) accepts the same cipher suites as the TLS options,
+  including the insecure ones listed above.
+
+Unless a backend requires it, do not set `maxVersion` or `cipherSuites`,
+and keep the defaults.
