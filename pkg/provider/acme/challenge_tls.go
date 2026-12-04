@@ -16,7 +16,11 @@ import (
 	"github.com/traefik/traefik/v3/pkg/types"
 )
 
-const providerNameALPN = "tlsalpn.acme"
+// providerNameALPN is the name the TLS-ALPN challenge certificates are published under.
+// It must not end with resolverSuffix: a certificate resolver publishes its certificates
+// under "<resolver name>.acme", and a resolver named "tlsalpn" would otherwise have its
+// certificates replaced by the challenge certificates.
+const providerNameALPN = "tlsalpn.internal"
 
 // ChallengeTLSALPN TLSALPN challenge provider implements challenge.Provider.
 type ChallengeTLSALPN struct {
