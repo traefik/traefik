@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/stealthrocket/wasi-go"
@@ -42,11 +43,19 @@ type confinedSystem struct {
 	wasi.System
 
 	// unix is nil when the system is not a wasi-go unix system, and then every path operation fails.
-	unix  *wasiunix.System
+	unix *wasiunix.System
+
+	// mu guards files and the descriptors registered by openParent:
+	// the system is shared by the guests of a middleware, which handle requests concurrently.
+	// The operations wasi-go handles alone are not guarded.
+	mu    sync.Mutex
 	files map[wasi.FD]mountPath
 }
 
 func (s *confinedSystem) FDClose(ctx context.Context, fd wasi.FD) wasi.Errno {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	errno := s.System.FDClose(ctx, fd)
 	if errno == wasi.ESUCCESS {
 		delete(s.files, fd)
@@ -55,6 +64,9 @@ func (s *confinedSystem) FDClose(ctx context.Context, fd wasi.FD) wasi.Errno {
 }
 
 func (s *confinedSystem) FDRenumber(ctx context.Context, from, to wasi.FD) wasi.Errno {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	errno := s.System.FDRenumber(ctx, from, to)
 	if errno != wasi.ESUCCESS {
 		return errno
@@ -71,6 +83,9 @@ func (s *confinedSystem) FDRenumber(ctx context.Context, from, to wasi.FD) wasi.
 }
 
 func (s *confinedSystem) PathCreateDirectory(ctx context.Context, fd wasi.FD, p string) wasi.Errno {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	dir, name, errno := s.at(ctx, fd, p, false)
 	if errno != wasi.ESUCCESS {
 		return errno
@@ -81,6 +96,9 @@ func (s *confinedSystem) PathCreateDirectory(ctx context.Context, fd wasi.FD, p 
 }
 
 func (s *confinedSystem) PathFileStatGet(ctx context.Context, fd wasi.FD, lookupFlags wasi.LookupFlags, p string) (wasi.FileStat, wasi.Errno) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	dir, name, errno := s.at(ctx, fd, p, lookupFlags.Has(wasi.SymlinkFollow))
 	if errno != wasi.ESUCCESS {
 		return wasi.FileStat{}, errno
@@ -91,6 +109,9 @@ func (s *confinedSystem) PathFileStatGet(ctx context.Context, fd wasi.FD, lookup
 }
 
 func (s *confinedSystem) PathFileStatSetTimes(ctx context.Context, fd wasi.FD, lookupFlags wasi.LookupFlags, p string, accessTime, modifyTime wasi.Timestamp, fstFlags wasi.FSTFlags) wasi.Errno {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	dir, name, errno := s.at(ctx, fd, p, lookupFlags.Has(wasi.SymlinkFollow))
 	if errno != wasi.ESUCCESS {
 		return errno
@@ -101,6 +122,9 @@ func (s *confinedSystem) PathFileStatSetTimes(ctx context.Context, fd wasi.FD, l
 }
 
 func (s *confinedSystem) PathLink(ctx context.Context, fd wasi.FD, lookupFlags wasi.LookupFlags, oldPath string, newFD wasi.FD, newPath string) wasi.Errno {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	oldDir, oldName, errno := s.at(ctx, fd, oldPath, lookupFlags.Has(wasi.SymlinkFollow))
 	if errno != wasi.ESUCCESS {
 		return errno
@@ -117,6 +141,9 @@ func (s *confinedSystem) PathLink(ctx context.Context, fd wasi.FD, lookupFlags w
 }
 
 func (s *confinedSystem) PathOpen(ctx context.Context, fd wasi.FD, lookupFlags wasi.LookupFlags, p string, openFlags wasi.OpenFlags, rightsBase, rightsInheriting wasi.Rights, fdFlags wasi.FDFlags) (wasi.FD, wasi.Errno) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	file, errno := s.resolve(ctx, fd, p, lookupFlags.Has(wasi.SymlinkFollow))
 	if errno != wasi.ESUCCESS {
 		return -1, errno
@@ -138,6 +165,9 @@ func (s *confinedSystem) PathOpen(ctx context.Context, fd wasi.FD, lookupFlags w
 }
 
 func (s *confinedSystem) PathReadLink(ctx context.Context, fd wasi.FD, p string, buffer []byte) (int, wasi.Errno) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	dir, name, errno := s.at(ctx, fd, p, false)
 	if errno != wasi.ESUCCESS {
 		return 0, errno
@@ -148,6 +178,9 @@ func (s *confinedSystem) PathReadLink(ctx context.Context, fd wasi.FD, p string,
 }
 
 func (s *confinedSystem) PathRemoveDirectory(ctx context.Context, fd wasi.FD, p string) wasi.Errno {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	dir, name, errno := s.at(ctx, fd, p, false)
 	if errno != wasi.ESUCCESS {
 		return errno
@@ -158,6 +191,9 @@ func (s *confinedSystem) PathRemoveDirectory(ctx context.Context, fd wasi.FD, p 
 }
 
 func (s *confinedSystem) PathRename(ctx context.Context, fd wasi.FD, oldPath string, newFD wasi.FD, newPath string) wasi.Errno {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	oldDir, oldName, errno := s.at(ctx, fd, oldPath, false)
 	if errno != wasi.ESUCCESS {
 		return errno
@@ -180,6 +216,9 @@ func (s *confinedSystem) PathSymlink(_ context.Context, _ string, _ wasi.FD, _ s
 }
 
 func (s *confinedSystem) PathUnlinkFile(ctx context.Context, fd wasi.FD, p string) wasi.Errno {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	dir, name, errno := s.at(ctx, fd, p, false)
 	if errno != wasi.ESUCCESS {
 		return errno
