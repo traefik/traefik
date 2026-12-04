@@ -119,7 +119,7 @@ func RegisterOpenTelemetry(ctx context.Context, config *otypes.OTLP) Registry {
 		epEnabled:                      config.AddEntryPointsLabels,
 		routerEnabled:                  config.AddRoutersLabels,
 		svcEnabled:                     config.AddServicesLabels,
-		configReloadsCounter:           newOTLPCounterFrom(meter, configReloadsTotalName, "Config reloads"),
+		configReloadsCounter:           newOTLPCounterFrom(meter, configReloadsTotalName, "Config reloads", "1"),
 		lastConfigReloadSuccessGauge:   newOTLPGaugeFrom(meter, configLastReloadSuccessName, "Last config reload success", "ms"),
 		openConnectionsGauge:           newOTLPGaugeFrom(meter, openConnectionsName, "How many open connections exist, by entryPoint and protocol", "1"),
 		tlsCertsNotAfterTimestampGauge: newOTLPGaugeFrom(meter, tlsCertsNotAfterTimestampName, "Certificate expiration timestamp", "s"),
@@ -127,49 +127,62 @@ func RegisterOpenTelemetry(ctx context.Context, config *otypes.OTLP) Registry {
 
 	if config.AddEntryPointsLabels {
 		reg.entryPointReqsCounter = NewCounterWithNoopHeaders(newOTLPCounterFrom(meter, entryPointReqsTotalName,
-			"How many HTTP requests processed on an entrypoint, partitioned by status code, protocol, and method."))
+			"How many HTTP requests processed on an entrypoint, partitioned by status code, protocol, and method.",
+			"1"))
 		reg.entryPointReqsTLSCounter = newOTLPCounterFrom(meter, entryPointReqsTLSTotalName,
-			"How many HTTP requests with TLS processed on an entrypoint, partitioned by TLS Version and TLS cipher Used.")
+			"How many HTTP requests with TLS processed on an entrypoint, partitioned by TLS Version and TLS cipher Used.",
+			"1")
 		reg.entryPointReqDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, entryPointReqDurationName,
 			"How long it took to process the request on an entrypoint, partitioned by status code, protocol, and method.",
 			"s"), time.Second)
 		reg.entryPointReqsBytesCounter = newOTLPCounterFrom(meter, entryPointReqsBytesTotalName,
-			"The total size of requests in bytes handled by an entrypoint, partitioned by status code, protocol, and method.")
+			"The total size of requests in bytes handled by an entrypoint, partitioned by status code, protocol, and method.",
+			"By")
 		reg.entryPointRespsBytesCounter = newOTLPCounterFrom(meter, entryPointRespsBytesTotalName,
-			"The total size of responses in bytes handled by an entrypoint, partitioned by status code, protocol, and method.")
+			"The total size of responses in bytes handled by an entrypoint, partitioned by status code, protocol, and method.",
+			"By")
 	}
 
 	if config.AddRoutersLabels {
 		reg.routerReqsCounter = NewCounterWithNoopHeaders(newOTLPCounterFrom(meter, routerReqsTotalName,
-			"How many HTTP requests are processed on a router, partitioned by service, status code, protocol, and method."))
+			"How many HTTP requests are processed on a router, partitioned by service, status code, protocol, and method.",
+			"1"))
 		reg.routerReqsTLSCounter = newOTLPCounterFrom(meter, routerReqsTLSTotalName,
-			"How many HTTP requests with TLS are processed on a router, partitioned by service, TLS Version, and TLS cipher Used.")
+			"How many HTTP requests with TLS are processed on a router, partitioned by service, TLS Version, and TLS cipher Used.",
+			"1")
 		reg.routerReqDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, routerReqDurationName,
 			"How long it took to process the request on a router, partitioned by service, status code, protocol, and method.",
 			"s"), time.Second)
 		reg.routerReqsBytesCounter = newOTLPCounterFrom(meter, routerReqsBytesTotalName,
-			"The total size of requests in bytes handled by a router, partitioned by status code, protocol, and method.")
+			"The total size of requests in bytes handled by a router, partitioned by status code, protocol, and method.",
+			"By")
 		reg.routerRespsBytesCounter = newOTLPCounterFrom(meter, routerRespsBytesTotalName,
-			"The total size of responses in bytes handled by a router, partitioned by status code, protocol, and method.")
+			"The total size of responses in bytes handled by a router, partitioned by status code, protocol, and method.",
+			"By")
 	}
 
 	if config.AddServicesLabels {
 		reg.serviceReqsCounter = NewCounterWithNoopHeaders(newOTLPCounterFrom(meter, serviceReqsTotalName,
-			"How many HTTP requests processed on a service, partitioned by status code, protocol, and method."))
+			"How many HTTP requests processed on a service, partitioned by status code, protocol, and method.",
+			"1"))
 		reg.serviceReqsTLSCounter = newOTLPCounterFrom(meter, serviceReqsTLSTotalName,
-			"How many HTTP requests with TLS processed on a service, partitioned by TLS version and TLS cipher.")
+			"How many HTTP requests with TLS processed on a service, partitioned by TLS version and TLS cipher.",
+			"1")
 		reg.serviceReqDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, serviceReqDurationName,
 			"How long it took to process the request on a service, partitioned by status code, protocol, and method.",
 			"s"), time.Second)
 		reg.serviceRetriesCounter = newOTLPCounterFrom(meter, serviceRetriesTotalName,
-			"How many request retries happened on a service.")
+			"How many request retries happened on a service.",
+			"1")
 		reg.serviceServerUpGauge = newOTLPGaugeFrom(meter, serviceServerUpName,
 			"service server is up, described by gauge value of 0 or 1.",
 			"1")
 		reg.serviceReqsBytesCounter = newOTLPCounterFrom(meter, serviceReqsBytesTotalName,
-			"The total size of requests in bytes received by a service, partitioned by status code, protocol, and method.")
+			"The total size of requests in bytes received by a service, partitioned by status code, protocol, and method.",
+			"By")
 		reg.serviceRespsBytesCounter = newOTLPCounterFrom(meter, serviceRespsBytesTotalName,
-			"The total size of responses in bytes returned by a service, partitioned by status code, protocol, and method.")
+			"The total size of responses in bytes returned by a service, partitioned by status code, protocol, and method.",
+			"By")
 	}
 
 	return reg
@@ -301,10 +314,10 @@ func newGRPCExporter(ctx context.Context, config *otypes.OTelGRPC) (sdkmetric.Ex
 	return otlpmetricgrpc.New(ctx, opts...)
 }
 
-func newOTLPCounterFrom(meter metric.Meter, name, desc string) *otelCounter {
+func newOTLPCounterFrom(meter metric.Meter, name, desc string, unit string) *otelCounter {
 	c, _ := meter.Float64Counter(name,
 		metric.WithDescription(desc),
-		metric.WithUnit("1"),
+		metric.WithUnit(unit),
 	)
 
 	return &otelCounter{
