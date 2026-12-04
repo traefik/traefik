@@ -76,8 +76,8 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 		if len(config.CurvePreferences) > 0 && !hasPostQuantumCurve(config.CurvePreferences) {
 			log.FromContext(ctx).Warnf("TLS options %q: curvePreferences contains no post-quantum key exchange, "+
 				"connections using these options are exposed to \"harvest now, decrypt later\" attacks. "+
-				"Add X25519MLKEM768, SecP256r1MLKEM768 or SecP384r1MLKEM1024 to curvePreferences, "+
-				"or remove curvePreferences to use the Go defaults, which include them.", name)
+				"Add X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 to curvePreferences, "+
+				"or remove curvePreferences to use the Go defaults, which include post-quantum hybrid key exchanges.", name)
 		}
 	}
 
