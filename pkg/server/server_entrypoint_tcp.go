@@ -654,6 +654,12 @@ func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.E
 	if configuration.HTTP2.MaxEncoderHeaderTableSize < 0 {
 		return nil, errors.New("max encoder header table size value must be greater than or equal to zero")
 	}
+	if configuration.HTTP2.MaxReceiveBufferPerConnection < 0 {
+		return nil, errors.New("max receive buffer per connection value must be greater than or equal to zero")
+	}
+	if configuration.HTTP2.MaxReceiveBufferPerStream < 0 {
+		return nil, errors.New("max receive buffer per stream value must be greater than or equal to zero")
+	}
 
 	httpSwitcher := middlewares.NewHandlerSwitcher(http.NotFoundHandler())
 
@@ -802,6 +808,11 @@ func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.E
 			MaxConcurrentStreams:      int(configuration.HTTP2.MaxConcurrentStreams),
 			MaxDecoderHeaderTableSize: int(configuration.HTTP2.MaxDecoderHeaderTableSize),
 			MaxEncoderHeaderTableSize: int(configuration.HTTP2.MaxEncoderHeaderTableSize),
+			// Flow-control windows: an HTTP/2 client cannot have more than one window of
+			// request body in flight per round trip, so the Go default of 1 MiB caps every
+			// upload at ~1 MiB per RTT (~16 MB/s at 64 ms) whatever the link bandwidth.
+			MaxReceiveBufferPerConnection: int(configuration.HTTP2.MaxReceiveBufferPerConnection),
+			MaxReceiveBufferPerStream:     int(configuration.HTTP2.MaxReceiveBufferPerStream),
 		},
 		ConnContext: connContext.Build(),
 		ConnState:   connState,

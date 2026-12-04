@@ -104,6 +104,10 @@ entryPoints:
       underscoreHeadersStrategy: foobar
     http2:
       maxConcurrentStreams: 42
+      maxDecoderHeaderTableSize: 42
+      maxEncoderHeaderTableSize: 42
+      maxReceiveBufferPerConnection: 42
+      maxReceiveBufferPerStream: 42
     http3:
       advertisedPort: 42
     udp:

@@ -91,6 +91,10 @@
         allowEncodedHash = true
     [entryPoints.EntryPoint0.http2]
       maxConcurrentStreams = 42
+      maxDecoderHeaderTableSize = 42
+      maxEncoderHeaderTableSize = 42
+      maxReceiveBufferPerConnection = 42
+      maxReceiveBufferPerStream = 42
     [entryPoints.EntryPoint0.http3]
       advertisedPort = 42
     [entryPoints.EntryPoint0.udp]
