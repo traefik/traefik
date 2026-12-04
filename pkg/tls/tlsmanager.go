@@ -72,15 +72,6 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	m.storesConfig = stores
 	m.certs = certs
 
-	for name, config := range configs {
-		if len(config.CurvePreferences) > 0 && !hasPostQuantumCurve(config.CurvePreferences) {
-			log.FromContext(ctx).Warnf("TLS options %q: curvePreferences contains no post-quantum key exchange, "+
-				"connections using these options are exposed to \"harvest now, decrypt later\" attacks. "+
-				"Add X25519MLKEM768, SecP256r1MLKEM768 or SecP384r1MLKEM1024 to curvePreferences, "+
-				"or remove curvePreferences to use the Go defaults, which include them.", name)
-		}
-	}
-
 	if m.storesConfig == nil {
 		m.storesConfig = make(map[string]Store)
 	}
@@ -143,10 +134,15 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	}
 }
 
-// hasPostQuantumCurve reports whether the given curve names contain a post-quantum hybrid key exchange.
-func hasPostQuantumCurve(curves []string) bool {
-	return slices.ContainsFunc(curves, func(curve string) bool {
-		switch CurveIDs[curve] {
+// HasPostQuantumKeyExchange reports whether the TLS configuration offers a post-quantum key exchange.
+// Empty curve preferences mean the Go defaults, which include post-quantum hybrid key exchanges.
+func HasPostQuantumKeyExchange(conf *tls.Config) bool {
+	if len(conf.CurvePreferences) == 0 {
+		return true
+	}
+
+	return slices.ContainsFunc(conf.CurvePreferences, func(curve tls.CurveID) bool {
+		switch curve {
 		case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024:
 			return true
 		default:

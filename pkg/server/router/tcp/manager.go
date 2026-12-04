@@ -182,6 +182,12 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, configs map[string
 		if tlsConfErr != nil {
 			// Note: we do not call AddError here because we already did so when buildRouterHandler errored for the same reason.
 			logger.Error(tlsConfErr)
+		} else if !traefiktls.HasPostQuantumKeyExchange(tlsConf) {
+			logger.Warnf("TLS options %s: curvePreferences contains no post-quantum key exchange, "+
+				"connections using these options are exposed to \"harvest now, decrypt later\" attacks. "+
+				"Add X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 to curvePreferences, "+
+				"or remove curvePreferences to use the Go defaults, which include post-quantum hybrid key exchanges.",
+				routerHTTPConfig.TLS.ResolvedOptions)
 		}
 
 		for _, domain := range domains {
@@ -311,6 +317,14 @@ func (m *Manager) addTCPHandlers(ctx context.Context, configs map[string]*runtim
 				logger.Error(err)
 			}
 			continue
+		}
+
+		if !traefiktls.HasPostQuantumKeyExchange(tlsConf) {
+			logger.Warnf("TLS options %s: curvePreferences contains no post-quantum key exchange, "+
+				"connections using these options are exposed to \"harvest now, decrypt later\" attacks. "+
+				"Add X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 to curvePreferences, "+
+				"or remove curvePreferences to use the Go defaults, which include post-quantum hybrid key exchanges.",
+				tlsOptionsName)
 		}
 
 		// Now that the Rule is not just about the Host, we could theoretically have a config like:
