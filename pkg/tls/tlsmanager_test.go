@@ -350,3 +350,47 @@ func TestManager_Get_DefaultValues(t *testing.T) {
 		tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
 	}, config.CipherSuites)
 }
+
+func TestHasPostQuantumCurve(t *testing.T) {
+	testCases := []struct {
+		desc   string
+		curves []string
+		want   bool
+	}{
+		{
+			desc:   "classical curves only",
+			curves: []string{"CurveP521", "CurveP384", "X25519"},
+		},
+		{
+			desc:   "RFC names only",
+			curves: []string{"secp256r1", "x25519"},
+		},
+		{
+			desc:   "unknown curve",
+			curves: []string{"foobar"},
+		},
+		{
+			desc:   "X25519MLKEM768",
+			curves: []string{"X25519", "X25519MLKEM768"},
+			want:   true,
+		},
+		{
+			desc:   "SecP256r1MLKEM768 RFC name",
+			curves: []string{"secp256r1mlkem768"},
+			want:   true,
+		},
+		{
+			desc:   "SecP384r1MLKEM1024",
+			curves: []string{"CurveP384", "SecP384r1MLKEM1024"},
+			want:   true,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, test.want, hasPostQuantumCurve(test.curves))
+		})
+	}
+}
