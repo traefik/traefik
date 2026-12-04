@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:26-alpine3.24
+FROM node:26-alpine3.25
 # Current Active LTS release according to (https://nodejs.org/en/about/releases/)
 
 RUN npm i -g yarn@1.22.22
