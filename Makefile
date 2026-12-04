@@ -151,6 +151,16 @@ validate-files:
 	$(CURDIR)/script/validate-misspell.sh
 	$(CURDIR)/script/validate-shell-script.sh
 
+.PHONY: check-go-toolchain
+#? check-go-toolchain: Check that the Go toolchain pin is the latest patch
+check-go-toolchain:
+	$(CURDIR)/script/check-go-toolchain.sh
+
+.PHONY: update-go-toolchain
+#? update-go-toolchain: Pin the Go toolchain to the latest patch
+update-go-toolchain:
+	$(CURDIR)/script/check-go-toolchain.sh --fix
+
 .PHONY: validate
 #? validate: Validate code, docs, and vendor
 validate: lint validate-files

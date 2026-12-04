@@ -65,10 +65,24 @@ Within each section (Enhancement, Bug fixes, Documentation, Misc), sort entries 
 
 Remove blank lines between entries within a section.
 
-**4. Commit, push and open PR**
+**4. Pin the Go toolchain**
+
+The binaries are built with the latest patch of the Go version in `.go-version`,
+and the `toolchain` directive of `go.mod` must match it:
+scanners read it to tell which standard library the release is built with.
+The `Check Go Toolchain` CI job fails the pull request otherwise.
 
 ```bash
-git add CHANGELOG.md
+make update-go-toolchain
+```
+
+It pins the latest patch, or drops the directive on the first release of a Go minor (`go mod tidy` removes a `toolchain` directive equal to the `go` directive).
+If it cannot find the latest patch on go.dev, stop and check the lookup.
+
+**5. Commit, push and open PR**
+
+```bash
+git add CHANGELOG.md go.mod
 git commit -m "Prepare release v2.11.51"
 git push origin prepare-release-v2.11.51
 ```
@@ -178,10 +192,10 @@ In `script/release/cliff.toml`:
 tag_pattern = "v3\\.8.*"
 ```
 
-**6. Update CHANGELOG.md, commit, push and open PR**
+**6. Update CHANGELOG.md, pin the Go toolchain, commit, push and open PR**
 
 Same as patch procedure above, with:
-- `git add CHANGELOG.md script/release/cliff.toml`
+- `git add CHANGELOG.md go.mod script/release/cliff.toml`
 - Commit message: `Prepare release v3.8.0-rc.1`
 - PR base: `master`
 - PR title: `Prepare release v3.8.0-rc.1`
@@ -194,4 +208,4 @@ Same as patch procedure but:
 - Branch: `v3.8`
 - Prev tag: `v3.8.0-rc.1`
 - git-cliff range: `v3.8.0-rc.1..$(git rev-parse upstream/v3.8)`
-- Only CHANGELOG.md is modified (no docs bump, no codename change)
+- Only CHANGELOG.md is modified, and go.mod if the toolchain is bumped (no docs bump, no codename change)

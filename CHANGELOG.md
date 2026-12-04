@@ -1,3 +1,29 @@
+## [v3.7.21](https://github.com/traefik/traefik/tree/v3.7.21) (2026-12-04)
+[All Commits](https://github.com/traefik/traefik/compare/v3.7.20...v3.7.21)
+
+**Bug fixes:**
+- **[k8s/ingress, k8s/crd, k8s/gatewayapi]** Reject cross-provider references when crossProviderNamespaces is empty ([#14384](https://github.com/traefik/traefik/pull/14384) @youkoulayley)
+- **[plugins]** Resolve WASM plugin mounts with os.Root ([#14435](https://github.com/traefik/traefik/pull/14435) @juliens)
+- **[server]** Fix TLS options shared across routers on the same entry point ([#14421](https://github.com/traefik/traefik/pull/14421) @kevinpollet)
+- **[service]** Warn when a mirroring service has no maxBodySize limit ([#14416](https://github.com/traefik/traefik/pull/14416) @kunalvirwal)
+- **[tls]** Support post-quantum curve preferences and warn when none is set ([#14453](https://github.com/traefik/traefik/pull/14453) @rtribotte)
+- **[tls, file]** Do not ignore unreadable CA files ([#14430](https://github.com/traefik/traefik/pull/14430) @youkoulayley)
+
+**Documentation:**
+- **[k8s]** Fix crossProviderNamespaces default in documentation ([#14399](https://github.com/traefik/traefik/pull/14399) @kevinpollet)
+- **[middleware, service]** Warn on unlimited body buffering in mirroring, failover and forwardAuth ([#14415](https://github.com/traefik/traefik/pull/14415) @kunalvirwal)
+- Update active support end date for v3.7 ([#14370](https://github.com/traefik/traefik/pull/14370) @kevinpollet)
+
+## [v2.11.65](https://github.com/traefik/traefik/tree/v2.11.65) (2026-12-04)
+[All Commits](https://github.com/traefik/traefik/compare/v2.11.64...v2.11.65)
+
+**Bug fixes:**
+- **[k8s/ingress, k8s/crd, k8s/gatewayapi]** Reject cross-provider references when crossProviderNamespaces is empty ([#14384](https://github.com/traefik/traefik/pull/14384) @youkoulayley)
+- **[server]** Fix TLS options shared across routers on the same entry point ([#14421](https://github.com/traefik/traefik/pull/14421) @kevinpollet)
+- **[service]** Warn when a mirroring service has no maxBodySize limit ([#14416](https://github.com/traefik/traefik/pull/14416) @kunalvirwal)
+- **[tls]** Support post-quantum curve preferences and warn when none is set ([#14453](https://github.com/traefik/traefik/pull/14453) @rtribotte)
+- **[tls, file]** Do not ignore unreadable CA files ([#14430](https://github.com/traefik/traefik/pull/14430) @youkoulayley)
+
 ## [v3.8.0](https://github.com/traefik/traefik/tree/v3.8.0) (2026-11-23)
 [All Commits](https://github.com/traefik/traefik/compare/v3.7.0-rc.3...v3.8.0)
 

@@ -373,6 +373,38 @@ func TestNoCipherSuitesUsesDefaults(t *testing.T) {
 	}
 }
 
+func TestUnreadableRootCA(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+	}))
+
+	cert, err := tls.X509KeyPair(localhostCert, localhostKey)
+	require.NoError(t, err)
+
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	transportManager := NewTransportManager(nil)
+
+	transportManager.Update(map[string]*dynamic.ServersTransport{
+		"test": {
+			ServerName: "example.com",
+			// A path that exists but cannot be read as a file.
+			RootCAs: []types.FileOrContent{types.FileOrContent(t.TempDir())},
+		},
+	})
+
+	tr, err := transportManager.GetRoundTripper("test")
+	require.NoError(t, err)
+
+	client := http.Client{Transport: tr}
+
+	_, err = client.Get(srv.URL)
+	var unknownAuthorityErr x509.UnknownAuthorityError
+	assert.ErrorAs(t, err, &unknownAuthorityErr)
+}
+
 func TestMTLS(t *testing.T) {
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		rw.WriteHeader(http.StatusOK)

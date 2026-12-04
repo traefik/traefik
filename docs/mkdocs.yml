@@ -395,6 +395,7 @@ nav:
         - 'HTTP/2 Header Memory': 'security/http2-header-memory.md'
         - 'Headers with Aliasing Names': 'security/header-aliases.md'
         - 'Multi-Tenancy in Kubernetes': 'security/multi-tenant-kubernetes.md'
+        - 'TLS Algorithms': 'security/tls-algorithms.md'
     - 'Deprecation Notices':
         - 'Releases': 'deprecation/releases.md'
         - 'Features': 'deprecation/features.md'
