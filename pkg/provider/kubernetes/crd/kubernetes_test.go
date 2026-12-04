@@ -3063,6 +3063,68 @@ func TestLoadIngressRouteTCPs(t *testing.T) {
 			},
 		},
 		{
+			desc:  "Ingress Route, nil endpointslice ready condition",
+			paths: []string{"tcp/services.yml", "tcp/with_nil_endpointslice_ready.yml"},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers: map[string]*dynamic.TCPRouter{
+						"default-test.route-fdd3e9338e47a45efefc": {
+							EntryPoints: []string{"foo"},
+							Service:     "default-test.route-fdd3e9338e47a45efefc",
+							Rule:        "HostSNI(`foo.com`)",
+
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteTCP", Namespace: "default", Name: "test.route"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteTCP", Namespace: "default", Name: "test.route", Path: "/spec/routes/0"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares: map[string]*dynamic.TCPMiddleware{},
+					Services: map[string]*dynamic.TCPService{
+						"default-test.route-fdd3e9338e47a45efefc": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{
+								Servers: []dynamic.TCPServer{
+									{
+										Address: "10.10.0.1:8000",
+									},
+									{
+										Address: "10.10.0.2:8000",
+									},
+								},
+							},
+
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamitcp-nil-ready"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamitcp-nil-ready", Path: "/spec/ports/0"},
+										{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteTCP", Namespace: "default", Name: "test.route", Path: "/spec/routes/0/services/0"},
+									},
+									ServicePort: "8000",
+								},
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					Services:          map[string]*dynamic.Service{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{},
+			},
+		},
+		{
 			desc:               "Ingress Route, nil endpointslice port value",
 			allowEmptyServices: true,
 			paths:              []string{"tcp/services.yml", "tcp/with_nil_endpointslice_port_value.yml"},
@@ -13427,6 +13489,67 @@ func TestLoadIngressRouteUDPs(t *testing.T) {
 									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamiudp-nil-port-name"},
 									Sources: dynamic.KubernetesSources{
 										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamiudp-nil-port-name", Path: "/spec/ports/0"},
+										{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteUDP", Namespace: "default", Name: "test.route", Path: "/spec/routes/0/services/0"},
+									},
+									ServicePort: "8000",
+								},
+							},
+						},
+					},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					Services:          map[string]*dynamic.TCPService{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					Services:          map[string]*dynamic.Service{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{},
+			},
+		},
+		{
+			desc:  "Ingress Route, nil endpointslice ready condition",
+			paths: []string{"udp/services.yml", "udp/with_nil_endpointslice_ready.yml"},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers: map[string]*dynamic.UDPRouter{
+						"default-test.route-0": {
+							EntryPoints: []string{"foo"},
+							Service:     "default-test.route-0",
+
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteUDP", Namespace: "default", Name: "test.route"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteUDP", Namespace: "default", Name: "test.route", Path: "/spec/routes/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.UDPService{
+						"default-test.route-0": {
+							LoadBalancer: &dynamic.UDPServersLoadBalancer{
+								Servers: []dynamic.UDPServer{
+									{
+										Address: "10.10.0.1:8000",
+									},
+									{
+										Address: "10.10.0.2:8000",
+									},
+								},
+							},
+
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamiudp-nil-ready"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamiudp-nil-ready", Path: "/spec/ports/0"},
 										{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteUDP", Namespace: "default", Name: "test.route", Path: "/spec/routes/0/services/0"},
 									},
 									ServicePort: "8000",
