@@ -1272,6 +1272,29 @@ func Test_applyModel(t *testing.T) {
 	}
 }
 
+func Test_applyModel_tlsOptionsPerRouter(t *testing.T) {
+	cfg := dynamic.Configuration{
+		HTTP: &dynamic.HTTPConfiguration{
+			Routers: map[string]*dynamic.Router{
+				"foo@file": {EntryPoints: []string{"websecure"}, Rule: "Host(`foo.com`)"},
+				"bar@http": {EntryPoints: []string{"websecure"}, Rule: "Host(`bar.com`)"},
+			},
+			Models: map[string]*dynamic.Model{
+				"websecure@internal": {TLS: &dynamic.RouterTLSConfig{Options: "opts"}},
+			},
+		},
+	}
+
+	// The entryPoint options name is resolved with the provider of each router.
+	// With one shared TLS config, the two routers cannot resolve to different names.
+	routers := resolveHTTPTLSOptions(applyModel(cfg).HTTP.Routers, false)
+
+	require.NotNil(t, routers["foo@file"].TLS)
+	require.NotNil(t, routers["bar@http"].TLS)
+	assert.Equal(t, "opts@file", routers["foo@file"].TLS.ResolvedOptions)
+	assert.Equal(t, "opts@http", routers["bar@http"].TLS.ResolvedOptions)
+}
+
 func Test_resolveHTTPTLSOptions(t *testing.T) {
 	testCases := []struct {
 		desc              string

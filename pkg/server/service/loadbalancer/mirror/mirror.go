@@ -41,7 +41,11 @@ type Mirroring struct {
 // When streamBody is true, the request body is streamed to the mirrors instead of being buffered before calling the main handler,
 // and maxBodySize is ignored.
 // A mirror reading the body slower than the main handler is then aborted, so that it never slows the main request down.
-func New(handler http.Handler, pool *safe.Pool, mirrorBody bool, maxBodySize int64, streamBody bool, hc *dynamic.HealthCheck) *Mirroring {
+func New(ctx context.Context, handler http.Handler, pool *safe.Pool, mirrorBody bool, maxBodySize int64, streamBody bool, hc *dynamic.HealthCheck) *Mirroring {
+	if mirrorBody && !streamBody && maxBodySize < 0 {
+		log.Ctx(ctx).Warn().Msg("maxBodySize is set to -1 with 'mirrorBody: true', allowing unlimited request body size which can lead to memory exhaustion. Please set an appropriate limit.")
+	}
+
 	return &Mirroring{
 		routinePool:      pool,
 		handler:          handler,
