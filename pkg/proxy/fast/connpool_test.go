@@ -1,7 +1,10 @@
 package fast
 
 import (
+	"bufio"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"testing"
 	"time"
@@ -221,4 +224,78 @@ func (m *mockConn) SetReadDeadline(_ time.Time) error {
 
 func (m *mockConn) SetWriteDeadline(_ time.Time) error {
 	panic("implement me")
+}
+
+// A response carrying Connection: close ends its connection (RFC 9112 section 9.6):
+// the backend will not serve another request on it, so the connection must not go
+// back to the pool where the next request would write into it.
+func TestConnPool_DoesNotReuseConnAfterConnectionClose(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	// The backend keeps its socket open after the response: Connection: close says it
+	// will not serve another request on it, whether or not the FIN has arrived yet.
+	keepOpen := make(chan struct{})
+	t.Cleanup(func() { close(keepOpen) })
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+
+			go func(conn net.Conn) {
+				defer conn.Close()
+
+				// Consume the request headers, then answer asking for the connection to close.
+				br := bufio.NewReader(conn)
+				for {
+					line, err := br.ReadString('\n')
+					if err != nil {
+						return
+					}
+
+					if line == "\r\n" {
+						break
+					}
+				}
+
+				_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"))
+				<-keepOpen
+			}(conn)
+		}
+	}()
+
+	var dials int
+	pool := newConnPool(2, 0, 0, func() (net.Conn, error) {
+		dials++
+		return net.Dial("tcp", ln.Addr().String())
+	})
+	t.Cleanup(pool.Close)
+
+	co, err := pool.AcquireConn()
+	require.NoError(t, err)
+
+	// The request comes first: the read loop only picks up the response writer once it has bytes to read.
+	co.expectedResponse.Store(true)
+	_, err = co.Write([]byte("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"))
+	require.NoError(t, err)
+	co.RWCh <- rwWithUpgrade{ReqMethod: http.MethodGet, RW: httptest.NewRecorder()}
+
+	select {
+	case err := <-co.ErrCh:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout awaiting the response")
+	}
+
+	pool.ReleaseConn(co)
+
+	second, err := pool.AcquireConn()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = second.Close() })
+
+	assert.Equal(t, 2, dials, "the next request must dial a new connection instead of reusing the closed one")
 }
