@@ -215,6 +215,23 @@ The names of the curves defined by [`crypto`](https://godoc.org/crypto/tls#Curve
 
 See [CurveID](https://godoc.org/crypto/tls#CurveID) for more information.
 
+!!! warning "Post-quantum key exchange"
+
+    When `curvePreferences` is not set, Traefik uses the Go defaults,
+    which include post-quantum hybrid key exchanges (`X25519MLKEM768`, `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`) for TLS 1.3 clients that support them.
+    The pure post-quantum key exchange `MLKEM1024` is not enabled by default, and is only offered when listed.
+    Setting `curvePreferences` replaces these defaults.
+    Go ignores the order of the list, and uses its own preference order.
+    When the list contains only classical elliptic curves (`CurveP256`, `CurveP384`, `CurveP521`, `X25519`),
+    connections use a key exchange that is exposed to "harvest now, decrypt later" attacks,
+    where encrypted traffic recorded today is decrypted once quantum computers are available.
+    Traefik logs a warning when a TLS option sets `curvePreferences` without any post-quantum key exchange.
+    Unless a specific curve is required, do not set `curvePreferences`.
+    See [TLS Algorithms](../../../../security/tls-algorithms.md) for more information.
+
+The following options only accept clients that support a post-quantum hybrid key exchange,
+and refuse the other clients, on all the routers that do not reference another TLS option.
+
 ```yaml tab="Structured (YAML)"
 # Dynamic configuration
 
@@ -222,8 +239,9 @@ tls:
   options:
     default:
       curvePreferences:
-        - CurveP521
-        - CurveP384
+        - X25519MLKEM768
+        - SecP256r1MLKEM768
+        - SecP384r1MLKEM1024
 ```
 
 ```toml tab="Structured (TOML)"
@@ -231,7 +249,7 @@ tls:
 
 [tls.options]
   [tls.options.default]
-    curvePreferences = ["CurveP521", "CurveP384"]
+    curvePreferences = ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"]
 ```
 
 ### Strict SNI Checking
