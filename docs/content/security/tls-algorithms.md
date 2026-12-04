@@ -130,6 +130,23 @@ spec:
 
 To apply it to some routers only, give this TLS option another name, and reference it from these routers.
 
+### Check and Roll Out
+
+To check the key exchange a hostname negotiates, use OpenSSL 3.5 or later:
+
+```bash
+openssl s_client -connect example.com:443 -servername example.com -groups X25519MLKEM768 </dev/null 2>&1 | grep -E "Negotiated TLS1.3 group|Peer Temp Key|alert"
+```
+
+The output is `Negotiated TLS1.3 group: X25519MLKEM768` when the post-quantum hybrid key exchange is used.
+With `-groups X25519`, the same command shows what a client without post-quantum support gets:
+`Peer Temp Key: X25519` with the defaults, or a `handshake failure` alert when a post-quantum key exchange is required.
+
+Before requiring a post-quantum key exchange, check the clients:
+older operating systems, older Java runtimes, and tools built on older TLS libraries only offer classical elliptic curves, and are refused.
+The post-quantum hybrid key exchanges also add about 1.2 KB to the first message of the handshake,
+which can affect network equipment that inspects TLS traffic.
+
 ## Certificates
 
 The certificate signature authenticates the server during the handshake.
