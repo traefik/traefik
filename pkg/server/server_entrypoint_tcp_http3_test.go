@@ -104,10 +104,10 @@ func TestHTTP3AdvertisedPort(t *testing.T) {
 		HTTP3: &static.HTTP3Config{
 			AdvertisedPort: 8080,
 		},
-	}, nil, nil)
+	}, nil, nil, nil)
 	require.NoError(t, err)
 
-	router, err := tcprouter.NewRouter(nil)
+	router, err := tcprouter.NewRouter(nil, "", nil)
 	require.NoError(t, err)
 
 	router.AddHTTPTLSConfig("*", &tls.Config{
@@ -166,10 +166,10 @@ func TestHTTP30RTT(t *testing.T) {
 		ForwardedHeaders: &static.ForwardedHeaders{},
 		HTTP2:            &static.HTTP2Config{},
 		HTTP3:            &static.HTTP3Config{},
-	}, nil, nil)
+	}, nil, nil, nil)
 	require.NoError(t, err)
 
-	router, err := tcprouter.NewRouter(nil)
+	router, err := tcprouter.NewRouter(nil, "", nil)
 	require.NoError(t, err)
 
 	router.AddHTTPTLSConfig("example.com", &tls.Config{
@@ -245,10 +245,10 @@ func TestHTTP3ReadTimeout(t *testing.T) {
 		ForwardedHeaders: &static.ForwardedHeaders{},
 		HTTP2:            &static.HTTP2Config{},
 		HTTP3:            &static.HTTP3Config{},
-	}, nil, nil)
+	}, nil, nil, nil)
 	require.NoError(t, err)
 
-	router, err := tcprouter.NewRouter(nil)
+	router, err := tcprouter.NewRouter(nil, "", nil)
 	require.NoError(t, err)
 
 	bodyReadErr := make(chan error, 1)
@@ -354,10 +354,10 @@ func TestHTTP3StickyBackendTransport(t *testing.T) {
 		ForwardedHeaders: &static.ForwardedHeaders{},
 		HTTP2:            &static.HTTP2Config{},
 		HTTP3:            &static.HTTP3Config{},
-	}, nil, nil)
+	}, nil, nil, nil)
 	require.NoError(t, err)
 
-	router, err := tcprouter.NewRouter(nil)
+	router, err := tcprouter.NewRouter(nil, "", nil)
 	require.NoError(t, err)
 
 	router.AddHTTPTLSConfig("example.com", &tls.Config{Certificates: []tls.Certificate{tlsCert}}, traefiktls.DefaultTLSConfigName)
@@ -471,10 +471,10 @@ func TestNewHTTP3ServerTimeouts(t *testing.T) {
 		HTTP:             static.HTTPConfig{MaxHeaderBytes: 12345},
 		HTTP2:            &static.HTTP2Config{},
 		HTTP3:            &static.HTTP3Config{},
-	}, nil, nil)
+	}, nil, nil, nil)
 	require.NoError(t, err)
 
-	router, err := tcprouter.NewRouter(nil)
+	router, err := tcprouter.NewRouter(nil, "", nil)
 	require.NoError(t, err)
 
 	router.AddHTTPTLSConfig("*", &tls.Config{

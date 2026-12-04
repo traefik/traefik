@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
 	tcpmuxer "github.com/traefik/traefik/v3/pkg/muxer/tcp"
+	"github.com/traefik/traefik/v3/pkg/server/tcpaccesslog"
 	"github.com/traefik/traefik/v3/pkg/tcp"
 )
 
@@ -54,6 +56,7 @@ func (r *Router) servePostgres(conn *peekConn) error {
 	}
 
 	if !hello.isTLS {
+		r.accessLogger.LogConnection(conn, tcpaccesslog.Entry{EntryPointName: r.entryPointName, ErrorType: tcpaccesslog.ErrorTypePostgres})
 		return nil
 	}
 
@@ -67,12 +70,14 @@ func (r *Router) servePostgres(conn *peekConn) error {
 	connData, err := tcpmuxer.NewConnData(hello.serverName, conn.RemoteAddr(), hello.protos)
 	if err != nil {
 		log.Error().Err(err).Msg("Error while reading TCP connection data")
+		r.accessLogger.LogConnection(conn, tcpaccesslog.Entry{EntryPointName: r.entryPointName, ErrorType: tcpaccesslog.ErrorTypeInvalidConnectionData})
 		return nil
 	}
 
 	// Contains also TCP TLS passthrough routes.
 	handlerTCPTLS, _ := r.muxerTCPTLS.Match(connData)
 	if handlerTCPTLS == nil {
+		r.accessLogger.LogConnection(conn, tcpaccesslog.Entry{EntryPointName: r.entryPointName, ErrorType: tcpaccesslog.ErrorTypeNoMatchingRouter})
 		return nil
 	}
 
@@ -99,6 +104,11 @@ type postgresConn struct {
 	// happen on a postgresConn is a Write (because it should instead be a Read).
 	errChanMu sync.Mutex
 	errChan   chan error
+}
+
+// Unwrap returns the wrapped connection.
+func (c *postgresConn) Unwrap() net.Conn {
+	return c.WriteCloser
 }
 
 // Read reads bytes from the underlying connection (tcp.WriteCloser).
