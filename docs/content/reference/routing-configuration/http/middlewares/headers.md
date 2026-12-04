@@ -129,6 +129,63 @@ spec:
       X-Custom-Response-Header: "" # Removes
 ```
 
+### Setting Headers Only When Absent
+
+The following example sets a default `Content-Security-Policy` response header and a default `X-Script-Name` request header,
+without overwriting values already supplied by the client or the backend.
+
+```yaml tab="Structured (YAML)"
+http:
+  middlewares:
+    testHeader:
+      headers:
+        requestHeader:
+          setIfAbsent:
+            X-Script-Name: "test"
+        responseHeader:
+          setIfAbsent:
+            Content-Security-Policy: "default-src 'self'"
+```
+
+```toml tab="Structured (TOML)"
+[http.middlewares]
+  [http.middlewares.testHeader.headers]
+    [http.middlewares.testHeader.headers.requestHeader.setIfAbsent]
+        X-Script-Name = "test"
+    [http.middlewares.testHeader.headers.responseHeader.setIfAbsent]
+        Content-Security-Policy = "default-src 'self'"
+```
+
+```yaml tab="Labels"
+labels:
+  - "traefik.http.middlewares.testHeader.headers.requestheader.setifabsent.X-Script-Name=test"
+  - "traefik.http.middlewares.testHeader.headers.responseheader.setifabsent.Content-Security-Policy=default-src 'self'"
+```
+
+```json tab="Tags"
+{
+  "Tags" : [
+    "traefik.http.middlewares.testheader.headers.requestheader.setifabsent.X-Script-Name=test",
+    "traefik.http.middlewares.testheader.headers.responseheader.setifabsent.Content-Security-Policy=default-src 'self'"
+  ]
+}
+```
+
+```yaml tab="Kubernetes"
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: test-header
+spec:
+  headers:
+    requestHeader:
+      setIfAbsent:
+        X-Script-Name: "test"
+    responseHeader:
+      setIfAbsent:
+        Content-Security-Policy: "default-src 'self'"
+```
+
 ### Using Security Headers
 
 Security-related headers (HSTS headers, Browser XSS filter, etc) can be managed similarly to custom headers as shown above.
@@ -259,7 +316,7 @@ spec:
 
 !!! warning
 
-    Custom headers will overwrite existing headers if they have identical names.
+    `customRequestHeaders` and `customResponseHeaders` overwrite existing headers if they have identical names.
 
 !!! note ""
 
@@ -269,6 +326,8 @@ spec:
 | ----------------------------- | ------------------------------------------------- | --------- | -------- |
 | <a id="opt-customRequestHeaders" href="#opt-customRequestHeaders" title="#opt-customRequestHeaders">`customRequestHeaders`</a> | Lists the header names and values for requests.  | [] | No |
 | <a id="opt-customResponseHeaders" href="#opt-customResponseHeaders" title="#opt-customResponseHeaders">`customResponseHeaders`</a> | Lists the header names and values for responses. | [] | No |
+| <a id="opt-requestHeader" href="#opt-requestHeader" title="#opt-requestHeader">`requestHeader`</a> | Defines operations on request headers. Use `setIfAbsent` to set a header only when it is not already present. | | No |
+| <a id="opt-responseHeader" href="#opt-responseHeader" title="#opt-responseHeader">`responseHeader`</a> | Defines operations on response headers. Use `setIfAbsent` to set a header only when it is not already present. | | No |
 | <a id="opt-accessControlAllowCredentials" href="#opt-accessControlAllowCredentials" title="#opt-accessControlAllowCredentials">`accessControlAllowCredentials`</a> | Indicates if the request can include user credentials.| false     | No |
 | <a id="opt-accessControlAllowHeaders" href="#opt-accessControlAllowHeaders" title="#opt-accessControlAllowHeaders">`accessControlAllowHeaders`</a> | Specifies allowed request header names.          | [] | No |
 | <a id="opt-accessControlAllowMethods" href="#opt-accessControlAllowMethods" title="#opt-accessControlAllowMethods">`accessControlAllowMethods`</a> | Specifies allowed request methods.               | [] | No |
