@@ -10,6 +10,7 @@ Choosing Secure TLS Versions, Cipher Suites, and Key Exchanges
 
 Traefik terminates TLS with the Go standard library.
 Its defaults follow the Go defaults, which track the current recommendations.
+Without any TLS option, Traefik is secure by default, post-quantum key exchange included.
 Unless a requirement says otherwise, keep the defaults:
 each option set in a [TLS option](../https/tls.md#tls-options) replaces the Go default for that option.
 
@@ -73,15 +74,16 @@ Setting [`curvePreferences`](../https/tls.md#curve-preferences) replaces the def
 When the list contains no post-quantum hybrid key exchange,
 Traefik logs a warning, because the connections using this TLS option are exposed to "harvest now, decrypt later".
 
-The following TLS option only accepts clients that support a post-quantum hybrid key exchange,
-and refuses the other clients, including all the TLS 1.2 clients:
+The following default TLS option only accepts clients that support a post-quantum hybrid key exchange,
+and refuses the other clients, including all the TLS 1.2 clients,
+on all the routers that do not reference another TLS option:
 
 ```yaml tab="File (YAML)"
 # Dynamic configuration
 
 tls:
   options:
-    post-quantum:
+    default:
       minVersion: VersionTLS13
       curvePreferences:
         - X25519MLKEM768
@@ -92,7 +94,7 @@ tls:
 # Dynamic configuration
 
 [tls.options]
-  [tls.options.post-quantum]
+  [tls.options.default]
     minVersion = "VersionTLS13"
     curvePreferences = ["X25519MLKEM768", "SecP384r1MLKEM1024"]
 ```
@@ -101,7 +103,7 @@ tls:
 apiVersion: traefik.io/v1alpha1
 kind: TLSOption
 metadata:
-  name: post-quantum
+  name: default
   namespace: default
 
 spec:
@@ -111,7 +113,7 @@ spec:
     - SecP384r1MLKEM1024
 ```
 
-Naming this TLS option `default` applies it to all the routers that do not reference another TLS option.
+To apply it to some routers only, give this TLS option another name, and reference it from these routers.
 
 ## Certificates
 
