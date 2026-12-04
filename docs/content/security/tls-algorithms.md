@@ -172,5 +172,5 @@ The [HTTP servers transport](../reference/routing-configuration/http/load-balanc
 - [`cipherSuites`](../reference/routing-configuration/http/load-balancing/serverstransport.md#opt-cipherSuites) accepts the same cipher suites as the TLS options,
   including the insecure ones listed above.
 
-Unless a backend requires it, do not set these options,
+Unless a backend requires it, do not set `maxVersion` or `cipherSuites`,
 and keep the defaults.
