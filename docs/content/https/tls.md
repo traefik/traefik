@@ -413,6 +413,7 @@ See [CurvePreferences](https://godoc.org/crypto/tls#Config.CurvePreferences) and
 
     When `curvePreferences` is not set, Traefik uses the Go defaults,
     which include post-quantum hybrid key exchanges (`X25519MLKEM768`, `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`) for TLS 1.3 clients that support them.
+    The pure post-quantum key exchange `MLKEM1024` is not enabled by default, and is only offered when listed.
     Setting `curvePreferences` replaces these defaults.
     When the list contains only classical elliptic curves (`CurveP256`, `CurveP384`, `CurveP521`, `X25519`),
     connections use a key exchange that is exposed to "harvest now, decrypt later" attacks,

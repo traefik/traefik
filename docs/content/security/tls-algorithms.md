@@ -67,6 +67,11 @@ so it is the part to move to post-quantum cryptography first.
 A post-quantum hybrid key exchange combines a classical elliptic curve with ML-KEM, the post-quantum algorithm standardized by NIST (FIPS 203).
 The connection stays secure as long as either of the two algorithms holds.
 
+The pure post-quantum key exchange `MLKEM1024` has no classical component:
+the connection relies on ML-KEM alone.
+It is not enabled by default, and is only offered when listed in `curvePreferences`,
+for instance to meet the CNSA 2.0 requirement of ML-KEM-1024 alone.
+
 By default, Traefik negotiates a post-quantum hybrid key exchange with the TLS 1.3 clients that support one,
 and falls back to a classical elliptic curve for the other clients.
 

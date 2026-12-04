@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"net"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -384,6 +385,11 @@ func TestHasPostQuantumCurve(t *testing.T) {
 			curves: []string{"CurveP384", "SecP384r1MLKEM1024"},
 			want:   true,
 		},
+		{
+			desc:   "MLKEM1024",
+			curves: []string{"MLKEM1024"},
+			want:   true,
+		},
 	}
 
 	for _, test := range testCases {
@@ -391,6 +397,68 @@ func TestHasPostQuantumCurve(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, test.want, hasPostQuantumCurve(test.curves))
+		})
+	}
+}
+
+func TestManager_Get_PostQuantumCurvePreferences(t *testing.T) {
+	dynamicConfigs := []*CertAndStores{{
+		CertFile: localhostCert,
+		KeyFile:  localhostKey,
+	}}
+
+	testCases := []struct {
+		desc     string
+		curve    string
+		expected tls.CurveID
+	}{
+		{desc: "X25519MLKEM768", curve: "X25519MLKEM768", expected: tls.X25519MLKEM768},
+		{desc: "SecP256r1MLKEM768", curve: "SecP256r1MLKEM768", expected: tls.SecP256r1MLKEM768},
+		{desc: "SecP384r1MLKEM1024", curve: "SecP384r1MLKEM1024", expected: tls.SecP384r1MLKEM1024},
+		{desc: "MLKEM1024", curve: "MLKEM1024", expected: tls.MLKEM1024},
+		{desc: "mlkem1024", curve: "mlkem1024", expected: tls.MLKEM1024},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			tlsManager := NewManager()
+			tlsManager.UpdateConfigs(t.Context(), nil, map[string]Options{
+				"default": {
+					MinVersion:       "VersionTLS13",
+					CurvePreferences: []string{test.curve},
+				},
+			}, dynamicConfigs)
+
+			serverConfig, err := tlsManager.Get("default", "default")
+			require.NoError(t, err)
+			assert.Equal(t, []tls.CurveID{test.expected}, serverConfig.CurvePreferences)
+
+			// A real handshake: a client that offers only this key exchange must agree on it.
+			roots := x509.NewCertPool()
+			require.True(t, roots.AppendCertsFromPEM([]byte(localhostCert)))
+
+			clientConn, serverConn := net.Pipe()
+			t.Cleanup(func() {
+				_ = clientConn.Close()
+				_ = serverConn.Close()
+			})
+
+			serverErr := make(chan error, 1)
+			go func() {
+				serverErr <- tls.Server(serverConn, serverConfig).HandshakeContext(t.Context())
+			}()
+
+			client := tls.Client(clientConn, &tls.Config{
+				ServerName:       "example.com",
+				RootCAs:          roots,
+				MinVersion:       tls.VersionTLS13,
+				CurvePreferences: []tls.CurveID{test.expected},
+			})
+			require.NoError(t, client.HandshakeContext(t.Context()))
+			require.NoError(t, <-serverErr)
+			assert.Equal(t, test.expected, client.ConnectionState().CurveID)
 		})
 	}
 }
