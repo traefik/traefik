@@ -215,6 +215,12 @@ The names of the curves defined by [`crypto`](https://godoc.org/crypto/tls#Curve
 
 See [CurveID](https://godoc.org/crypto/tls#CurveID) for more information.
 
+The post-quantum key exchanges can be listed too:
+the hybrids `X25519MLKEM768`, `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`,
+which Go enables by default,
+and the pure `MLKEM1024`,
+which Go supports but does not enable by default, so it is only offered when listed here.
+
 ```yaml tab="Structured (YAML)"
 # Dynamic configuration
 

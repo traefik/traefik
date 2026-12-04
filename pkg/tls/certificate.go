@@ -50,6 +50,11 @@ var (
 		`SecP256r1MLKEM768`:  tls.SecP256r1MLKEM768,
 		`secp384r1mlkem1024`: tls.SecP384r1MLKEM1024,
 		`SecP384r1MLKEM1024`: tls.SecP384r1MLKEM1024,
+		// Pure post-quantum key exchange (no classical component), supported since Go 1.27
+		// but not enabled by default: it must be listed explicitly,
+		// e.g. for the CNSA 2.0 requirement of ML-KEM-1024 alone.
+		`mlkem1024`: tls.MLKEM1024,
+		`MLKEM1024`: tls.MLKEM1024,
 	}
 )
 
