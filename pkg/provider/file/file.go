@@ -241,13 +241,7 @@ func (p *Provider) loadFileConfig(ctx context.Context, filename string, parseTem
 				var caCerts []tls.FileOrContent
 
 				for _, caFile := range options.ClientAuth.CAFiles {
-					content, err := caFile.Read()
-					if err != nil {
-						log.FromContext(ctx).Error(err)
-						continue
-					}
-
-					caCerts = append(caCerts, tls.FileOrContent(content))
+					caCerts = append(caCerts, readCA(ctx, caFile))
 				}
 				options.ClientAuth.CAFiles = caCerts
 
@@ -307,13 +301,7 @@ func (p *Provider) loadFileConfig(ctx context.Context, filename string, parseTem
 
 			var rootCAs []tls.FileOrContent
 			for _, rootCA := range st.RootCAs {
-				content, err := rootCA.Read()
-				if err != nil {
-					log.FromContext(ctx).Error(err)
-					continue
-				}
-
-				rootCAs = append(rootCAs, tls.FileOrContent(content))
+				rootCAs = append(rootCAs, readCA(ctx, rootCA))
 			}
 
 			st.RootCAs = rootCAs
@@ -321,6 +309,20 @@ func (p *Provider) loadFileConfig(ctx context.Context, filename string, parseTem
 	}
 
 	return configuration, nil
+}
+
+// readCA returns the content of the given CA.
+// When the CA cannot be read, the original value is returned instead of being dropped,
+// so that the consumers (TLS options, servers transports) fail closed when reading it again,
+// instead of silently disabling the client authentication or the root CAs pinning.
+func readCA(ctx context.Context, ca tls.FileOrContent) tls.FileOrContent {
+	content, err := ca.Read()
+	if err != nil {
+		log.FromContext(ctx).Errorf("Unable to read CA: %v", err)
+		return ca
+	}
+
+	return tls.FileOrContent(content)
 }
 
 func flattenCertificates(ctx context.Context, tlsConfig *dynamic.TLSConfiguration) []*tls.CertAndStores {
