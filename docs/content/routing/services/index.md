@@ -773,6 +773,49 @@ spec:
     peerCertURI: foobar
 ```
 
+#### `curvePreferences`
+
+_Optional, Default=""_
+
+`curvePreferences` defines the key exchanges to offer when contacting the servers,
+with the same values as the [`curvePreferences`](../../https/tls.md#curve-preferences) of the TLS options.
+It replaces the Go defaults,
+which offer the post-quantum hybrid key exchanges and fall back to a classical elliptic curve without any error.
+The connections to a server that supports none of the listed key exchanges fail.
+
+The following servers transport only connects to the servers that support a post-quantum hybrid key exchange:
+
+```toml tab="File (TOML)"
+## Dynamic configuration
+[http.serversTransports.mytransport]
+  curvePreferences = ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"]
+```
+
+```yaml tab="File (YAML)"
+## Dynamic configuration
+http:
+  serversTransports:
+    mytransport:
+      curvePreferences:
+        - X25519MLKEM768
+        - SecP256r1MLKEM768
+        - SecP384r1MLKEM1024
+```
+
+```yaml tab="Kubernetes"
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: mytransport
+  namespace: default
+
+spec:
+    curvePreferences:
+      - X25519MLKEM768
+      - SecP256r1MLKEM768
+      - SecP384r1MLKEM1024
+```
+
 #### `forwardingTimeouts`
 
 `forwardingTimeouts` are the timeouts applied when forwarding requests to the servers.
