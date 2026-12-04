@@ -438,6 +438,125 @@ func TestCurvePreferences(t *testing.T) {
 	}
 }
 
+func TestSpiffeMTLSWithTLSOptions(t *testing.T) {
+	trustDomain := spiffeid.RequireTrustDomainFromString("spiffe://traefik.test")
+
+	pki, err := newFakeSpiffePKI(trustDomain)
+	require.NoError(t, err)
+
+	serverSVID, err := pki.genSVID(spiffeid.RequireFromPath(trustDomain, "/server"))
+	require.NoError(t, err)
+
+	clientSVID, err := pki.genSVID(spiffeid.RequireFromPath(trustDomain, "/client"))
+	require.NoError(t, err)
+
+	serverSource := fakeSpiffeSource{svid: serverSVID, bundle: pki.bundle}
+	clientSource := fakeSpiffeSource{svid: clientSVID, bundle: pki.bundle}
+
+	serverCert, err := tlsconfig.GetCertificate(&serverSource)(nil)
+	require.NoError(t, err)
+
+	testCases := []struct {
+		desc            string
+		transport       *dynamic.ServersTransport
+		expectedVersion uint16
+		expectedCurve   tls.CurveID
+		expectError     bool
+	}{
+		{
+			desc: "maximum version",
+			transport: &dynamic.ServersTransport{
+				MaxVersion: "VersionTLS12",
+			},
+			expectedVersion: tls.VersionTLS12,
+			expectedCurve:   tls.X25519,
+		},
+		{
+			desc: "curve preferences supported by the backend",
+			transport: &dynamic.ServersTransport{
+				CurvePreferences: []string{"X25519"},
+			},
+			expectedVersion: tls.VersionTLS13,
+			expectedCurve:   tls.X25519,
+		},
+		{
+			desc: "curve preferences not supported by the backend",
+			transport: &dynamic.ServersTransport{
+				CurvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			},
+			expectError: true,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var negotiatedVersion, negotiatedCurve atomic.Uint32
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				negotiatedVersion.Store(uint32(req.TLS.Version))
+				negotiatedCurve.Store(uint32(req.TLS.CurveID))
+				rw.WriteHeader(http.StatusOK)
+			}))
+
+			// The backend requires a SPIFFE client certificate, so a successful request proves SPIFFE mTLS is still in use.
+			srv.TLS = tlsconfig.MTLSWebServerConfig(serverCert, &serverSource, tlsconfig.AuthorizeAny())
+			srv.TLS.CurvePreferences = []tls.CurveID{tls.X25519}
+			srv.StartTLS()
+			defer srv.Close()
+
+			test.transport.Spiffe = &dynamic.Spiffe{}
+
+			transportManager := NewTransportManager(&clientSource)
+			transportManager.Update(map[string]*dynamic.ServersTransport{"test": test.transport})
+
+			tlsConfig, err := transportManager.GetTLSConfig("test")
+			require.NoError(t, err)
+			require.NotNil(t, tlsConfig)
+
+			tr, err := transportManager.GetRoundTripper("test")
+			require.NoError(t, err)
+
+			client := http.Client{Transport: tr}
+			resp, err := client.Get(srv.URL)
+			if test.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, test.expectedVersion, uint16(negotiatedVersion.Load()))
+			assert.Equal(t, test.expectedCurve, tls.CurveID(negotiatedCurve.Load()))
+		})
+	}
+}
+
+func TestSpiffeWithIdentityOptions(t *testing.T) {
+	transportManager := NewTransportManager(&fakeSpiffeSource{})
+
+	_, err := transportManager.createTLSConfig(&dynamic.ServersTransport{
+		ServerName: "example.com",
+		Spiffe:     &dynamic.Spiffe{},
+	})
+	require.Error(t, err)
+}
+
+func TestCurvePreferencesOnly(t *testing.T) {
+	transportManager := NewTransportManager(nil)
+	transportManager.Update(map[string]*dynamic.ServersTransport{
+		"test": {
+			CurvePreferences: []string{"X25519MLKEM768", "secp384r1mlkem1024"},
+		},
+	})
+
+	tlsConfig, err := transportManager.GetTLSConfig("test")
+	require.NoError(t, err)
+	require.NotNil(t, tlsConfig)
+
+	assert.Equal(t, []tls.CurveID{tls.X25519MLKEM768, tls.SecP384r1MLKEM1024}, tlsConfig.CurvePreferences)
+}
+
 func TestNoCipherSuitesUsesDefaults(t *testing.T) {
 	// The server is pinned to TLS 1.2 and a single cipher from Go's default
 	// list, so the handshake only succeeds if the client falls back to the
