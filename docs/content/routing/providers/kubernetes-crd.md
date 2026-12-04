@@ -1845,6 +1845,8 @@ Register the `TLSStore` kind in the Kubernetes cluster before creating `TLSStore
         idleConnTimeout: 42s           # [9]
       peerCertURI: foobar              # [10]
       disableHTTP2: true               # [11]
+      curvePreferences:                # [12]
+        - X25519MLKEM768
     ```
 
 | Ref  | Attribute               | Purpose                                                                                                                                                                 |
@@ -1860,6 +1862,7 @@ Register the `TLSStore` kind in the Kubernetes cluster before creating `TLSStore
 | [9]  | `idleConnTimeout`       | The maximum amount of time an idle (keep-alive) connection will remain idle before closing itself. If zero, no timeout exists.                                          |
 | [10] | `peerCertURI`           | URI used to match against SAN URIs during the server's certificate verification.                                                                                        |
 | [11] | `disableHTTP2`          | Disables HTTP/2 for connections with servers.                                                                                                                           |
+| [12] | `curvePreferences`      | Key exchanges to offer when contacting the servers, with the same values as the TLS options `curvePreferences`. The connections to a server that supports none of them fail. |
 
 !!! info "CA Secret"
 

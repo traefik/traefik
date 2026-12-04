@@ -264,6 +264,90 @@ func TestMTLS(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
+func TestCurvePreferences(t *testing.T) {
+	testCases := []struct {
+		desc             string
+		curvePreferences []string
+		serverCurves     []tls.CurveID
+		expectedCurve    tls.CurveID
+		expectError      bool
+	}{
+		{
+			desc:          "no curve preferences fall back to a classical key exchange",
+			serverCurves:  []tls.CurveID{tls.X25519},
+			expectedCurve: tls.X25519,
+		},
+		{
+			desc:             "post-quantum key exchange supported by the backend",
+			curvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			serverCurves:     []tls.CurveID{tls.SecP384r1MLKEM1024},
+			expectedCurve:    tls.SecP384r1MLKEM1024,
+		},
+		{
+			desc:             "pure post-quantum key exchange supported by the backend",
+			curvePreferences: []string{"MLKEM1024"},
+			serverCurves:     []tls.CurveID{tls.MLKEM1024},
+			expectedCurve:    tls.MLKEM1024,
+		},
+		{
+			desc:             "post-quantum key exchange not supported by the backend",
+			curvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			serverCurves:     []tls.CurveID{tls.X25519},
+			expectError:      true,
+		},
+	}
+
+	cert, err := tls.X509KeyPair(LocalhostCert, LocalhostKey)
+	require.NoError(t, err)
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			var negotiatedCurve atomic.Uint32
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				negotiatedCurve.Store(uint32(req.TLS.CurveID))
+				rw.WriteHeader(http.StatusOK)
+			}))
+
+			srv.TLS = &tls.Config{
+				Certificates:     []tls.Certificate{cert},
+				CurvePreferences: test.serverCurves,
+			}
+			srv.StartTLS()
+			defer srv.Close()
+
+			rtManager := NewRoundTripperManager()
+			rtManager.Update(map[string]*dynamic.ServersTransport{
+				"test": {
+					ServerName:       "example.com",
+					RootCAs:          []traefiktls.FileOrContent{traefiktls.FileOrContent(LocalhostCert)},
+					CurvePreferences: test.curvePreferences,
+				},
+			})
+
+			tr, err := rtManager.Get("test")
+			require.NoError(t, err)
+
+			client := http.Client{Transport: tr}
+			resp, err := client.Get(srv.URL)
+			if test.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, test.expectedCurve, tls.CurveID(negotiatedCurve.Load()))
+		})
+	}
+}
+
+func TestInvalidCurvePreferences(t *testing.T) {
+	_, err := createRoundTripper(&dynamic.ServersTransport{
+		CurvePreferences: []string{"X25519MLKEM768", "X448"},
+	})
+	require.Error(t, err)
+}
+
 func TestDisableHTTP2(t *testing.T) {
 	testCases := []struct {
 		desc          string

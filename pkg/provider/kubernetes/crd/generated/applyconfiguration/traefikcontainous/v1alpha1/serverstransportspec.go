@@ -47,6 +47,8 @@ type ServersTransportSpecApplyConfiguration struct {
 	DisableHTTP2 *bool `json:"disableHTTP2,omitempty"`
 	// PeerCertURI defines the peer cert URI used to match against SAN URI during the peer certificate verification.
 	PeerCertURI *string `json:"peerCertURI,omitempty"`
+	// CurvePreferences defines the key exchanges to offer when contacting backend servers.
+	CurvePreferences []string `json:"curvePreferences,omitempty"`
 }
 
 // ServersTransportSpecApplyConfiguration constructs a declarative configuration of the ServersTransportSpec type for use with
@@ -120,5 +122,15 @@ func (b *ServersTransportSpecApplyConfiguration) WithDisableHTTP2(value bool) *S
 // If called multiple times, the PeerCertURI field is set to the value of the last call.
 func (b *ServersTransportSpecApplyConfiguration) WithPeerCertURI(value string) *ServersTransportSpecApplyConfiguration {
 	b.PeerCertURI = &value
+	return b
+}
+
+// WithCurvePreferences adds the given value to the CurvePreferences field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the CurvePreferences field.
+func (b *ServersTransportSpecApplyConfiguration) WithCurvePreferences(values ...string) *ServersTransportSpecApplyConfiguration {
+	for i := range values {
+		b.CurvePreferences = append(b.CurvePreferences, values[i])
+	}
 	return b
 }
