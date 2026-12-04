@@ -147,7 +147,7 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 func hasPostQuantumCurve(curves []string) bool {
 	return slices.ContainsFunc(curves, func(curve string) bool {
 		switch CurveIDs[curve] {
-		case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024:
+		case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024:
 			return true
 		default:
 			return false
