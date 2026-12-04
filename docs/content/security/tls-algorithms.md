@@ -84,8 +84,7 @@ and `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` since Go 1.26.
 
 Setting [`curvePreferences`](../https/tls.md#curve-preferences) replaces the default list.
 Go ignores the order of this list, and uses its own preference order.
-Since Traefik v2.11.65, `curvePreferences` accepts the post-quantum key exchanges,
-and Traefik logs a warning when the list contains none of them,
+Traefik logs a warning when the list contains no post-quantum key exchange,
 because the connections using this TLS option are exposed to "harvest now, decrypt later".
 
 The following default TLS option only accepts clients that support a post-quantum hybrid key exchange,

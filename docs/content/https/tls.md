@@ -419,8 +419,7 @@ See [CurvePreferences](https://godoc.org/crypto/tls#Config.CurvePreferences) and
     When the list contains only classical elliptic curves (`CurveP256`, `CurveP384`, `CurveP521`, `X25519`),
     connections use a key exchange that is exposed to "harvest now, decrypt later" attacks,
     where encrypted traffic recorded today is decrypted once quantum computers are available.
-    Since v2.11.65, Traefik accepts the post-quantum key exchanges in `curvePreferences`,
-    and logs a warning when a TLS option sets `curvePreferences` without any of them.
+    Traefik logs a warning when a TLS option sets `curvePreferences` without any post-quantum key exchange.
     Unless a specific curve is required, do not set `curvePreferences`.
     See [TLS Algorithms](../security/tls-algorithms.md) for more information.
 
