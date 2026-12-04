@@ -59,42 +59,86 @@ func (c *compress) getCompressionEncoding(acceptEncoding []string) string {
 	return acceptableEncodings[0].Type
 }
 
+// parseAcceptableEncodings returns the supported encodings accepted by the given Accept-Encoding values,
+// in order of first appearance, with the highest weight seen for each.
+// The result holds at most one entry per supported encoding,
+// and parsing does not allocate per token, whatever the size of the header.
 func parseAcceptableEncodings(acceptEncoding []string, supportedEncodings map[string]int) []Encoding {
 	var encodings []Encoding
 
 	for _, line := range acceptEncoding {
-		for item := range strings.SplitSeq(strings.ReplaceAll(line, " ", ""), ",") {
-			parsed := strings.SplitN(item, ";", 2)
-			if len(parsed) == 0 {
-				continue
-			}
+		for rest := line; rest != ""; {
+			var item string
+			item, rest, _ = strings.Cut(rest, ",")
 
-			if _, ok := supportedEncodings[parsed[0]]; !ok {
+			name, params, _ := strings.Cut(item, ";")
+			name = strings.TrimSpace(name)
+
+			if _, ok := supportedEncodings[name]; !ok {
 				continue
 			}
 
 			// If no "q" parameter is present, the default weight is 1.
 			// https://www.rfc-editor.org/rfc/rfc9110.html#name-quality-values
 			weight := 1.0
+			// Whitespace around "=" is tolerated, so that a weight such as "gzip;q = 0" is still honored.
 			// The "q" parameter name is case-insensitive.
-			if len(parsed) > 1 && len(parsed[1]) >= 2 && strings.EqualFold(parsed[1][:2], "q=") {
-				w, _ := strconv.ParseFloat(parsed[1][2:], 64)
+			if key, value, ok := strings.Cut(params, "="); ok && strings.EqualFold(strings.TrimSpace(key), "q") {
+				// An invalid weight makes the encoding not acceptable.
+				weight, _ = parseQValue(strings.TrimSpace(value))
+			}
 
-				// If the weight is 0, the encoding is not acceptable.
-				// We can skip the encoding.
-				if w == 0 {
-					continue
-				}
+			// If the weight is 0, the encoding is not acceptable.
+			// We can skip the encoding.
+			if weight == 0 {
+				continue
+			}
 
-				weight = w
+			if i := slices.IndexFunc(encodings, func(e Encoding) bool { return e.Type == name }); i >= 0 {
+				encodings[i].Weight = max(encodings[i].Weight, weight)
+				continue
+			}
+
+			if encodings == nil {
+				encodings = make([]Encoding, 0, len(supportedEncodings))
 			}
 
 			encodings = append(encodings, Encoding{
-				Type:   parsed[0],
+				Type:   name,
 				Weight: weight,
 			})
 		}
 	}
 
 	return encodings
+}
+
+// parseQValue parses a quality value as defined by RFC 9110:
+//
+//	qvalue = ( "0" [ "." 0*3DIGIT ] ) / ( "1" [ "." 0*3("0") ] )
+//
+// The syntax is checked before calling strconv.ParseFloat,
+// which allocates an error on invalid input.
+// https://www.rfc-editor.org/rfc/rfc9110.html#name-quality-values
+func parseQValue(s string) (float64, bool) {
+	intPart, decimals, _ := strings.Cut(s, ".")
+
+	if intPart != "0" && intPart != "1" {
+		return 0, false
+	}
+
+	if len(decimals) > 3 || strings.ContainsFunc(decimals, isNotDigit) {
+		return 0, false
+	}
+
+	w, err := strconv.ParseFloat(s, 64)
+	if err != nil || w > 1 {
+		return 0, false
+	}
+
+	return w, true
+}
+
+func isNotDigit(r rune) bool {
+	return r < '0' || r > '9'
 }
