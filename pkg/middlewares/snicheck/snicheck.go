@@ -12,14 +12,22 @@ type SNICheck struct {
 	next           http.Handler
 	routerName     string
 	tlsOptionsName string
+	sameOptions    func(name1, name2 string) bool
 }
 
 // New creates a new SNICheck.
 func New(routerName, tlsOptionsName string, next http.Handler) *SNICheck {
+	return NewWithOptionsComparator(routerName, tlsOptionsName, nil, next)
+}
+
+// NewWithOptionsComparator creates a new SNICheck which considers two different
+// TLS options names equivalent when sameOptions reports it.
+func NewWithOptionsComparator(routerName, tlsOptionsName string, sameOptions func(name1, name2 string) bool, next http.Handler) *SNICheck {
 	return &SNICheck{
 		next:           next,
 		routerName:     routerName,
 		tlsOptionsName: tlsOptionsName,
+		sameOptions:    sameOptions,
 	}
 }
 
@@ -30,7 +38,7 @@ func (s SNICheck) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	}
 
 	tlsOptionsNameUsed := tcp.GetTLSOptionsName(req.Context())
-	if s.tlsOptionsName != tlsOptionsNameUsed {
+	if s.tlsOptionsName != tlsOptionsNameUsed && (s.sameOptions == nil || !s.sameOptions(tlsOptionsNameUsed, s.tlsOptionsName)) {
 		log.Debug().
 			Str("routerName", s.routerName).
 			Str("req.Host", req.Host).
