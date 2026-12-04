@@ -191,21 +191,15 @@ Check the Go toolchain pin.
 The binaries are built with the latest patch of the Go version in `.go-version` (the release job resolves it from go.dev),
 and the `toolchain` directive of `go.mod` must match it:
 scanners read it to tell which standard library the release is built with, and a stale one makes them report vulnerabilities already fixed in the binaries.
+The `Check Go Toolchain` CI job fails the pull request otherwise.
 
 ```bash
-latest=$(curl -sSfL 'https://go.dev/dl/?mode=json&include=all' \
-  | jq -r --arg v "go$(tr -d '[:space:]' < .go-version)" '[.[] | select(.stable) | .version | select(startswith($v + "."))] | first // empty')
-pinned=$(GOTOOLCHAIN=local go mod edit -json | jq -r '.Toolchain // ("go" + .Go)')
-echo "latest=${latest} pinned=${pinned}"
+make update-go-toolchain
 ```
 
-If `latest` is empty, stop and ask.
-If they differ, bump the pin (it is committed with `CHANGELOG.md` in the next step).
-The `Check Go Toolchain` CI job fails the pull request otherwise:
-
-```bash
-GOTOOLCHAIN=local go mod edit -toolchain="${latest}"
-```
+It pins the latest patch, or drops the directive on the first release of a Go minor (`go mod tidy` removes a `toolchain` directive equal to the `go` directive).
+If it cannot find the latest patch on go.dev, stop and ask.
+The change is committed with `CHANGELOG.md` in the next step.
 
 **Pause 2** — ask: "CHANGELOG.md updated (and go.mod if the toolchain was bumped). Review in your editor, adjust if needed. (y to commit)"
 

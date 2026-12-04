@@ -70,20 +70,14 @@ Remove blank lines between entries within a section.
 The binaries are built with the latest patch of the Go version in `.go-version`,
 and the `toolchain` directive of `go.mod` must match it:
 scanners read it to tell which standard library the release is built with.
+The `Check Go Toolchain` CI job fails the pull request otherwise.
 
 ```bash
-latest=$(curl -sSfL 'https://go.dev/dl/?mode=json&include=all' \
-  | jq -r --arg v "go$(tr -d '[:space:]' < .go-version)" '[.[] | select(.stable) | .version | select(startswith($v + "."))] | first // empty')
-pinned=$(GOTOOLCHAIN=local go mod edit -json | jq -r '.Toolchain // ("go" + .Go)')
-echo "latest=${latest} pinned=${pinned}"
+make update-go-toolchain
 ```
 
-If `latest` is empty, stop and check the lookup.
-If they differ, bump the pin, the `Check Go Toolchain` CI job fails the pull request otherwise:
-
-```bash
-GOTOOLCHAIN=local go mod edit -toolchain="${latest}"
-```
+It pins the latest patch, or drops the directive on the first release of a Go minor (`go mod tidy` removes a `toolchain` directive equal to the `go` directive).
+If it cannot find the latest patch on go.dev, stop and check the lookup.
 
 **5. Commit, push and open PR**
 

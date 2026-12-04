@@ -27,32 +27,10 @@ jobs:
           fetch-depth: 2
 
       - name: Check toolchain
-        shell: bash
         run: |
-          if git diff --quiet HEAD^1 HEAD -- CHANGELOG.md .github/workflows/check_go_toolchain.yaml; then
+          if git diff --quiet HEAD^1 HEAD -- CHANGELOG.md .github/workflows/check_go_toolchain.yaml script/check-go-toolchain.sh; then
             echo "CHANGELOG.md is unchanged, no release is being prepared."
             exit 0
           fi
 
-          go_minor="go$(tr -d '[:space:]' < .go-version)"
-
-          # go.dev lists the newest releases first.
-          versions=$(curl -sSfL 'https://go.dev/dl/?mode=json&include=all' | jq -r '.[] | select(.stable) | .version')
-          latest=$(grep -m1 "^${go_minor}\." <<< "${versions}" || true)
-          if [ -z "${latest}" ]; then
-            echo "::error::No stable Go release found on go.dev for ${go_minor}."
-            exit 1
-          fi
-
-          # go mod tidy removes a toolchain directive equal to the go directive.
-          pinned=$(awk '$1 == "toolchain" {print $2}' go.mod)
-          if [ -z "${pinned}" ]; then
-            pinned=$(awk '$1 == "go" {print "go" $2}' go.mod)
-          fi
-
-          if [ "${pinned}" != "${latest}" ]; then
-            echo "::error file=go.mod::The toolchain is ${pinned}, but the latest Go patch is ${latest}: run 'go mod edit -toolchain=${latest}'."
-            exit 1
-          fi
-
-          echo "The toolchain is the latest Go patch: ${latest}."
+          make check-go-toolchain
