@@ -95,6 +95,9 @@ spec:
   maxIdleConnsPerHost: 42
   disableHTTP2: true
   peerCertURI: foo://bar
+  curvePreferences:
+    - X25519MLKEM768
+    - SecP384r1MLKEM1024
   rootCAsSecrets:
     - root-ca0
     - root-ca1

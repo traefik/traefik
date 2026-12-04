@@ -150,6 +150,20 @@ func createRoundTripper(cfg *dynamic.ServersTransport) (http.RoundTripper, error
 		}
 	}
 
+	if len(cfg.CurvePreferences) > 0 {
+		if transport.TLSClientConfig == nil {
+			transport.TLSClientConfig = &tls.Config{}
+		}
+
+		for _, curve := range cfg.CurvePreferences {
+			curveID, exists := traefiktls.CurveIDs[curve]
+			if !exists {
+				return nil, fmt.Errorf("invalid CurveID in curvePreferences: %s", curve)
+			}
+			transport.TLSClientConfig.CurvePreferences = append(transport.TLSClientConfig.CurvePreferences, curveID)
+		}
+	}
+
 	// Return directly HTTP/1.1 transport when HTTP/2 is disabled
 	if cfg.DisableHTTP2 {
 		return &KerberosRoundTripper{

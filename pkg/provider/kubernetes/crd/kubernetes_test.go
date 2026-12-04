@@ -5490,7 +5490,8 @@ func TestLoadIngressRoutes(t *testing.T) {
 								ReadIdleTimeout:       ptypes.Duration(42 * time.Second),
 								PingTimeout:           ptypes.Duration(42 * time.Second),
 							},
-							PeerCertURI: "foo://bar",
+							PeerCertURI:      "foo://bar",
+							CurvePreferences: []string{"X25519MLKEM768", "SecP384r1MLKEM1024"},
 						},
 						"default-test": {
 							ServerName: "test",
@@ -5588,7 +5589,8 @@ func TestLoadIngressRoutes(t *testing.T) {
 								ReadIdleTimeout:       ptypes.Duration(42 * time.Second),
 								PingTimeout:           ptypes.Duration(42 * time.Second),
 							},
-							PeerCertURI: "foo://bar",
+							PeerCertURI:      "foo://bar",
+							CurvePreferences: []string{"X25519MLKEM768", "SecP384r1MLKEM1024"},
 						},
 						"default_test": {
 							ServerName: "test",

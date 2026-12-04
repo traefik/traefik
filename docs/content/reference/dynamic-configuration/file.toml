@@ -304,6 +304,7 @@
       maxIdleConnsPerHost = 42
       disableHTTP2 = true
       peerCertURI = "foobar"
+      curvePreferences = ["foobar", "foobar"]
 
       [[http.serversTransports.ServersTransport0.certificates]]
         certFile = "foobar"
@@ -325,6 +326,7 @@
       maxIdleConnsPerHost = 42
       disableHTTP2 = true
       peerCertURI = "foobar"
+      curvePreferences = ["foobar", "foobar"]
 
       [[http.serversTransports.ServersTransport1.certificates]]
         certFile = "foobar"

@@ -364,6 +364,9 @@ http:
         pingTimeout: 42s
       disableHTTP2: true
       peerCertURI: foobar
+      curvePreferences:
+        - foobar
+        - foobar
     ServersTransport1:
       serverName: foobar
       insecureSkipVerify: true
@@ -384,6 +387,9 @@ http:
         pingTimeout: 42s
       disableHTTP2: true
       peerCertURI: foobar
+      curvePreferences:
+        - foobar
+        - foobar
 tcp:
   routers:
     TCPRouter0:
