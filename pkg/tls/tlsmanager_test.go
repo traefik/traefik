@@ -352,16 +352,12 @@ func TestManager_Get_DefaultValues(t *testing.T) {
 	}, config.CipherSuites)
 }
 
-func TestHasPostQuantumKeyExchange(t *testing.T) {
+func TestHasPostQuantumCurve(t *testing.T) {
 	testCases := []struct {
 		desc   string
 		curves []string
 		want   bool
 	}{
-		{
-			desc: "no curve preferences",
-			want: true,
-		},
 		{
 			desc:   "classical curves only",
 			curves: []string{"CurveP521", "CurveP384", "X25519"},
@@ -369,6 +365,10 @@ func TestHasPostQuantumKeyExchange(t *testing.T) {
 		{
 			desc:   "RFC names only",
 			curves: []string{"secp256r1", "x25519"},
+		},
+		{
+			desc:   "unknown curve",
+			curves: []string{"foobar"},
 		},
 		{
 			desc:   "X25519MLKEM768",
@@ -396,10 +396,7 @@ func TestHasPostQuantumKeyExchange(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			conf, err := buildTLSConfig(Options{CurvePreferences: test.curves})
-			require.NoError(t, err)
-
-			assert.Equal(t, test.want, HasPostQuantumKeyExchange(conf))
+			assert.Equal(t, test.want, hasPostQuantumCurve(test.curves))
 		})
 	}
 }
