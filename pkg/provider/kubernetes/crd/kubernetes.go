@@ -683,6 +683,10 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 				RootCAs:            rootCAs,
 				Certificates:       certs,
 				PeerCertURI:        serversTransportTCP.Spec.TLS.PeerCertURI,
+				CipherSuites:       serversTransportTCP.Spec.TLS.CipherSuites,
+				MinVersion:         serversTransportTCP.Spec.TLS.MinVersion,
+				MaxVersion:         serversTransportTCP.Spec.TLS.MaxVersion,
+				CurvePreferences:   serversTransportTCP.Spec.TLS.CurvePreferences,
 			}
 
 			tcpServerTransport.TLS.Spiffe = serversTransportTCP.Spec.TLS.Spiffe

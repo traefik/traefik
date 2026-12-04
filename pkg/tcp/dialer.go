@@ -175,9 +175,42 @@ func (d *DialerManager) Build(config *dynamic.TCPServersLoadBalancer, isTLS bool
 			tlsConfig = tlsconfig.MTLSClientConfig(d.spiffeX509Source, d.spiffeX509Source, authorizer)
 		}
 
-		if st.TLS.InsecureSkipVerify || len(st.TLS.RootCAs) > 0 || len(st.TLS.ServerName) > 0 || len(st.TLS.Certificates) > 0 || st.TLS.PeerCertURI != "" {
+		if st.TLS.InsecureSkipVerify || len(st.TLS.RootCAs) > 0 || len(st.TLS.ServerName) > 0 || len(st.TLS.Certificates) > 0 || st.TLS.PeerCertURI != "" || len(st.TLS.CipherSuites) > 0 || st.TLS.MinVersion != "" || st.TLS.MaxVersion != "" {
 			if tlsConfig != nil {
 				return nil, errors.New("TLS and SPIFFE configuration cannot be defined at the same time")
+			}
+
+			// crypto/tls treats a nil CipherSuites as "use the defaults",
+			// so this must stay nil until at least one valid cipher is appended.
+			var cipherSuites []uint16
+			for _, cipher := range st.TLS.CipherSuites {
+				cipherID, exists := traefiktls.CipherSuites[cipher]
+				if !exists {
+					return nil, fmt.Errorf("invalid CipherSuite: %s", cipher)
+				}
+				cipherSuites = append(cipherSuites, cipherID)
+			}
+
+			var minVersion uint16
+			if st.TLS.MinVersion != "" {
+				value, exists := traefiktls.MinVersion[st.TLS.MinVersion]
+				if !exists {
+					return nil, fmt.Errorf("invalid TLS minimum version: %s", st.TLS.MinVersion)
+				}
+				minVersion = value
+			}
+
+			var maxVersion uint16
+			if st.TLS.MaxVersion != "" {
+				value, exists := traefiktls.MaxVersion[st.TLS.MaxVersion]
+				if !exists {
+					return nil, fmt.Errorf("invalid TLS maximum version: %s", st.TLS.MaxVersion)
+				}
+				maxVersion = value
+			}
+
+			if maxVersion != 0 && minVersion > maxVersion {
+				return nil, fmt.Errorf("TLS minimum version %s is above the maximum version %s", st.TLS.MinVersion, st.TLS.MaxVersion)
 			}
 
 			tlsConfig = &tls.Config{
@@ -185,12 +218,30 @@ func (d *DialerManager) Build(config *dynamic.TCPServersLoadBalancer, isTLS bool
 				InsecureSkipVerify: st.TLS.InsecureSkipVerify,
 				RootCAs:            createRootCACertPool(st.TLS.RootCAs),
 				Certificates:       st.TLS.Certificates.GetCertificates(),
+				CipherSuites:       cipherSuites,
+				MinVersion:         minVersion,
+				MaxVersion:         maxVersion,
 			}
 
 			if st.TLS.PeerCertURI != "" {
 				tlsConfig.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 					return traefiktls.VerifyPeerCertificate(st.TLS.PeerCertURI, tlsConfig, rawCerts)
 				}
+			}
+		}
+
+		// The curve preferences apply to both the TLS and SPIFFE configurations.
+		if len(st.TLS.CurvePreferences) > 0 {
+			if tlsConfig == nil {
+				tlsConfig = &tls.Config{}
+			}
+
+			for _, curve := range st.TLS.CurvePreferences {
+				curveID, exists := traefiktls.CurveIDs[curve]
+				if !exists {
+					return nil, fmt.Errorf("invalid CurveID in curvePreferences: %s", curve)
+				}
+				tlsConfig.CurvePreferences = append(tlsConfig.CurvePreferences, curveID)
 			}
 		}
 	}
