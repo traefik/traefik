@@ -361,7 +361,7 @@ func (p *Provider) build(ctx context.Context, ingressClasses []*netv1.IngressCla
 		}
 
 		// Load TLS certificates into the shared mc.Certs map first.
-		// They are kept even when the rest of the ingress is later skipped (e.g. when the serversTransport cannot be built, or when an auth-tls-secret fails to resolve), so the default certificate pool stays consistent.
+		// They are kept even when the rest of the ingress is later skipped (e.g. when an auth-tls-secret fails to resolve), so the default certificate pool stays consistent.
 		// When loading fails, hasTLS still signals that the ingress has a TLS section so the translator can fall back to the default cert.
 		hasTLS := len(ing.Spec.TLS) > 0
 		if hasTLS {
@@ -372,9 +372,11 @@ func (p *Provider) build(ctx context.Context, ingressClasses []*netv1.IngressCla
 
 		// Normal ingress: build serversTransport, TLS options, and Locations.
 		nst, err := p.buildServersTransport(ctxIng, ing.Namespace, ing.Name, ing.config)
-		if err != nil {
-			logger.Error().Err(err).Msg("Cannot build serversTransport, skipping ingress")
-			continue
+		// ingress-nginx keeps the locations of an Ingress whose proxy-ssl-secret cannot be resolved and denies them with a 503.
+		// Skipping the Ingress instead would let a broader location of the same host serve its paths without its authentication.
+		transportFailed := err != nil
+		if transportFailed {
+			logger.Error().Err(err).Msg("Cannot build serversTransport")
 		}
 
 		if err := p.buildServersClientAuth(ctxIng, mc.Servers, allHosts, ing, tlsOptionCache); err != nil {
@@ -423,6 +425,7 @@ func (p *Provider) build(ctx context.Context, ingressClasses []*netv1.IngressCla
 					BackendName:          backendName,
 					ServersTransportName: nst.name,
 					ServersTransport:     nst.ServersTransport,
+					Error:                transportFailed,
 					LocationIndex:        pi,
 					RuleIndex:            ri,
 					Config:               ing.config,
@@ -448,14 +451,15 @@ func (p *Provider) build(ctx context.Context, ingressClasses []*netv1.IngressCla
 						logger.Error().
 							Err(err).
 							Str("ingress", fmt.Sprintf("%s/%s rule-%d path-%d", ing.Namespace, ing.Name, ri, pi)).
-							Msg("Cannot resolve auth secret, skipping ingress")
-						// Skipping the ingress entirely when auth secret resolution fails,
-						// to match ingress-nginx behavior.
-						continue
+							Msg("Cannot resolve auth secret")
+						// ingress-nginx keeps the location and denies it with a 503.
+						// Skipping it instead would let a broader location of the same host serve its path without authentication.
+						loc.Error = true
+					} else {
+						loc.BasicAuth = basic
+						loc.DigestAuth = digest
+						loc.AuthURNRefs = authURNRefs
 					}
-					loc.BasicAuth = basic
-					loc.DigestAuth = digest
-					loc.AuthURNRefs = authURNRefs
 				}
 
 				// Pre-resolve custom headers ConfigMap.
@@ -543,6 +547,7 @@ func (p *Provider) build(ctx context.Context, ingressClasses []*netv1.IngressCla
 						BackendName:          defaultBackendName,
 						ServersTransportName: nst.name,
 						ServersTransport:     nst.ServersTransport,
+						Error:                transportFailed,
 						Config:               ing.config,
 						HasTLS:               hasTLS,
 						Namespace:            ing.Namespace,
@@ -554,8 +559,7 @@ func (p *Provider) build(ctx context.Context, ingressClasses []*netv1.IngressCla
 					// Inherit basic/digest auth and custom headers like the rule
 					// paths do, so the catch-all is not an unauthenticated bypass.
 					if err := p.applyDefaultBackendAuth(ing.Namespace, ing.config, loc); err != nil {
-						logger.Error().Err(err).Msg("Cannot resolve auth secret for default backend, skipping ingress")
-						continue
+						logger.Error().Err(err).Msg("Cannot resolve auth secret for default backend")
 					}
 					p.resolveDefaultBackendCustomErrors(mc, ing.Namespace, ing.config, loc)
 
@@ -601,6 +605,7 @@ func (p *Provider) build(ctx context.Context, ingressClasses []*netv1.IngressCla
 					BackendName:             ingDefaultBackendName,
 					ServersTransportName:    nst.name,
 					ServersTransport:        nst.ServersTransport,
+					Error:                   transportFailed,
 					Config:                  ing.config,
 					HasTLS:                  hasTLS,
 					ServerSnippet:           serverSnippets[rule.Host],
@@ -619,8 +624,7 @@ func (p *Provider) build(ctx context.Context, ingressClasses []*netv1.IngressCla
 				// Inherit basic/digest auth and custom headers like the rule paths
 				// do, so the per-host fallback is not an unauthenticated bypass.
 				if err := p.applyDefaultBackendAuth(ing.Namespace, ing.config, loc); err != nil {
-					logger.Error().Err(err).Msg("Cannot resolve auth secret for default backend, skipping")
-					continue
+					logger.Error().Err(err).Msg("Cannot resolve auth secret for default backend")
 				}
 				p.resolveDefaultBackendCustomErrors(mc, ing.Namespace, ing.config, loc)
 
@@ -998,12 +1002,13 @@ func (p *Provider) buildClientAuthTLSOption(ingressNamespace string, cfg Ingress
 // otherwise attached inline in the rules loop (basic/digest auth and custom
 // response headers) onto a spec.defaultBackend location, so the catch-all
 // inherits them exactly like the rule paths, matching ingress-nginx. It returns
-// an error only when a configured auth secret cannot be resolved; the caller
-// then skips the ingress, as ingress-nginx does.
+// an error only when a configured auth secret cannot be resolved, in which case
+// the location is put in error and answers 503, as ingress-nginx does.
 func (p *Provider) applyDefaultBackendAuth(namespace string, cfg IngressConfig, loc *location) error {
 	if cfg.AuthType != nil {
 		basic, digest, authURNRefs, err := p.resolveBasicAuth(namespace, cfg)
 		if err != nil {
+			loc.Error = true
 			return err
 		}
 		loc.BasicAuth = basic
