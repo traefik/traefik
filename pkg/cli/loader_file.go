@@ -6,6 +6,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/paerser/cli"
+	"github.com/traefik/paerser/env"
 	"github.com/traefik/paerser/file"
 	"github.com/traefik/paerser/flag"
 )
@@ -53,6 +54,18 @@ func (f *FileLoader) Load(args []string, cmd *cli.Command) (bool, error) {
 	}
 
 	log.Printf("Configuration loaded from file: %s", configFile)
+
+	var hasOtherFlags bool
+	for key := range ref {
+		if !strings.EqualFold(key, configFileFlag) {
+			hasOtherFlags = true
+			break
+		}
+	}
+
+	if hasOtherFlags || len(env.FindPrefixedEnvVars(os.Environ(), env.DefaultNamePrefix, cmd.Configuration)) > 0 {
+		log.Warn().Msgf("Configuration loaded from file %s; ignoring command-line flags and environment variables.", configFile)
+	}
 
 	content, _ := os.ReadFile(configFile)
 	log.Debug().Str("configFile", configFile).Bytes("content", content).Send()
