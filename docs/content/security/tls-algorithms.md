@@ -1,16 +1,21 @@
 ---
-title: "TLS Algorithms"
-description: "Learn which TLS versions, cipher suites, and key exchanges Traefik uses by default, which ones are considered secure today, and how to enable post-quantum key exchange. Read the technical documentation."
+title: "TLS Algorithms and Post-Quantum Key Exchange"
+description: "Learn what the default TLS versions, cipher suites, and key exchanges of Traefik protect, which settings remove that protection, and how to require post-quantum key exchange. Read the technical documentation."
 ---
 
-# TLS Algorithms
+# TLS Algorithms and Post-Quantum Key Exchange
 
-Choosing Secure TLS Versions, Cipher Suites, and Key Exchanges
+What the Defaults Protect, and What to Check in Your TLS Options
 {: .subtitle }
 
-Traefik terminates TLS with the Go standard library.
-Its defaults follow the Go defaults, which track the current recommendations.
-Without any TLS option, Traefik is secure by default, post-quantum key exchange included.
+Security agencies ask organizations to move to post-quantum cryptography,
+and TLS servers are one of the first things to update, because a configuration change is often enough.
+For Traefik, most of this work is already done by the defaults.
+This page explains what the defaults protect, which settings remove that protection, and how to require post-quantum key exchange.
+
+Traefik terminates TLS with the Go standard library, and its defaults follow the Go defaults.
+Without any TLS option, Traefik negotiates a post-quantum hybrid key exchange with every TLS 1.3 client that offers one.
+Other clients still connect with a classical key exchange.
 Unless a requirement says otherwise, keep the defaults:
 each option set in a [TLS option](../https/tls.md#tls-options) replaces the Go default for that option.
 
@@ -74,10 +79,14 @@ for instance to meet the CNSA 2.0 requirement of ML-KEM-1024 alone.
 
 By default, Traefik negotiates a post-quantum hybrid key exchange with the TLS 1.3 clients that support one,
 and falls back to a classical elliptic curve for the other clients.
+`X25519MLKEM768` is in the Go defaults since Go 1.24,
+and `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` since Go 1.26.
 
 Setting [`curvePreferences`](../https/tls.md#curve-preferences) replaces the default list.
-When the list contains no post-quantum hybrid key exchange,
-Traefik logs a warning, because the connections using this TLS option are exposed to "harvest now, decrypt later".
+Go ignores the order of this list, and uses its own preference order.
+Since Traefik v2.11.65, `curvePreferences` accepts the post-quantum key exchanges,
+and Traefik logs a warning when the list contains none of them,
+because the connections using this TLS option are exposed to "harvest now, decrypt later".
 
 The following default TLS option only accepts clients that support a post-quantum hybrid key exchange,
 and refuses the other clients, including all the TLS 1.2 clients,
@@ -134,6 +143,6 @@ As public certificate authorities do not issue ML-DSA certificates yet, they req
 
 ## Connections to the Backends
 
-Traefik connects to the backends over TLS with the Go defaults for the TLS versions, the cipher suites, and the key exchange.
+Traefik connects to the backends over TLS with the Go defaults for the key exchange.
 It offers the post-quantum hybrid key exchanges to the backends that support TLS 1.3,
-and these defaults are not configurable.
+and the key exchange offered to the backends is not configurable.
