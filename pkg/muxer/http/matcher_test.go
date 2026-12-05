@@ -405,6 +405,34 @@ func TestHostRegexpMatcher(t *testing.T) {
 				"https://example.org/path": http.StatusNotFound,
 			},
 		},
+		{
+			desc: "valid HostRegexp matcher - URL ending with a dot",
+			rule: "HostRegexp(`^app\\.localhost$`)",
+			expected: map[string]int{
+				"https://app.localhost":            http.StatusOK,
+				"https://app.localhost.":           http.StatusOK,
+				"https://app.localhost./path":      http.StatusOK,
+				"https://app.localhost.:8080/path": http.StatusOK,
+				"https://app.localhost..":          http.StatusNotFound,
+				"https://other.localhost.":         http.StatusNotFound,
+			},
+		},
+		{
+			desc: "valid HostRegexp matcher - regexp explicitly requiring trailing dot",
+			rule: "HostRegexp(`^app\\.localhost\\.$`)",
+			expected: map[string]int{
+				"https://app.localhost.":      http.StatusOK,
+				"https://app.localhost./path": http.StatusOK,
+				"https://app.localhost":       http.StatusNotFound,
+			},
+		},
+		{
+			desc: "valid HostRegexp matcher - bare dot host does not match empty pattern",
+			rule: "HostRegexp(`^example\\.com$`)",
+			expected: map[string]int{
+				"https://.": http.StatusNotFound,
+			},
+		},
 	}
 
 	for _, test := range testCases {

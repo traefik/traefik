@@ -142,9 +142,21 @@ func hostRegexp(tree *matchersTree, hosts ...string) error {
 		return fmt.Errorf("compiling HostRegexp matcher: %w", err)
 	}
 
+	matchHost := func(h string) bool {
+		if re.MatchString(h) {
+			return true
+		}
+
+		if trimmed, ok := strings.CutSuffix(h, "."); ok && trimmed != "" {
+			return re.MatchString(trimmed)
+		}
+
+		return false
+	}
+
 	tree.matcher = func(req *http.Request) bool {
-		return re.MatchString(requestdecorator.GetCanonicalHost(req.Context())) ||
-			re.MatchString(requestdecorator.GetCNAMEFlatten(req.Context()))
+		return matchHost(requestdecorator.GetCanonicalHost(req.Context())) ||
+			matchHost(requestdecorator.GetCNAMEFlatten(req.Context()))
 	}
 
 	return nil
