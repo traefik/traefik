@@ -218,7 +218,7 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 			return nil
 		}
 
-		retryResponseWriter := newResponseWriter(rw, statusCodes, start, r.timeout, r.disableRetryOnNetworkError)
+		retryResponseWriter := newResponseWriter(req.Context(), rw, statusCodes, start, r.timeout, r.disableRetryOnNetworkError)
 
 		retryReq := req
 		if !r.disableRetryOnNetworkError {
@@ -274,8 +274,9 @@ func (r *retry) newBackOff() backoff.BackOff {
 	return b
 }
 
-func newResponseWriter(rw http.ResponseWriter, statusCodeRanges types.HTTPCodeRanges, start time.Time, timeout time.Duration, disableRetryOnNetworkError bool) *responseWriter {
+func newResponseWriter(ctx context.Context, rw http.ResponseWriter, statusCodeRanges types.HTTPCodeRanges, start time.Time, timeout time.Duration, disableRetryOnNetworkError bool) *responseWriter {
 	return &responseWriter{
+		ctx:                        ctx,
 		responseWriter:             rw,
 		headers:                    make(http.Header),
 		statusCodeRange:            statusCodeRanges,
@@ -286,6 +287,7 @@ func newResponseWriter(rw http.ResponseWriter, statusCodeRanges types.HTTPCodeRa
 }
 
 type responseWriter struct {
+	ctx            context.Context
 	responseWriter http.ResponseWriter
 	headers        http.Header
 
@@ -327,10 +329,14 @@ func (r *responseWriter) WriteHeader(code int) {
 	}
 
 	timedOut := r.timeout > 0 && time.Since(r.start) >= r.timeout
+	// The back-off stops once the request context is done (e.g. the client went away),
+	// so no other attempt would write a response: this one must flow through to the client.
+	canRetry := !timedOut && r.ctx.Err() == nil
+
 	// Retry on a network error only when the request reached the backend proxy
 	// but no bytes were sent to the backend yet. Responses produced before reaching the
 	// proxy (e.g. an auth middleware returning 401) must flow through to the client.
-	if !timedOut && !r.disableRetryOnNetworkError && r.proxyReached.Load() && !r.wroteRequest.Load() {
+	if canRetry && !r.disableRetryOnNetworkError && r.proxyReached.Load() && !r.wroteRequest.Load() {
 		r.shouldNotWrite = true
 		return
 	}
@@ -347,7 +353,7 @@ func (r *responseWriter) WriteHeader(code int) {
 	}
 
 	if r.statusCodeRange != nil {
-		r.shouldNotWrite = !timedOut && r.statusCodeRange.Contains(code)
+		r.shouldNotWrite = canRetry && r.statusCodeRange.Contains(code)
 	}
 
 	if r.shouldNotWrite {
