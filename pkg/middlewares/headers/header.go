@@ -71,9 +71,14 @@ func (s *Header) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 func (s *Header) PostRequestModifyResponseHeaders(res *http.Response) error {
 	// Loop through Custom response headers
 	for header, value := range s.headers.CustomResponseHeaders {
-		if value == "" {
+		switch {
+		case value == "":
 			res.Header.Del(header)
-		} else {
+		case http.CanonicalHeaderKey(header) == "Set-Cookie":
+			// Per RFC 6265 section 3, multiple Set-Cookie headers are allowed and must not be folded;
+			// append instead of overwriting cookies set earlier in the chain (e.g. sticky session cookies).
+			res.Header.Add(header, value)
+		default:
 			res.Header.Set(header, value)
 		}
 	}

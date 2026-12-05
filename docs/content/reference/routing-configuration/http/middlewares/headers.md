@@ -259,7 +259,8 @@ spec:
 
 !!! warning
 
-    Custom headers will overwrite existing headers if they have identical names.
+    Custom headers will overwrite existing headers if they have identical names, except for `Set-Cookie`, which is appended to existing `Set-Cookie` response headers (such as sticky session cookies).
+    Setting a header value to an empty string (`""`) removes all existing values for that header, including `Set-Cookie`.
 
 !!! note ""
 
