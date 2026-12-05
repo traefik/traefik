@@ -19,7 +19,7 @@ env:
 jobs:
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository != 'traefik/traefik' && vars.CI_RUNNER || 'ubuntu-latest' }}
 
     steps:
       - name: Check out code
@@ -68,7 +68,7 @@ jobs:
           retention-days: 1
 
   test-integration:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository != 'traefik/traefik' && vars.CI_RUNNER || 'ubuntu-latest' }}
     needs:
       - build
     permissions:
@@ -171,7 +171,7 @@ jobs:
           retention-days: 7
 
   merge-test-results:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository != 'traefik/traefik' && vars.CI_RUNNER || 'ubuntu-latest' }}
     needs:
       - test-integration
     if: ${{ !cancelled() && needs.test-integration.result != 'skipped' }}
