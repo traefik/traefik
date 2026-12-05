@@ -402,7 +402,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -822,7 +822,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -956,7 +956,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							},
 							Service:    "httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb-wrr",
 							Rule:       `Path("/catchall")`,
-							Priority:   100001,
+							Priority:   2000000001,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -973,7 +973,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-abc-example-com-05dd4f497bcb27f2cdca"},
 							Service:    "httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b-wrr",
 							Rule:       `Host("abc.example.com") && Path("/precise")`,
-							Priority:   100016,
+							Priority:   2000000016,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -993,7 +993,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							},
 							Service:    "httproute-default-http-app-wildcard-gw-default-my-wildcard-gateway-ep-web-0-63284dea2e7614ab00a2-wrr",
 							Rule:       `Host("**.example.com") && Path("/wildcard")`,
-							Priority:   100014,
+							Priority:   2000000014,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -1014,7 +1014,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							},
 							Service:    "httproute-default-http-app-other-gw-default-my-other-gateway-ep-web-0-d7590587db124f0d35ce-wrr",
 							Rule:       `Path("/other")`,
-							Priority:   100001,
+							Priority:   2000000001,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -1253,7 +1253,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-catchall-gw-default-my-gateway-ep-web-0-6bf410c47a90e258b1eb-wrr",
 							Rule:       `Path("/catchall")`,
-							Priority:   100001,
+							Priority:   2000000001,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -1270,7 +1270,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-abc-example-com-05dd4f497bcb27f2cdca"},
 							Service:    "httproute-default-http-app-precise-gw-default-my-gateway-ep-web-0-5b6dacf4c7da9367767b-wrr",
 							Rule:       `Host("abc.example.com") && Path("/precise")`,
-							Priority:   100016,
+							Priority:   2000000016,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -1290,7 +1290,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							},
 							Service:    "httproute-default-http-app-other-gw-default-my-other-gateway-ep-web-0-d7590587db124f0d35ce-wrr",
 							Rule:       `Path("/other")`,
-							Priority:   100001,
+							Priority:   2000000001,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -1474,7 +1474,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-example-com-e7b9da953ca48d642d6b"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-2944dbefe4493e703281-wrr",
 							Rule:       `Host("**.example.com") && Path("/bar")`,
-							Priority:   100014,
+							Priority:   2000000014,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -1578,7 +1578,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-b0d3512b71b7695aa511-wrr",
 							Rule:       `Host("foo.com") && Path("/omitted")`,
-							Priority:   100009,
+							Priority:   2000000009,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -1595,7 +1595,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-28c8ec797c4b0f521cf7-wrr",
 							Rule:       `Host("foo.com") && Path("/empty")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -1691,7 +1691,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs:         []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:            "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:               `Host("foo.com") && Path("/bar")`,
-							Priority:           100010,
+							Priority:           2000000010,
 							RuleSyntax:         "default",
 							RespondingTimeouts: &dynamic.RouterRespondingTimeouts{ReadTimeout: new(ptypes.Duration(10 * time.Second)), WriteTimeout: new(ptypes.Duration(10 * time.Second))},
 							Metadata: &dynamic.Metadata{
@@ -1709,7 +1709,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs:         []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:            "httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-6bebfd4e0e692b59df74-wrr",
 							Rule:               `Host("foo.com") && Path("/baz")`,
-							Priority:           100009,
+							Priority:           2000000009,
 							RuleSyntax:         "default",
 							RespondingTimeouts: &dynamic.RouterRespondingTimeouts{ReadTimeout: new(ptypes.Duration(0)), WriteTimeout: new(ptypes.Duration(0))},
 							Metadata: &dynamic.Metadata{
@@ -1727,7 +1727,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-2-c465583028340322911a-wrr",
 							Rule:       `Host("foo.com") && Path("/buz")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -1958,7 +1958,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "api@internal",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -2017,7 +2017,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-398c6f76284d21e6e3b3": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-398c6f76284d21e6e3b3-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-websecure-https-439feda8e3f1dbdca529"},
 							Metadata: &dynamic.Metadata{
@@ -2132,7 +2132,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-398c6f76284d21e6e3b3": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-398c6f76284d21e6e3b3-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-websecure-https-439feda8e3f1dbdca529"},
 							Metadata: &dynamic.Metadata{
@@ -2588,7 +2588,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100009,
+							Priority:   2000000009,
 							RuleSyntax: "default",
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Metadata: &dynamic.Metadata{
@@ -2605,7 +2605,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-71ae3ac5f5f8583c5cfa": {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Rule:       `Host("foo.com") && Path("/bir")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-71ae3ac5f5f8583c5cfa-wrr",
 							Metadata: &dynamic.Metadata{
@@ -2755,7 +2755,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Metadata: &dynamic.Metadata{
@@ -2911,7 +2911,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-http-ep-web-0-779a0bc558422ee1b154-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -2927,7 +2927,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-https-ep-websecure-0-036eecf3c21d00eac117": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-https-ep-websecure-0-036eecf3c21d00eac117-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-websecure-https-439feda8e3f1dbdca529"},
 							Metadata: &dynamic.Metadata{
@@ -3105,7 +3105,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -3121,7 +3121,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-398c6f76284d21e6e3b3": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-398c6f76284d21e6e3b3-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-websecure-https-439feda8e3f1dbdca529"},
 							Metadata: &dynamic.Metadata{
@@ -3279,7 +3279,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-cbebdedef34a6261eced": {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Rule:       `Host("foo.com") && (Path("/bar") || PathPrefix("/bar/")) && Header("my-header","foo") && Header("my-header2","bar")`,
-							Priority:   10610,
+							Priority:   4040010,
 							RuleSyntax: "default",
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-cbebdedef34a6261eced-wrr",
 							Metadata: &dynamic.Metadata{
@@ -3296,7 +3296,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-2-74d0c698c3be747a738f": {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Rule:       `Host("foo.com") && PathRegexp("^/buzz/[0-9]+$")`,
-							Priority:   11408,
+							Priority:   14000008,
 							RuleSyntax: "default",
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-2-74d0c698c3be747a738f-wrr",
 							Metadata: &dynamic.Metadata{
@@ -3313,7 +3313,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-d4501fe0597184abd40e": {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Rule:       `Host("foo.com") && Path("/bar") && Header("my-header","bar")`,
-							Priority:   100109,
+							Priority:   2000020009,
 							RuleSyntax: "default",
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-d4501fe0597184abd40e-wrr",
 							Metadata: &dynamic.Metadata{
@@ -3509,7 +3509,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-eaf4f488cc5127097136": {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Rule:       `Host("foo.com") && (Path("/foo") || PathPrefix("/foo/")) && Method("GET")`,
-							Priority:   11408,
+							Priority:   4500008,
 							RuleSyntax: "default",
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-eaf4f488cc5127097136-wrr",
 							Metadata: &dynamic.Metadata{
@@ -3613,7 +3613,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-8dc41dbb469b11d7ce9c": {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Rule:       `Host("foo.com") && (Path("/foo") || PathPrefix("/foo/")) && Query("foo","bar") && QueryRegexp("baz","buz")`,
-							Priority:   10428,
+							Priority:   4002008,
 							RuleSyntax: "default",
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-8dc41dbb469b11d7ce9c-wrr",
 							Metadata: &dynamic.Metadata{
@@ -3718,7 +3718,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-default-gw-default-my-gateway-ep-web-0-71c892303a6d70cb4efe-wrr",
 							Rule:       `Host("foo.com") && Path("/foo")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -3822,7 +3822,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-default-gw-default-my-gateway-ep-web-0-71c892303a6d70cb4efe-wrr",
 							Rule:       `Host("foo.com") && Path("/foo")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -3839,7 +3839,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-bar-http-app-bar-gw-default-my-gateway-ep-web-0-eb47eeb38d713d8e351d-wrr",
 							Rule:       `Host("bar.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -3989,7 +3989,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-bar-http-app-bar-gw-default-my-gateway-ep-web-0-eb47eeb38d713d8e351d-wrr",
 							Rule:       `Host("bar.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -4732,7 +4732,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-78ef4770613eae69b5da-wrr",
 							Rule:       `Host("foo.com") && (Path("/bar") || PathPrefix("/bar/"))`,
-							Priority:   10408,
+							Priority:   4000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -5027,7 +5027,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							Service:     "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-d1e350a646631250e99d-wrr",
 							Rule:        `Host("example.com") && (Path("/foo") || PathPrefix("/foo/"))`,
 							RuleSyntax:  "default",
-							Priority:    10412,
+							Priority:    4000012,
 							Middlewares: []string{"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-d1e350a646631250e99d-urlrewrite-0"},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -5146,7 +5146,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-d1e350a646631250e99d-wrr",
 							Rule:       `Host("example.com") && (Path("/foo") || PathPrefix("/foo/"))`,
 							RuleSyntax: "default",
-							Priority:   10412,
+							Priority:   4000012,
 							Middlewares: []string{
 								"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-d1e350a646631250e99d-requestmirror-0",
 								"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-d1e350a646631250e99d-requestheadermodifier-1",
@@ -5400,7 +5400,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-d1e350a646631250e99d-wrr",
 							Rule:       `Host("example.com") && (Path("/foo") || PathPrefix("/foo/"))`,
 							RuleSyntax: "default",
-							Priority:   10412,
+							Priority:   4000012,
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
@@ -5504,7 +5504,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							Service:     "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-d1e350a646631250e99d-wrr",
 							Rule:        `Host("example.com") && (Path("/foo") || PathPrefix("/foo/"))`,
 							RuleSyntax:  "default",
-							Priority:    10412,
+							Priority:    4000012,
 							Middlewares: []string{"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-d1e350a646631250e99d-urlrewrite-0"},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -5623,7 +5623,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							Service:     "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-d1e350a646631250e99d-wrr",
 							Rule:        `Host("example.com") && (Path("/foo") || PathPrefix("/foo/"))`,
 							RuleSyntax:  "default",
-							Priority:    10412,
+							Priority:    4000012,
 							Middlewares: []string{"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-d1e350a646631250e99d-urlrewrite-0"},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -5743,7 +5743,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -5855,7 +5855,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100009,
+							Priority:   2000000009,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -5872,7 +5872,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-37f0249f693ead70647a-wrr",
 							Rule:       `Host("foo.com") && Path("/foo")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -6046,7 +6046,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100009,
+							Priority:   2000000009,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -6063,7 +6063,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-37f0249f693ead70647a-wrr",
 							Rule:       `Host("foo.com") && Path("/foo")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -6080,7 +6080,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-alt-http-f9685282dacd58da3164"},
 							Service:    "httproute-default-http-app-1-gw-default-my-other-gateway-ep-web-alt-0-8643b4eec05412c1ca31-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100009,
+							Priority:   2000000009,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -6097,7 +6097,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-alt-http-f9685282dacd58da3164"},
 							Service:    "httproute-default-http-app-1-gw-default-my-other-gateway-ep-web-alt-1-598fb9b61886d4edc744-wrr",
 							Rule:       `Host("foo.com") && Path("/foo")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -6396,7 +6396,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-alt-http-f9685282dacd58da3164"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-alt-0-6d65ece8c8e5c1272ab8-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100009,
+							Priority:   2000000009,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -6413,7 +6413,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-alt-http-f9685282dacd58da3164"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-alt-1-cc507dc61ee70b0f1b77-wrr",
 							Rule:       `Host("foo.com") && Path("/foo")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -6597,7 +6597,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -6719,7 +6719,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -6838,7 +6838,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -6958,7 +6958,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -7036,7 +7036,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -7114,7 +7114,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -7215,7 +7215,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -7317,7 +7317,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -7421,7 +7421,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -7517,7 +7517,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -7621,7 +7621,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -7804,7 +7804,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 								"listener-websecure-https-439feda8e3f1dbdca529",
 							},
 							RuleSyntax: "default",
-							Priority:   100016,
+							Priority:   2000000016,
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
@@ -7981,7 +7981,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-398c6f76284d21e6e3b3": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-websecure-0-398c6f76284d21e6e3b3-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-websecure-https-439feda8e3f1dbdca529"},
 							Metadata: &dynamic.Metadata{
@@ -7998,7 +7998,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-websecure2-0-e22d24f42cd0b2e1fc86": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-websecure2-0-e22d24f42cd0b2e1fc86-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-websecure2-https-dd662c6921e9998d0cca"},
 							Metadata: &dynamic.Metadata{
@@ -8193,7 +8193,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-websecure-https-439feda8e3f1dbdca529", "listener-websecure-https-foo-com-c4461032f627a1b9033b"},
 							Service:    "httproute-default-http-app-catchall-gw-default-my-gateway-ep-websecure-0-d0a1acd3dc8dc5905269-wrr",
 							Rule:       `Path("/catchall")`,
-							Priority:   100001,
+							Priority:   2000000001,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -8210,7 +8210,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-websecure-https-foo-com-c4461032f627a1b9033b"},
 							Service:    "httproute-default-http-app-secure-gw-default-my-secure-gateway-ep-websecure-0-b7eaf4c1f751a09c9658-wrr",
 							Rule:       `Host("foo.com") && Path("/secure")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -8382,7 +8382,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							ParentRefs: []string{"listener-websecure-https-439feda8e3f1dbdca529"},
 							Service:    "httproute-default-http-app-catchall-gw-default-my-gateway-ep-websecure-0-d0a1acd3dc8dc5905269-wrr",
 							Rule:       `Path("/catchall")`,
-							Priority:   100001,
+							Priority:   2000000001,
 							RuleSyntax: "default",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -8555,7 +8555,7 @@ func TestLoadHTTPRoutes_backendExtensionRef(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Metadata: &dynamic.Metadata{
@@ -8636,7 +8636,7 @@ func TestLoadHTTPRoutes_backendExtensionRef(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Metadata: &dynamic.Metadata{
@@ -8720,7 +8720,7 @@ func TestLoadHTTPRoutes_backendExtensionRef(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Metadata: &dynamic.Metadata{
@@ -8802,7 +8802,7 @@ func TestLoadHTTPRoutes_backendExtensionRef(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Metadata: &dynamic.Metadata{
@@ -8885,7 +8885,7 @@ func TestLoadHTTPRoutes_backendExtensionRef(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Metadata: &dynamic.Metadata{
@@ -8999,7 +8999,7 @@ func TestLoadHTTPRoutes_backendExtensionRef(t *testing.T) {
 						"httproute-default-http-multi-protocols-gw-default-my-gateway-ep-web-0-bbdaa7d1e726d90930fd": {
 							Service:    "httproute-default-http-multi-protocols-gw-default-my-gateway-ep-web-0-bbdaa7d1e726d90930fd-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Metadata: &dynamic.Metadata{
@@ -9270,7 +9270,7 @@ func TestLoadHTTPRoutes_filterExtensionRef(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Middlewares: []string{
@@ -9417,7 +9417,7 @@ func TestLoadHTTPRoutes_filterExtensionRef(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Middlewares: []string{
@@ -9563,7 +9563,7 @@ func TestLoadHTTPRoutes_filterExtensionRef(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-err-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Metadata: &dynamic.Metadata{
@@ -9644,7 +9644,7 @@ func TestLoadHTTPRoutes_filterExtensionRef(t *testing.T) {
 						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-err-wrr",
 							Rule:       `Host("foo.com") && Path("/bar")`,
-							Priority:   100008,
+							Priority:   2000000008,
 							RuleSyntax: "default",
 							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 							Metadata: &dynamic.Metadata{
@@ -18687,7 +18687,7 @@ func TestLoadMixedRoutes(t *testing.T) {
 								"listener-websecure-https-baz-example-com-dd68422a9ac9bfc6c47e",
 							},
 							RuleSyntax: "default",
-							Priority:   100016,
+							Priority:   2000000016,
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
@@ -18832,7 +18832,7 @@ func TestLoadMixedRoutes(t *testing.T) {
 								"listener-web2-http-4b299c63a1fd0bffdf3d",
 							},
 							RuleSyntax: "default",
-							Priority:   100018,
+							Priority:   2000000018,
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-older"},
@@ -18971,7 +18971,7 @@ func TestLoadMixedRoutes(t *testing.T) {
 								"listener-websecure-https-439feda8e3f1dbdca529",
 							},
 							RuleSyntax: "default",
-							Priority:   100016,
+							Priority:   2000000016,
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
@@ -19529,7 +19529,7 @@ func TestLoadRoutesWithReferenceGrants(t *testing.T) {
 								"listener-websecure-https-439feda8e3f1dbdca529",
 							},
 							RuleSyntax: "default",
-							Priority:   100016,
+							Priority:   2000000016,
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
@@ -22153,7 +22153,7 @@ func TestLoadHTTPRoutes_listenerFilters(t *testing.T) {
 			"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
 				Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
 				Rule:       `Host("foo.com") && Path("/bar")`,
-				Priority:   100008,
+				Priority:   2000000008,
 				RuleSyntax: "default",
 				ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
 				Metadata: &dynamic.Metadata{
