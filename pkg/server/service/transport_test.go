@@ -7,11 +7,13 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -905,6 +907,71 @@ func TestConnectionTimeouts(t *testing.T) {
 			<-serverDone
 		})
 	}
+}
+
+func TestConnectionReadTimeoutIsResetWhenReusingIdleConnection(t *testing.T) {
+	const (
+		readTimeout   = 3 * time.Second
+		idleBeforeUse = 2 * time.Second
+		serverDelay   = 2 * time.Second
+	)
+
+	var requests atomic.Int32
+	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		if requests.Add(1) == 1 {
+			rw.WriteHeader(http.StatusOK)
+			return
+		}
+
+		// The response arrives after the read deadline inherited from the idle
+		// period would have fired, but within a deadline restarting at the write.
+		time.Sleep(serverDelay)
+		rw.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(backend.Close)
+
+	transportManager := NewTransportManager(nil)
+	transportManager.Update(map[string]*dynamic.ServersTransport{
+		"test": {
+			DisableHTTP2:        true,
+			MaxIdleConnsPerHost: 1,
+			ForwardingTimeouts: &dynamic.ForwardingTimeouts{
+				ReadTimeout:     ptypes.Duration(readTimeout),
+				IdleConnTimeout: ptypes.Duration(time.Minute),
+			},
+		},
+	})
+
+	rt, err := transportManager.GetRoundTripper("test")
+	require.NoError(t, err)
+
+	client := http.Client{Transport: rt}
+	t.Cleanup(client.CloseIdleConnections)
+
+	do := func() (*http.Response, error) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, backend.URL, strings.NewReader("ping"))
+		require.NoError(t, err)
+
+		return client.Do(req)
+	}
+
+	// Warm the keep-alive connection and let the transport arm its read deadline
+	// on the idle connection.
+	resp, err := do()
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	_, err = io.Copy(io.Discard, resp.Body)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	time.Sleep(idleBeforeUse)
+
+	// Reusing the pooled connection must give the response the full readTimeout,
+	// measured from the write, rather than the remaining idle budget.
+	resp, err = do()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
 func TestConnectionTimeoutsAreDefined(t *testing.T) {

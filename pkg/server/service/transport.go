@@ -272,6 +272,13 @@ func (c connWithTimeouts) Write(b []byte) (n int, err error) {
 		defer c.Conn.SetWriteDeadline(time.Time{}) //nolint:errcheck
 	}
 
+	// The transport read loop is already blocked in Read while the connection is
+	// idle, so the pending read deadline is anchored to the previous response.
+	// Re-arm it here to give the new request the full read timeout.
+	if c.readTimeout > 0 {
+		_ = c.Conn.SetReadDeadline(time.Now().Add(c.readTimeout))
+	}
+
 	n, err = c.Conn.Write(b)
 	if err != nil {
 		return n, err
