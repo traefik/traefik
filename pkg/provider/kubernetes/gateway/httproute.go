@@ -924,17 +924,32 @@ func buildHostRule(hostnames []gatev1.Hostname) (string, int) {
 	}
 }
 
+// HTTPRoute match priority weights ordered by Gateway API precedence:
+// Exact path > longest PathPrefix/PathRegexp > Method > Header count > QueryParam count > Host / Rule order.
+// Each tier's unit weight is strictly greater than the maximum combined contribution of all lower tiers
+// while keeping the maximum priority well below math.MaxInt32 - 1000.
+const (
+	priorityPathExact  = 2_000_000_000
+	priorityPathChar   = 1_000_000
+	priorityMethod     = 500_000
+	priorityHeader     = 20_000
+	priorityQueryParam = 1_000
+
+	maxPriorityPathLength  = 1999
+	maxPriorityHeaders     = 24
+	maxPriorityQueryParams = 19
+)
+
 // buildMatchRule builds the route rule and computes its priority.
-// The current priority computing is rather naive but aims to fulfill Conformance tests suite requirement.
-// The priority is computed to match the following precedence order:
+// The priority is computed to match the Gateway API precedence order:
 //
-// * "Exact" path match (+100000).
-// * "Prefix" path match with largest number of characters (+10000 + nb_characters*100).
-// * Method match (+1000).
-// * Largest number of header matches (+100 each).
-// * Largest number of query param matches (+10 each).
+// * "Exact" path match (+priorityPathExact).
+// * "Prefix" / "RegularExpression" path match with largest number of characters (+min(len, maxPriorityPathLength) * priorityPathChar).
+// * Method match (+priorityMethod).
+// * Largest number of header matches (+priorityHeader each, capped at maxPriorityHeaders).
+// * Largest number of query param matches (+priorityQueryParam each, capped at maxPriorityQueryParams).
 //
-// In case of multiple matches for a route, the maximum priority among all matches is retain.
+// In case of multiple matches for a route, the maximum priority among all matches is retained.
 func buildMatchRule(hostnames []gatev1.Hostname, match gatev1.HTTPRouteMatch) (string, int) {
 	path := ptr.Deref(match.Path, gatev1.HTTPPathMatch{
 		Type:  new(gatev1.PathMatchPathPrefix),
@@ -950,7 +965,7 @@ func buildMatchRule(hostnames []gatev1.Hostname, match gatev1.HTTPRouteMatch) (s
 
 	if match.Method != nil {
 		matchRules = append(matchRules, fmt.Sprintf("Method(%q)", *match.Method))
-		priority += 1000
+		priority += priorityMethod
 	}
 
 	headerRules, headersPriority := buildHeaderRules(match.Headers)
@@ -980,7 +995,7 @@ func buildPathRule(pathMatch gatev1.HTTPPathMatch) (string, int) {
 
 	switch pathType {
 	case gatev1.PathMatchExact:
-		return fmt.Sprintf("Path(%q)", pathValue), 100000
+		return fmt.Sprintf("Path(%q)", pathValue), priorityPathExact
 
 	case gatev1.PathMatchPathPrefix:
 		// PathPrefix(`/`) rule is a catch-all,
@@ -990,10 +1005,12 @@ func buildPathRule(pathMatch gatev1.HTTPPathMatch) (string, int) {
 		}
 
 		pv := strings.TrimSuffix(pathValue, "/")
-		return fmt.Sprintf("(Path(%q) || PathPrefix(%q))", pv, fmt.Sprintf("%s/", pv)), 10000 + len(pathValue)*100
+		pathLen := min(len(pathValue), maxPriorityPathLength)
+		return fmt.Sprintf("(Path(%q) || PathPrefix(%q))", pv, fmt.Sprintf("%s/", pv)), max(pathLen*priorityPathChar, 1)
 
 	case gatev1.PathMatchRegularExpression:
-		return fmt.Sprintf("PathRegexp(%q)", pathValue), 10000 + len(pathValue)*100
+		pathLen := min(len(pathValue), maxPriorityPathLength)
+		return fmt.Sprintf("PathRegexp(%q)", pathValue), max(pathLen*priorityPathChar, 1)
 
 	default:
 		return `PathPrefix("/")`, 1
@@ -1001,10 +1018,7 @@ func buildPathRule(pathMatch gatev1.HTTPPathMatch) (string, int) {
 }
 
 func buildHeaderRules(headers []gatev1.HTTPHeaderMatch) ([]string, int) {
-	var (
-		rules    []string
-		priority int
-	)
+	var rules []string
 	for _, header := range headers {
 		typ := ptr.Deref(header.Type, gatev1.HeaderMatchExact)
 		switch typ {
@@ -1013,17 +1027,14 @@ func buildHeaderRules(headers []gatev1.HTTPHeaderMatch) ([]string, int) {
 		case gatev1.HeaderMatchRegularExpression:
 			rules = append(rules, fmt.Sprintf("HeaderRegexp(%q,%q)", header.Name, header.Value))
 		}
-		priority += 100
 	}
 
+	priority := min(len(headers), maxPriorityHeaders) * priorityHeader
 	return rules, priority
 }
 
 func buildQueryParamRules(queryParams []gatev1.HTTPQueryParamMatch) ([]string, int) {
-	var (
-		rules    []string
-		priority int
-	)
+	var rules []string
 	for _, qp := range queryParams {
 		typ := ptr.Deref(qp.Type, gatev1.QueryParamMatchExact)
 		switch typ {
@@ -1032,9 +1043,9 @@ func buildQueryParamRules(queryParams []gatev1.HTTPQueryParamMatch) ([]string, i
 		case gatev1.QueryParamMatchRegularExpression:
 			rules = append(rules, fmt.Sprintf("QueryRegexp(%q,%q)", qp.Name, qp.Value))
 		}
-		priority += 10
 	}
 
+	priority := min(len(queryParams), maxPriorityQueryParams) * priorityQueryParam
 	return rules, priority
 }
 
