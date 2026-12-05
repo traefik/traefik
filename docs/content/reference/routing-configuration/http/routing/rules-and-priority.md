@@ -52,6 +52,11 @@ If no `Host` is set in the request URL (for example, it's an IP address), these 
 
 These matchers will match the request's host in lowercase.
 
+A fully qualified host with a trailing dot (for example `example.com.`) matches the same rules as the host without it.
+`HostRegexp` first tests the host as sent, then the host without its trailing dot:
+``HostRegexp(`^example\.com$`)`` matches both `example.com` and `example.com.`,
+while ``HostRegexp(`^example\.com\.$`)`` matches only `example.com.`.
+
 !!! info "Wildcard subdomain matching"
 
     The `Host` matcher supports a wildcard prefix to match the subdomains of a domain.
