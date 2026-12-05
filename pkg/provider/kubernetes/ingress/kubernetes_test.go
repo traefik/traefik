@@ -3332,6 +3332,122 @@ func TestGetCertificates(t *testing.T) {
 			client:  clientMock{},
 			result:  map[string]*tls.CertAndStores{},
 		},
+		{
+			desc: "loads remaining certificates when a secret does not exist",
+			ingress: buildIngress(
+				iNamespace("testing"),
+				iTLSes(
+					iTLS("test-secret", "a.example.com"),
+					iTLS("missing-secret", "b.example.com"),
+					iTLS("test-secret2", "c.example.com"),
+				),
+			),
+			client: clientMock{
+				secrets: []*corev1.Secret{
+					{
+						Name:      "test-secret",
+						Namespace: "testing",
+						Data: map[string][]byte{
+							"tls.crt": []byte("tls-crt-1"),
+							"tls.key": []byte("tls-key-1"),
+						},
+					},
+					{
+						Name:      "test-secret2",
+						Namespace: "testing",
+						Data: map[string][]byte{
+							"tls.crt": []byte("tls-crt-2"),
+							"tls.key": []byte("tls-key-2"),
+						},
+					},
+				},
+			},
+			result: map[string]*tls.CertAndStores{
+				"testing-test-secret": {
+					Certificate: tls.Certificate{
+						CertFile: types.FileOrContent("tls-crt-1"),
+						KeyFile:  types.FileOrContent("tls-key-1"),
+					},
+				},
+				"testing-test-secret2": {
+					Certificate: tls.Certificate{
+						CertFile: types.FileOrContent("tls-crt-2"),
+						KeyFile:  types.FileOrContent("tls-key-2"),
+					},
+				},
+			},
+			errResult: "secret testing/missing-secret does not exist",
+		},
+		{
+			desc: "loads remaining certificates when a secret is missing tls.key",
+			ingress: buildIngress(
+				iNamespace("testing"),
+				iTLSes(
+					iTLS("bad-secret", "bad.example.com"),
+					iTLS("test-secret", "ok.example.com"),
+				),
+			),
+			client: clientMock{
+				secrets: []*corev1.Secret{
+					{
+						Name:      "bad-secret",
+						Namespace: "testing",
+						Data: map[string][]byte{
+							"tls.crt": []byte("only-crt"),
+						},
+					},
+					{
+						Name:      "test-secret",
+						Namespace: "testing",
+						Data: map[string][]byte{
+							"tls.crt": []byte("tls-crt"),
+							"tls.key": []byte("tls-key"),
+						},
+					},
+				},
+			},
+			result: map[string]*tls.CertAndStores{
+				"testing-test-secret": {
+					Certificate: tls.Certificate{
+						CertFile: types.FileOrContent("tls-crt"),
+						KeyFile:  types.FileOrContent("tls-key"),
+					},
+				},
+			},
+			errResult: "secret testing/bad-secret is missing the following TLS data entries: tls.key",
+		},
+		{
+			desc: "collects errors from multiple missing secrets while loading valid ones",
+			ingress: buildIngress(
+				iNamespace("testing"),
+				iTLSes(
+					iTLS("missing-1", "a.example.com"),
+					iTLS("test-secret", "b.example.com"),
+					iTLS("missing-2", "c.example.com"),
+				),
+			),
+			client: clientMock{
+				secrets: []*corev1.Secret{
+					{
+						Name:      "test-secret",
+						Namespace: "testing",
+						Data: map[string][]byte{
+							"tls.crt": []byte("tls-crt"),
+							"tls.key": []byte("tls-key"),
+						},
+					},
+				},
+			},
+			result: map[string]*tls.CertAndStores{
+				"testing-test-secret": {
+					Certificate: tls.Certificate{
+						CertFile: types.FileOrContent("tls-crt"),
+						KeyFile:  types.FileOrContent("tls-key"),
+					},
+				},
+			},
+			errResult: "secret testing/missing-1 does not exist\nsecret testing/missing-2 does not exist",
+		},
 	}
 
 	for _, test := range testCases {
@@ -3345,10 +3461,65 @@ func TestGetCertificates(t *testing.T) {
 				assert.EqualError(t, err, test.errResult)
 			} else {
 				assert.NoError(t, err)
+			}
+			if test.result != nil {
 				assert.Equal(t, test.result, tlsConfigs)
 			}
 		})
 	}
+}
+
+func TestLoadConfigurationFromIngressesMissingTLSSecretLoadsRemaining(t *testing.T) {
+	t.Parallel()
+
+	client := clientMock{
+		ingresses: []*netv1.Ingress{
+			buildIngress(
+				iNamespace("testing"),
+				iTLSes(
+					iTLS("a-tls", "a.example.com"),
+					iTLS("b-tls", "b.example.com"),
+					iTLS("c-tls", "c.example.com"),
+				),
+			),
+		},
+		secrets: []*corev1.Secret{
+			{
+				Name:      "a-tls",
+				Namespace: "testing",
+				Data: map[string][]byte{
+					"tls.crt": []byte("a-crt"),
+					"tls.key": []byte("a-key"),
+				},
+			},
+			{
+				Name:      "c-tls",
+				Namespace: "testing",
+				Data: map[string][]byte{
+					"tls.crt": []byte("c-crt"),
+					"tls.key": []byte("c-key"),
+				},
+			},
+		},
+	}
+
+	p := Provider{}
+	conf := p.loadConfigurationFromIngresses(t.Context(), client)
+	require.NotNil(t, conf.TLS)
+	assert.Equal(t, []*tls.CertAndStores{
+		{
+			Certificate: tls.Certificate{
+				CertFile: types.FileOrContent("a-crt"),
+				KeyFile:  types.FileOrContent("a-key"),
+			},
+		},
+		{
+			Certificate: tls.Certificate{
+				CertFile: types.FileOrContent("c-crt"),
+				KeyFile:  types.FileOrContent("c-key"),
+			},
+		},
+	}, conf.TLS.Certificates)
 }
 
 func TestLoadConfigurationFromIngressesWithNativeLBByDefault(t *testing.T) {
