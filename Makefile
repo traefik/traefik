@@ -84,6 +84,32 @@ binary-windows-amd64:
 crossbinary-default: generate generate-webui
 	$(CURDIR)/script/crossbinary-default.sh
 
+# Pin repository lookup support until the next Assimilis release.
+ASSIMILIS_VERSION ?= v2.2.0
+THIRD_PARTY_ENV_FILE ?= $(CURDIR)/script/.third-party.env
+
+.PHONY: third-party refresh-third-party
+#? third-party: Generate third party license files
+#? refresh-third-party: Refresh third-party attribution files (keeps custom license texts)
+third-party refresh-third-party:
+	@set -a; if [ -f "$(THIRD_PARTY_ENV_FILE)" ]; then . "$(THIRD_PARTY_ENV_FILE)"; fi; set +a; \
+	if [ -z "$${AIKIDO_REPO_CODE:-}" ]; then \
+		: "$${BRANCH:?Run make $@ BRANCH=v2.11}"; \
+		AIKIDO_REPO_CODE=$$(go run github.com/traefik/assimilis/v2/cmd/assimilis@$(ASSIMILIS_VERSION) \
+			fetch --type repo-code --repo-name traefik --branch "$$BRANCH") || exit $$?; \
+	fi; \
+	if [ "$@" = "refresh-third-party" ]; then \
+		find third_party -mindepth 1 -type f ! -path 'third_party/licenses/custom/*' ! -path 'third_party/data/*' -delete || exit $$?; \
+	fi; \
+	go run github.com/traefik/assimilis/v2/cmd/assimilis@$(ASSIMILIS_VERSION) \
+		fetch --type sbom --repo-code "$$AIKIDO_REPO_CODE" \
+		--repo-name traefik
+
+.PHONY: validate-third-party
+#? validate-third-party: Validate that third-party attribution files were generated within MAX_AGE of the release commit
+validate-third-party:
+	go run github.com/traefik/assimilis/v2/cmd/assimilis@$(ASSIMILIS_VERSION) validate
+
 .PHONY: test
 #? test: Run the unit and integration tests
 test: test-ui-unit test-unit test-integration
