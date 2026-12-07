@@ -202,17 +202,22 @@ func (r *Router) ServeTCP(conn tcp.WriteCloser) {
 	// (which is also incidentally the same used in the last block below for 404s).
 	// The added value from doing Match is to find and use the specific TLS config
 	// (wrapped inside the returned handler) requested for the given HostSNI.
-	handlerHTTPS, catchAllHTTPS := r.muxerHTTPS.Match(connData)
-	if handlerHTTPS != nil && !catchAllHTTPS {
-		// In order not to depart from the behavior in 2.6,
-		// we only allow an HTTPS router to take precedence over a TCP-TLS router if it is _not_ an HostSNI(*) router
-		// (so basically any router that has a specific HostSNI based rule).
+	handlerHTTPS, catchAllHTTPS, httpsSpecificity := r.muxerHTTPS.MatchWithSpecificity(connData)
+
+	// Contains also TCP TLS passthrough routes.
+	handlerTCPTLS, catchAllTCPTLS, tcpTLSSpecificity := r.muxerTCPTLS.MatchWithSpecificity(connData)
+
+	// In order not to depart from the behavior in 2.6,
+	// we only allow an HTTPS router to take precedence over a TCP-TLS router if it is _not_ an HostSNI(*) router
+	// (so basically any router that has a specific HostSNI based rule).
+	// A more specific TCP-TLS router, such as an exact HostSNI against a wildcard HTTPS router,
+	// still takes precedence, so that a wildcard HTTPS listener does not shadow it.
+	if handlerHTTPS != nil && !catchAllHTTPS &&
+		(handlerTCPTLS == nil || catchAllTCPTLS || httpsSpecificity >= tcpTLSSpecificity) {
 		handlerHTTPS.ServeTCP(pConn)
 		return
 	}
 
-	// Contains also TCP TLS passthrough routes.
-	handlerTCPTLS, catchAllTCPTLS := r.muxerTCPTLS.Match(connData)
 	if handlerTCPTLS != nil && !catchAllTCPTLS {
 		handlerTCPTLS.ServeTCP(pConn)
 		return
