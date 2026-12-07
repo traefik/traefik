@@ -1035,6 +1035,12 @@ Root key used for KV store. (Default: ```traefik```)
 `--providers.zookeeper.username`:  
 Username for authentication.
 
+`--serverstransport.ciphersuites`:  
+Defines the cipher suites to use when contacting backend servers.
+
+`--serverstransport.curvepreferences`:  
+Defines the key exchanges to offer when contacting backend servers.
+
 `--serverstransport.forwardingtimeouts.dialtimeout`:  
 The amount of time to wait until a connection to a backend server can be established. If zero, no timeout exists. (Default: ```30```)
 
@@ -1049,6 +1055,12 @@ Disable SSL certificate verification. (Default: ```false```)
 
 `--serverstransport.maxidleconnsperhost`:  
 If non-zero, controls the maximum idle (keep-alive) to keep per-host. If zero, DefaultMaxIdleConnsPerHost is used (Default: ```200```)
+
+`--serverstransport.maxversion`:  
+Defines the maximum TLS version to use when contacting backend servers.
+
+`--serverstransport.minversion`:  
+Defines the minimum TLS version to use when contacting backend servers.
 
 `--serverstransport.rootcas`:  
 Add cert file for self-signed certificate.
