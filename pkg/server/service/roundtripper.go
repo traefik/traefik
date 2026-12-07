@@ -59,7 +59,11 @@ func (r *RoundTripperManager) Update(newConfigs map[string]*dynamic.ServersTrans
 			delete(r.roundTrippers, configName)
 			continue
 		}
-		warnNotPostQuantumOnly(configName, newConfig)
+
+		if !traefiktls.IsPostQuantumOnly(newConfig.MinVersion, newConfig.CurvePreferences) {
+			log.WithoutContext().Warnf("Servers transport %q: "+traefiktls.PostQuantumWarning, configName)
+		}
+
 		r.roundTrippers[configName] = rt
 	}
 
@@ -73,17 +77,15 @@ func (r *RoundTripperManager) Update(newConfigs map[string]*dynamic.ServersTrans
 			log.WithoutContext().Errorf("Could not configure HTTP Transport %s: %v", newConfigName, err)
 			continue
 		}
-		warnNotPostQuantumOnly(newConfigName, newConfig)
+
+		if !traefiktls.IsPostQuantumOnly(newConfig.MinVersion, newConfig.CurvePreferences) {
+			log.WithoutContext().Warnf("Servers transport %q: "+traefiktls.PostQuantumWarning, newConfigName)
+		}
+
 		r.roundTrippers[newConfigName] = rt
 	}
 
 	r.configs = newConfigs
-}
-
-func warnNotPostQuantumOnly(name string, cfg *dynamic.ServersTransport) {
-	if !traefiktls.IsPostQuantumOnly(cfg.MinVersion, cfg.CurvePreferences) {
-		log.WithoutContext().Warnf("Servers transport %q: "+traefiktls.PostQuantumWarning, name)
-	}
 }
 
 // Get get a roundtripper by name.
