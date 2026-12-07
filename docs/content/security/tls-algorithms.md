@@ -84,8 +84,8 @@ and `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` since Go 1.26.
 
 Setting [`curvePreferences`](../https/tls.md#curve-preferences) replaces the default list.
 Go ignores the order of this list, and uses its own preference order.
-Traefik logs a warning when the list contains no post-quantum key exchange,
-because the connections using this TLS option are exposed to "harvest now, decrypt later".
+Traefik logs a warning for every TLS option that does not only allow TLS 1.3 and post-quantum key exchanges, including the default one,
+because the connections using it can be exposed to "harvest now, decrypt later".
 
 The following default TLS option only accepts clients that support a post-quantum hybrid key exchange,
 and refuses the other clients, including all the TLS 1.2 clients,
@@ -165,5 +165,6 @@ and falls back to a classical elliptic curve for the other backends, without any
 
 Setting [`curvePreferences`](../routing/services/index.md#curvepreferences) in the servers transport replaces the default list, with the same values as the TLS options.
 The connections to a backend that supports none of the listed key exchanges fail.
-To require a post-quantum key exchange, also set `minVersion` to `VersionTLS13`.
+To only allow post-quantum key exchanges, also set `minVersion` to `VersionTLS13`.
+Otherwise, Traefik logs a warning, including for the default servers transport.
 The services that reference this servers transport are the only ones affected.

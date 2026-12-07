@@ -26,6 +26,12 @@ const (
 	DefaultTLSStoreName = "default"
 )
 
+// PostQuantumWarning is the warning for the TLS settings that do not only allow post-quantum key exchanges.
+const PostQuantumWarning = "the connections can use a key exchange that is not post-quantum, " +
+	"and is exposed to \"harvest now, decrypt later\" attacks. " +
+	"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, " +
+	"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences."
+
 // DefaultTLSOptions the default TLS options.
 var DefaultTLSOptions = Options{
 	// ensure http2 enabled
@@ -50,6 +56,9 @@ type Manager struct {
 	stores       map[string]*CertificateStore
 	configs      map[string]Options
 	certs        []*CertAndStores
+
+	// notPostQuantumOnly contains the names of the TLS options for which the post-quantum warning has been logged.
+	notPostQuantumOnly map[string]struct{}
 }
 
 // NewManager creates a new Manager.
@@ -72,14 +81,20 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	m.storesConfig = stores
 	m.certs = certs
 
+	notPostQuantumOnly := make(map[string]struct{})
 	for name, config := range configs {
-		if len(config.CurvePreferences) > 0 && !hasPostQuantumCurve(config.CurvePreferences) {
-			log.FromContext(ctx).Warnf("TLS options %q: curvePreferences contains no post-quantum key exchange, "+
-				"connections using these options are exposed to \"harvest now, decrypt later\" attacks. "+
-				"Add X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 to curvePreferences, "+
-				"or remove curvePreferences to use the Go defaults, which include post-quantum hybrid key exchanges.", name)
+		if IsPostQuantumOnly(config.MinVersion, config.CurvePreferences) {
+			continue
+		}
+
+		notPostQuantumOnly[name] = struct{}{}
+
+		// As the default TLS options are concerned, logging on every configuration update would be too verbose.
+		if _, ok := m.notPostQuantumOnly[name]; !ok {
+			log.FromContext(ctx).Warnf("TLS options %q: "+PostQuantumWarning, name)
 		}
 	}
+	m.notPostQuantumOnly = notPostQuantumOnly
 
 	if m.storesConfig == nil {
 		m.storesConfig = make(map[string]Store)
@@ -143,14 +158,19 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	}
 }
 
-// hasPostQuantumCurve reports whether the given curve names contain a post-quantum hybrid key exchange.
-func hasPostQuantumCurve(curves []string) bool {
-	return slices.ContainsFunc(curves, func(curve string) bool {
+// IsPostQuantumOnly reports whether the given minimum TLS version and curve names only allow post-quantum key exchanges.
+// They require TLS 1.3, and the Go default curves also include classical ones.
+func IsPostQuantumOnly(minVersion string, curves []string) bool {
+	if MinVersion[minVersion] != tls.VersionTLS13 || len(curves) == 0 {
+		return false
+	}
+
+	return !slices.ContainsFunc(curves, func(curve string) bool {
 		switch CurveIDs[curve] {
 		case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024:
-			return true
-		default:
 			return false
+		default:
+			return true
 		}
 	})
 }

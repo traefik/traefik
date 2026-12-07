@@ -855,6 +855,7 @@ with the same values as the [`curvePreferences`](../../https/tls.md#curve-prefer
 It replaces the Go defaults,
 which offer the post-quantum hybrid key exchanges and fall back to a classical elliptic curve without any error.
 The connections to a server that supports none of the listed key exchanges fail.
+Traefik logs a warning for every servers transport that does not only allow TLS 1.3 and post-quantum key exchanges, including the default one.
 
 The following servers transport only connects to the servers that support a post-quantum hybrid key exchange.
 It requires TLS 1.3, as the TLS 1.2 cipher suites with an RSA key exchange ignore `curvePreferences`:
