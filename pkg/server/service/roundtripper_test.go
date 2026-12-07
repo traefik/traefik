@@ -302,6 +302,8 @@ func TestCurvePreferences(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
 			var negotiatedCurve atomic.Uint32
 			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 				negotiatedCurve.Store(uint32(req.TLS.CurveID))
@@ -390,6 +392,8 @@ func TestTLSVersionsAndCipherSuites(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
 			var negotiatedVersion, negotiatedCipher atomic.Uint32
 			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 				negotiatedVersion.Store(uint32(req.TLS.Version))
@@ -454,6 +458,8 @@ func TestInvalidServersTransport(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
 			rtManager := NewRoundTripperManager()
 
 			rtManager.Update(map[string]*dynamic.ServersTransport{"test": &test.transport})
