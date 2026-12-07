@@ -530,6 +530,11 @@ Below are the available options for the Response Forwarding mechanism:
 
 ServersTransport allows to configure the transport between Traefik and your servers.
 
+!!! warning "Invalid TLS options"
+
+    When `cipherSuites`, `minVersion`, `maxVersion` or `curvePreferences` is invalid,
+    the routers using a service that references this servers transport are in error, and are not built.
+
 #### `ServerName`
 
 _Optional_
@@ -775,7 +780,7 @@ spec:
 
 #### `cipherSuites`
 
-_Optional, Default=[]_
+_Optional_
 
 `cipherSuites` defines the cipher suites to use when contacting the servers,
 with the same values as the [`cipherSuites`](../../https/tls.md#cipher-suites) of the TLS options.
@@ -810,7 +815,7 @@ spec:
 
 #### `minVersion` and `maxVersion`
 
-_Optional, Default=""_
+_Optional_
 
 `minVersion` and `maxVersion` define the minimum and maximum TLS versions to use when contacting the servers,
 among `VersionTLS10`, `VersionTLS11`, `VersionTLS12` and `VersionTLS13`.
@@ -843,7 +848,7 @@ spec:
 
 #### `curvePreferences`
 
-_Optional, Default=[]_
+_Optional_
 
 `curvePreferences` defines the key exchanges to offer when contacting the servers,
 with the same values as the [`curvePreferences`](../../https/tls.md#curve-preferences) of the TLS options.
@@ -887,11 +892,6 @@ spec:
       - SecP256r1MLKEM768
       - SecP384r1MLKEM1024
 ```
-
-!!! warning "Invalid TLS options"
-
-    When `cipherSuites`, `minVersion`, `maxVersion` or `curvePreferences` is invalid,
-    the routers using a service that references this servers transport are in error, and are not built.
 
 #### `forwardingTimeouts`
 
