@@ -5491,6 +5491,9 @@ func TestLoadIngressRoutes(t *testing.T) {
 								PingTimeout:           ptypes.Duration(42 * time.Second),
 							},
 							PeerCertURI:      "foo://bar",
+							CipherSuites:     []string{"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"},
+							MinVersion:       "VersionTLS12",
+							MaxVersion:       "VersionTLS13",
 							CurvePreferences: []string{"X25519MLKEM768", "SecP384r1MLKEM1024"},
 						},
 						"default-test": {
@@ -5590,6 +5593,9 @@ func TestLoadIngressRoutes(t *testing.T) {
 								PingTimeout:           ptypes.Duration(42 * time.Second),
 							},
 							PeerCertURI:      "foo://bar",
+							CipherSuites:     []string{"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"},
+							MinVersion:       "VersionTLS12",
+							MaxVersion:       "VersionTLS13",
 							CurvePreferences: []string{"X25519MLKEM768", "SecP384r1MLKEM1024"},
 						},
 						"default_test": {

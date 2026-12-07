@@ -364,6 +364,11 @@ http:
         pingTimeout: 42s
       disableHTTP2: true
       peerCertURI: foobar
+      cipherSuites:
+        - foobar
+        - foobar
+      minVersion: foobar
+      maxVersion: foobar
       curvePreferences:
         - foobar
         - foobar
@@ -387,6 +392,11 @@ http:
         pingTimeout: 42s
       disableHTTP2: true
       peerCertURI: foobar
+      cipherSuites:
+        - foobar
+        - foobar
+      minVersion: foobar
+      maxVersion: foobar
       curvePreferences:
         - foobar
         - foobar

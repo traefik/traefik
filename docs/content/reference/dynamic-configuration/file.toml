@@ -304,6 +304,9 @@
       maxIdleConnsPerHost = 42
       disableHTTP2 = true
       peerCertURI = "foobar"
+      cipherSuites = ["foobar", "foobar"]
+      minVersion = "foobar"
+      maxVersion = "foobar"
       curvePreferences = ["foobar", "foobar"]
 
       [[http.serversTransports.ServersTransport0.certificates]]
@@ -326,6 +329,9 @@
       maxIdleConnsPerHost = 42
       disableHTTP2 = true
       peerCertURI = "foobar"
+      cipherSuites = ["foobar", "foobar"]
+      minVersion = "foobar"
+      maxVersion = "foobar"
       curvePreferences = ["foobar", "foobar"]
 
       [[http.serversTransports.ServersTransport1.certificates]]

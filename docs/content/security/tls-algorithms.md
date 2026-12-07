@@ -165,4 +165,5 @@ and falls back to a classical elliptic curve for the other backends, without any
 
 Setting [`curvePreferences`](../routing/services/index.md#curvepreferences) in the servers transport replaces the default list, with the same values as the TLS options.
 The connections to a backend that supports none of the listed key exchanges fail.
+To require a post-quantum key exchange, also set `minVersion` to `VersionTLS13`.
 The services that reference this servers transport are the only ones affected.

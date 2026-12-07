@@ -95,6 +95,10 @@ spec:
   maxIdleConnsPerHost: 42
   disableHTTP2: true
   peerCertURI: foo://bar
+  cipherSuites:
+    - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+  minVersion: VersionTLS12
+  maxVersion: VersionTLS13
   curvePreferences:
     - X25519MLKEM768
     - SecP384r1MLKEM1024

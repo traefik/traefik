@@ -47,6 +47,12 @@ type ServersTransportSpecApplyConfiguration struct {
 	DisableHTTP2 *bool `json:"disableHTTP2,omitempty"`
 	// PeerCertURI defines the peer cert URI used to match against SAN URI during the peer certificate verification.
 	PeerCertURI *string `json:"peerCertURI,omitempty"`
+	// CipherSuites defines the cipher suites to use when contacting backend servers.
+	CipherSuites []string `json:"cipherSuites,omitempty"`
+	// MinVersion defines the minimum TLS version to use when contacting backend servers.
+	MinVersion *string `json:"minVersion,omitempty"`
+	// MaxVersion defines the maximum TLS version to use when contacting backend servers.
+	MaxVersion *string `json:"maxVersion,omitempty"`
 	// CurvePreferences defines the key exchanges to offer when contacting backend servers.
 	CurvePreferences []string `json:"curvePreferences,omitempty"`
 }
@@ -122,6 +128,32 @@ func (b *ServersTransportSpecApplyConfiguration) WithDisableHTTP2(value bool) *S
 // If called multiple times, the PeerCertURI field is set to the value of the last call.
 func (b *ServersTransportSpecApplyConfiguration) WithPeerCertURI(value string) *ServersTransportSpecApplyConfiguration {
 	b.PeerCertURI = &value
+	return b
+}
+
+// WithCipherSuites adds the given value to the CipherSuites field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the CipherSuites field.
+func (b *ServersTransportSpecApplyConfiguration) WithCipherSuites(values ...string) *ServersTransportSpecApplyConfiguration {
+	for i := range values {
+		b.CipherSuites = append(b.CipherSuites, values[i])
+	}
+	return b
+}
+
+// WithMinVersion sets the MinVersion field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the MinVersion field is set to the value of the last call.
+func (b *ServersTransportSpecApplyConfiguration) WithMinVersion(value string) *ServersTransportSpecApplyConfiguration {
+	b.MinVersion = &value
+	return b
+}
+
+// WithMaxVersion sets the MaxVersion field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the MaxVersion field is set to the value of the last call.
+func (b *ServersTransportSpecApplyConfiguration) WithMaxVersion(value string) *ServersTransportSpecApplyConfiguration {
+	b.MaxVersion = &value
 	return b
 }
 

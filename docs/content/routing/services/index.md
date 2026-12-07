@@ -773,9 +773,77 @@ spec:
     peerCertURI: foobar
 ```
 
-#### `curvePreferences`
+#### `cipherSuites`
+
+_Optional, Default=[]_
+
+`cipherSuites` defines the cipher suites to use when contacting the servers,
+with the same values as the [`cipherSuites`](../../https/tls.md#cipher-suites) of the TLS options.
+The TLS 1.3 cipher suites are not configurable.
+
+```toml tab="File (TOML)"
+## Dynamic configuration
+[http.serversTransports.mytransport]
+  cipherSuites = ["TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"]
+```
+
+```yaml tab="File (YAML)"
+## Dynamic configuration
+http:
+  serversTransports:
+    mytransport:
+      cipherSuites:
+        - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+```
+
+```yaml tab="Kubernetes"
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: mytransport
+  namespace: default
+
+spec:
+    cipherSuites:
+      - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+```
+
+#### `minVersion` and `maxVersion`
 
 _Optional, Default=""_
+
+`minVersion` and `maxVersion` define the minimum and maximum TLS versions to use when contacting the servers,
+among `VersionTLS10`, `VersionTLS11`, `VersionTLS12` and `VersionTLS13`.
+Setting `maxVersion` to `VersionTLS12` or below disables the post-quantum key exchange.
+
+```toml tab="File (TOML)"
+## Dynamic configuration
+[http.serversTransports.mytransport]
+  minVersion = "VersionTLS13"
+```
+
+```yaml tab="File (YAML)"
+## Dynamic configuration
+http:
+  serversTransports:
+    mytransport:
+      minVersion: VersionTLS13
+```
+
+```yaml tab="Kubernetes"
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: mytransport
+  namespace: default
+
+spec:
+    minVersion: VersionTLS13
+```
+
+#### `curvePreferences`
+
+_Optional, Default=[]_
 
 `curvePreferences` defines the key exchanges to offer when contacting the servers,
 with the same values as the [`curvePreferences`](../../https/tls.md#curve-preferences) of the TLS options.
@@ -783,11 +851,13 @@ It replaces the Go defaults,
 which offer the post-quantum hybrid key exchanges and fall back to a classical elliptic curve without any error.
 The connections to a server that supports none of the listed key exchanges fail.
 
-The following servers transport only connects to the servers that support a post-quantum hybrid key exchange:
+The following servers transport only connects to the servers that support a post-quantum hybrid key exchange.
+It requires TLS 1.3, as the TLS 1.2 cipher suites with an RSA key exchange ignore `curvePreferences`:
 
 ```toml tab="File (TOML)"
 ## Dynamic configuration
 [http.serversTransports.mytransport]
+  minVersion = "VersionTLS13"
   curvePreferences = ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"]
 ```
 
@@ -796,6 +866,7 @@ The following servers transport only connects to the servers that support a post
 http:
   serversTransports:
     mytransport:
+      minVersion: VersionTLS13
       curvePreferences:
         - X25519MLKEM768
         - SecP256r1MLKEM768
@@ -810,11 +881,17 @@ metadata:
   namespace: default
 
 spec:
+    minVersion: VersionTLS13
     curvePreferences:
       - X25519MLKEM768
       - SecP256r1MLKEM768
       - SecP384r1MLKEM1024
 ```
+
+!!! warning "Invalid TLS options"
+
+    When `cipherSuites`, `minVersion`, `maxVersion` or `curvePreferences` is invalid,
+    the routers using a service that references this servers transport are in error, and are not built.
 
 #### `forwardingTimeouts`
 

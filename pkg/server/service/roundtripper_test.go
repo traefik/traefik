@@ -341,11 +341,135 @@ func TestCurvePreferences(t *testing.T) {
 	}
 }
 
-func TestInvalidCurvePreferences(t *testing.T) {
-	_, err := createRoundTripper(&dynamic.ServersTransport{
-		CurvePreferences: []string{"X25519MLKEM768", "X448"},
-	})
-	require.Error(t, err)
+func TestTLSVersionsAndCipherSuites(t *testing.T) {
+	testCases := []struct {
+		desc            string
+		transport       dynamic.ServersTransport
+		serverConfig    *tls.Config
+		expectedVersion uint16
+		expectedCipher  uint16
+		expectError     bool
+	}{
+		{
+			desc: "cipher suite supported by the backend",
+			transport: dynamic.ServersTransport{
+				CipherSuites: []string{"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"},
+			},
+			serverConfig:    &tls.Config{MaxVersion: tls.VersionTLS12},
+			expectedVersion: tls.VersionTLS12,
+			expectedCipher:  tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+		},
+		{
+			desc: "cipher suite not supported by the backend",
+			transport: dynamic.ServersTransport{
+				CipherSuites: []string{"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"},
+			},
+			serverConfig: &tls.Config{
+				MaxVersion:   tls.VersionTLS12,
+				CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
+			},
+			expectError: true,
+		},
+		{
+			desc:            "maximum version",
+			transport:       dynamic.ServersTransport{MaxVersion: "VersionTLS12"},
+			serverConfig:    &tls.Config{CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}},
+			expectedVersion: tls.VersionTLS12,
+			expectedCipher:  tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+		},
+		{
+			desc:         "minimum version not supported by the backend",
+			transport:    dynamic.ServersTransport{MinVersion: "VersionTLS13"},
+			serverConfig: &tls.Config{MaxVersion: tls.VersionTLS12},
+			expectError:  true,
+		},
+	}
+
+	cert, err := tls.X509KeyPair(LocalhostCert, LocalhostKey)
+	require.NoError(t, err)
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			var negotiatedVersion, negotiatedCipher atomic.Uint32
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				negotiatedVersion.Store(uint32(req.TLS.Version))
+				negotiatedCipher.Store(uint32(req.TLS.CipherSuite))
+			}))
+
+			srv.TLS = test.serverConfig
+			srv.TLS.Certificates = []tls.Certificate{cert}
+			srv.StartTLS()
+			defer srv.Close()
+
+			test.transport.ServerName = "example.com"
+			test.transport.RootCAs = []traefiktls.FileOrContent{traefiktls.FileOrContent(LocalhostCert)}
+
+			rtManager := NewRoundTripperManager()
+			rtManager.Update(map[string]*dynamic.ServersTransport{"test": &test.transport})
+
+			tr, err := rtManager.Get("test")
+			require.NoError(t, err)
+
+			client := http.Client{Transport: tr}
+			resp, err := client.Get(srv.URL)
+			if test.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, uint32(test.expectedVersion), negotiatedVersion.Load())
+			assert.Equal(t, uint32(test.expectedCipher), negotiatedCipher.Load())
+		})
+	}
+}
+
+func TestInvalidServersTransport(t *testing.T) {
+	testCases := []struct {
+		desc      string
+		transport dynamic.ServersTransport
+	}{
+		{
+			desc:      "unknown cipher suite",
+			transport: dynamic.ServersTransport{CipherSuites: []string{"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA385"}},
+		},
+		{
+			desc:      "unknown minimum version",
+			transport: dynamic.ServersTransport{MinVersion: "VersionTLS09"},
+		},
+		{
+			desc:      "unknown maximum version",
+			transport: dynamic.ServersTransport{MaxVersion: "VersionTLS16"},
+		},
+		{
+			desc:      "minimum version above the maximum version",
+			transport: dynamic.ServersTransport{MinVersion: "VersionTLS13", MaxVersion: "VersionTLS12"},
+		},
+		{
+			desc:      "unknown curve",
+			transport: dynamic.ServersTransport{CurvePreferences: []string{"X25519MLKEM768", "X448"}},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			rtManager := NewRoundTripperManager()
+
+			rtManager.Update(map[string]*dynamic.ServersTransport{"test": &test.transport})
+			_, err := rtManager.Get("test")
+			require.Error(t, err)
+
+			rtManager.Update(map[string]*dynamic.ServersTransport{"test": {}})
+			_, err = rtManager.Get("test")
+			require.NoError(t, err)
+
+			// A valid servers transport becoming invalid must not keep its previous round tripper.
+			rtManager.Update(map[string]*dynamic.ServersTransport{"test": &test.transport})
+			_, err = rtManager.Get("test")
+			require.Error(t, err)
+		})
+	}
 }
 
 func TestDisableHTTP2(t *testing.T) {
