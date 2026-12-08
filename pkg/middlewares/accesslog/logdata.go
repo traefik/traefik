@@ -75,6 +75,8 @@ const (
 	TLSVersion = "TLSVersion"
 	// TLSCipher is the cipher used in the request.
 	TLSCipher = "TLSCipher"
+	// TLSCurve is the TLS key exchange group, when available.
+	TLSCurve = "TLSCurve"
 	// TLSClientSubject is the string representation of the TLS client certificate's Subject.
 	TLSClientSubject = "TLSClientSubject"
 
@@ -134,6 +136,7 @@ var defaultCoreKeys = [...]string{
 	RetryAttempts,
 	TLSVersion,
 	TLSCipher,
+	TLSCurve,
 	TLSClientSubject,
 	RequestAddr,
 	RequestHost,
