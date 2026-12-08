@@ -276,6 +276,10 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 		logger.Warn().Msgf("Cross-provider references are restricted to namespaces %v (see CrossProviderNamespaces option)", *p.CrossProviderNamespaces)
 	}
 
+	if p.AllowExternalNameServices {
+		logger.Info().Msg("ExternalName service loading is enabled, please ensure that this is expected (see AllowExternalNameServices option)")
+	}
+
 	pool.GoCtx(func(ctxPool context.Context) {
 		operation := func() error {
 			eventsChan, err := p.k8sClient.WatchAll(ctxLog, p.Namespaces, ctxPool.Done())
@@ -1798,12 +1802,21 @@ func (p *Provider) getBackendAddresses(namespace string, ref gatev1.BackendRef) 
 			break
 		}
 	}
-	if svcPort == nil {
-		return nil, corev1.ServicePort{}, nil, fmt.Errorf("service port %d not found", *ref.Port)
-	}
+
 	if service.Spec.Type == corev1.ServiceTypeExternalName {
 		if !p.AllowExternalNameServices {
 			return nil, corev1.ServicePort{}, nil, fmt.Errorf("externalName services not allowed: %s/%s", namespace, ref.Name)
+		}
+
+		if svcPort == nil {
+			if len(service.Spec.Ports) > 0 {
+				log.Warn().Msgf("The port %d from the backendRef doesn't match with ports defined in the ExternalName service %s/%s", *ref.Port, namespace, ref.Name)
+			}
+
+			svcPort = &corev1.ServicePort{
+				Port:     *ref.Port,
+				Protocol: corev1.ProtocolTCP,
+			}
 		}
 
 		return []backendAddress{{
@@ -1811,6 +1824,11 @@ func (p *Provider) getBackendAddresses(namespace string, ref gatev1.BackendRef) 
 			Port: svcPort.Port,
 		}}, *svcPort, metadata, nil
 	}
+
+	if svcPort == nil {
+		return nil, corev1.ServicePort{}, nil, fmt.Errorf("service port %d not found", *ref.Port)
+	}
+
 	annotationsConfig, err := parseServiceAnnotations(service.Annotations)
 	if err != nil {
 		return nil, corev1.ServicePort{}, nil, fmt.Errorf("parsing service annotations config: %w", err)
