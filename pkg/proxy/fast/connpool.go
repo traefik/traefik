@@ -31,6 +31,12 @@ type rwWithUpgrade struct {
 	ResponseHeaderTimer *time.Timer
 }
 
+// clientWriteError reports that writing the response to the client failed after the response started.
+// The client is gone and the status is already written, so it must not be turned into an error response.
+type clientWriteError struct {
+	error
+}
+
 // conn is an enriched net.Conn.
 type conn struct {
 	net.Conn
@@ -247,13 +253,30 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 		}
 		defer c.bufferPool.Put(b)
 
-		if _, err := io.CopyBuffer(&writeFlusher{r.RW}, cbr, b); err != nil {
-			return err
+		wf := &writeFlusher{rw: r.RW}
+		if _, err := io.CopyBuffer(wf, cbr, b); err != nil {
+			if wf.err == nil {
+				return err
+			}
+
+			// The client is gone, the backend response itself is fine: discard the rest of the body so the
+			// connection can go back to the pool instead of being closed. The read deadline bounds the drain
+			// so an endless chunked response, such as an event stream, cannot pin the connection forever.
+			_ = c.SetReadDeadline(time.Now().Add(time.Second))
+			_, drainErr := io.Copy(io.Discard, cbr)
+			_ = c.SetReadDeadline(time.Time{})
+			if drainErr != nil {
+				return clientWriteError{wf.err}
+			}
 		}
 
 		res.Header.Reset()
 		res.Header.SetNoDefaultContentType(true)
 		if err := res.Header.ReadTrailer(c.br); err != nil {
+			if wf.err != nil {
+				return clientWriteError{wf.err}
+			}
+
 			return err
 		}
 
