@@ -38,13 +38,16 @@ Since this configuration is specific to your infrastructure choices, we invite y
 
 ## The Install Configuration
 
-There are three different, **mutually exclusive** (i.e. you can use only one at the same time), ways to define install configuration options in Traefik:
+There are three ways to define install configuration options in Traefik:
 
 1. In a configuration file
 1. In the command-line arguments
 1. As environment variables
 
-These ways are evaluated in the order listed above.
+The configuration file is loaded first.
+Command-line arguments are then applied on top of it and override the values they define.
+When no command-line arguments are given, environment variables are applied on top of the file instead.
+Command-line arguments and environment variables remain mutually exclusive.
 
 If no value was provided for a given option, a default value applies.
 Moreover, if an option has sub-options, and any of these sub-options is not specified, a default value will apply as well.

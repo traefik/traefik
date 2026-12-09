@@ -16,8 +16,11 @@ This section focuses on setting up the install configuration, which is essential
 
 Traefik offers multiple methods to define install configuration. 
 
-!!! warning "Note"
-    It’s crucial to choose one method and stick to it, as mixing different configuration options is not supported and can lead to unexpected behavior.
+!!! info "Combining sources"
+    The configuration file is loaded first.
+    Command-line arguments are then applied on top of it and override the values they define.
+    When no command-line arguments are given, environment variables are applied on top of the file instead.
+    Command-line arguments and environment variables remain mutually exclusive.
 
 Here are the methods available for configuring the Traefik proxy:
 
