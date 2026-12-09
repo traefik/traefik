@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -480,146 +481,6 @@ func (s *SimpleSuite) TestWithNonExistingEntryPoint() {
 
 	err = try.GetRequest("http://127.0.0.1:8000/whoami", 1*time.Second, try.StatusCodeIs(http.StatusOK))
 	require.NoError(s.T(), err)
-}
-
-func (s *SimpleSuite) TestMetricsPrometheusDefaultEntryPoint() {
-	s.createComposeProject("base")
-
-	s.composeUp()
-	defer s.composeDown()
-
-	s.traefikCmd("--entryPoints.http.Address=:8000", "--api.insecure", "--metrics.prometheus.buckets=0.1,0.3,1.2,5.0", "--providers.docker", "--metrics.prometheus.addrouterslabels=true", "--log.level=DEBUG")
-
-	err := try.GetRequest("http://127.0.0.1:8080/api/rawdata", 1*time.Second, try.BodyContains("PathPrefix(`/whoami`)"))
-	require.NoError(s.T(), err)
-
-	err = try.GetRequest("http://127.0.0.1:8000/whoami", 1*time.Second, try.StatusCodeIs(http.StatusOK))
-	require.NoError(s.T(), err)
-
-	err = try.GetRequest("http://127.0.0.1:8080/metrics", 1*time.Second, try.StatusCodeIs(http.StatusOK))
-	require.NoError(s.T(), err)
-
-	err = try.GetRequest("http://127.0.0.1:8080/metrics", 1*time.Second, try.BodyContains("_router_"))
-	require.NoError(s.T(), err)
-
-	err = try.GetRequest("http://127.0.0.1:8080/metrics", 1*time.Second, try.BodyContains("_entrypoint_"))
-	require.NoError(s.T(), err)
-
-	err = try.GetRequest("http://127.0.0.1:8080/metrics", 1*time.Second, try.BodyContains("_service_"))
-	require.NoError(s.T(), err)
-
-	// No metrics for internals.
-	err = try.GetRequest("http://127.0.0.1:8080/metrics", 1*time.Second, try.BodyNotContains("router=\"api@internal\"", "service=\"api@internal\""))
-	require.NoError(s.T(), err)
-}
-
-func (s *SimpleSuite) TestMetricsPrometheusTwoRoutersOneService() {
-	s.createComposeProject("base")
-
-	s.composeUp()
-	defer s.composeDown()
-
-	s.traefikCmd("--entryPoints.http.Address=:8000", "--api.insecure", "--metrics.prometheus.buckets=0.1,0.3,1.2,5.0", "--providers.docker", "--metrics.prometheus.addentrypointslabels=false", "--metrics.prometheus.addrouterslabels=true", "--log.level=DEBUG")
-
-	err := try.GetRequest("http://127.0.0.1:8080/api/rawdata", 1*time.Second, try.BodyContains("PathPrefix"))
-	require.NoError(s.T(), err)
-
-	err = try.GetRequest("http://127.0.0.1:8000/whoami", 1*time.Second, try.StatusCodeIs(http.StatusOK))
-	require.NoError(s.T(), err)
-
-	err = try.GetRequest("http://127.0.0.1:8000/whoami2", 1*time.Second, try.StatusCodeIs(http.StatusOK))
-	require.NoError(s.T(), err)
-
-	// adding a loop to test if metrics are not deleted
-	for range 10 {
-		request, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:8080/metrics", nil)
-		require.NoError(s.T(), err)
-
-		response, err := http.DefaultClient.Do(request)
-		require.NoError(s.T(), err)
-		assert.Equal(s.T(), http.StatusOK, response.StatusCode)
-
-		body, err := io.ReadAll(response.Body)
-		require.NoError(s.T(), err)
-
-		// Reqs count of 1 for both routers
-		assert.Contains(s.T(), string(body), "traefik_router_requests_total{code=\"200\",method=\"GET\",protocol=\"http\",router=\"router1@docker\",service=\"whoami1@docker\"} 1")
-		assert.Contains(s.T(), string(body), "traefik_router_requests_total{code=\"200\",method=\"GET\",protocol=\"http\",router=\"router2@docker\",service=\"whoami1@docker\"} 1")
-		// Reqs count of 2 for service behind both routers
-		assert.Contains(s.T(), string(body), "traefik_service_requests_total{code=\"200\",method=\"GET\",protocol=\"http\",service=\"whoami1@docker\"} 2")
-	}
-}
-
-// TestMetricsWithBufferingMiddleware checks that the buffering middleware
-// (which introduces its own response writer in the chain), does not interfere with
-// the capture middleware on which the metrics mechanism relies.
-func (s *SimpleSuite) TestMetricsWithBufferingMiddleware() {
-	s.createComposeProject("base")
-
-	s.composeUp()
-	defer s.composeDown()
-
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("MORE THAN TEN BYTES IN RESPONSE"))
-	}))
-
-	server.Start()
-	defer server.Close()
-
-	file := s.adaptFile("fixtures/simple_metrics_with_buffer_middleware.toml", struct{ IP string }{IP: strings.TrimPrefix(server.URL, "http://")})
-
-	s.traefikCmd(withConfigFile(file))
-
-	err := try.GetRequest("http://127.0.0.1:8080/api/rawdata", 1*time.Second, try.BodyContains("PathPrefix(`/without`)"))
-	require.NoError(s.T(), err)
-
-	err = try.GetRequest("http://127.0.0.1:8001/without", 1*time.Second, try.StatusCodeIs(http.StatusOK))
-	require.NoError(s.T(), err)
-
-	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:8002/with-req", strings.NewReader("MORE THAN TEN BYTES IN REQUEST"))
-	require.NoError(s.T(), err)
-
-	// The request should fail because the body is too large.
-	err = try.Request(req, 1*time.Second, try.StatusCodeIs(http.StatusRequestEntityTooLarge))
-	require.NoError(s.T(), err)
-
-	// The request should fail because the response exceeds the configured limit.
-	err = try.GetRequest("http://127.0.0.1:8003/with-resp", 1*time.Second, try.StatusCodeIs(http.StatusInternalServerError))
-	require.NoError(s.T(), err)
-
-	request, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:8080/metrics", nil)
-	require.NoError(s.T(), err)
-
-	response, err := http.DefaultClient.Do(request)
-	require.NoError(s.T(), err)
-	assert.Equal(s.T(), http.StatusOK, response.StatusCode)
-
-	body, err := io.ReadAll(response.Body)
-	require.NoError(s.T(), err)
-
-	// For allowed requests and responses, the entrypoint and service metrics have the same status code.
-	assert.Contains(s.T(), string(body), "traefik_entrypoint_requests_total{code=\"200\",entrypoint=\"webA\",method=\"GET\",protocol=\"http\"} 1")
-	assert.Contains(s.T(), string(body), "traefik_entrypoint_requests_bytes_total{code=\"200\",entrypoint=\"webA\",method=\"GET\",protocol=\"http\"} 0")
-	assert.Contains(s.T(), string(body), "traefik_entrypoint_responses_bytes_total{code=\"200\",entrypoint=\"webA\",method=\"GET\",protocol=\"http\"} 31")
-
-	assert.Contains(s.T(), string(body), "traefik_service_requests_total{code=\"200\",method=\"GET\",protocol=\"http\",service=\"service-without@file\"} 1")
-	assert.Contains(s.T(), string(body), "traefik_service_requests_bytes_total{code=\"200\",method=\"GET\",protocol=\"http\",service=\"service-without@file\"} 0")
-	assert.Contains(s.T(), string(body), "traefik_service_responses_bytes_total{code=\"200\",method=\"GET\",protocol=\"http\",service=\"service-without@file\"} 31")
-
-	// For forbidden requests, the entrypoints have metrics, the services don't.
-	assert.Contains(s.T(), string(body), "traefik_entrypoint_requests_total{code=\"413\",entrypoint=\"webB\",method=\"GET\",protocol=\"http\"} 1")
-	assert.Contains(s.T(), string(body), "traefik_entrypoint_requests_bytes_total{code=\"413\",entrypoint=\"webB\",method=\"GET\",protocol=\"http\"} 0")
-	assert.Contains(s.T(), string(body), "traefik_entrypoint_responses_bytes_total{code=\"413\",entrypoint=\"webB\",method=\"GET\",protocol=\"http\"} 24")
-
-	// For disallowed responses, the entrypoint and service metrics don't have the same status code.
-	assert.Contains(s.T(), string(body), "traefik_entrypoint_requests_bytes_total{code=\"500\",entrypoint=\"webC\",method=\"GET\",protocol=\"http\"} 0")
-	assert.Contains(s.T(), string(body), "traefik_entrypoint_requests_total{code=\"500\",entrypoint=\"webC\",method=\"GET\",protocol=\"http\"} 1")
-	assert.Contains(s.T(), string(body), "traefik_entrypoint_responses_bytes_total{code=\"500\",entrypoint=\"webC\",method=\"GET\",protocol=\"http\"} 21")
-
-	assert.Contains(s.T(), string(body), "traefik_service_requests_bytes_total{code=\"200\",method=\"GET\",protocol=\"http\",service=\"service-resp@file\"} 0")
-	assert.Contains(s.T(), string(body), "traefik_service_requests_total{code=\"200\",method=\"GET\",protocol=\"http\",service=\"service-resp@file\"} 1")
-	assert.Contains(s.T(), string(body), "traefik_service_responses_bytes_total{code=\"200\",method=\"GET\",protocol=\"http\",service=\"service-resp@file\"} 31")
 }
 
 func (s *SimpleSuite) TestMultipleProviderSameBackendName() {
@@ -2089,17 +1950,15 @@ func (s *SimpleSuite) TestSimpleOCSP() {
 }
 
 func (s *SimpleSuite) TestSanitizePath() {
-	s.createComposeProject("base")
-
-	s.composeUp()
-	defer s.composeDown()
-
-	whoami1URL := "http://" + net.JoinHostPort(s.getComposeServiceIP("whoami1"), "80")
+	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		fmt.Fprint(rw, req.RequestURI)
+	}))
+	defer backend.Close()
 
 	file := s.adaptFile("fixtures/simple_sanitize_path.toml", struct {
 		Server1           string
 		DefaultRuleSyntax string
-	}{whoami1URL, "v3"})
+	}{backend.URL, "v3"})
 
 	s.traefikCmd(withConfigFile(file))
 
@@ -2107,62 +1966,58 @@ func (s *SimpleSuite) TestSanitizePath() {
 	require.NoError(s.T(), err)
 
 	testCases := []struct {
-		desc     string
-		request  string
-		target   string
-		body     string
-		expected int
+		desc         string
+		request      string
+		target       string
+		expectedBody string
 	}{
 		{
-			desc:     "Explicit call to the route with a middleware",
-			request:  "GET /with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8000",
-			expected: http.StatusFound,
+			desc:         "Explicit call to the route with a middleware",
+			request:      "GET /with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8000",
+			expectedBody: "/with",
 		},
 		{
-			desc:     "Explicit call to the route without a middleware",
-			request:  "GET /without HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8000",
-			expected: http.StatusOK,
-			body:     "GET /without HTTP/1.1",
+			desc:         "Explicit call to the route without a middleware",
+			request:      "GET /without HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8000",
+			expectedBody: "/without",
 		},
 		{
-			desc:     "Implicit call to the route with a middleware",
-			request:  "GET /without/../with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8000",
-			expected: http.StatusFound,
+			desc:         "Implicit call to the route with a middleware",
+			request:      "GET /without/../with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8000",
+			expectedBody: "/with",
 		},
 		{
-			desc:     "Implicit encoded dot dots call to the route with a middleware",
-			request:  "GET /without/%2E%2E/with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8000",
-			expected: http.StatusFound,
+			desc:         "Implicit encoded dot dots call to the route with a middleware",
+			request:      "GET /without/%2E%2E/with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8000",
+			expectedBody: "/with",
 		},
 		{
-			desc:     "Implicit with encoded unreserved character call to the route with a middleware",
-			request:  "GET /%77ith HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8000",
-			expected: http.StatusFound,
+			desc:         "Implicit with encoded unreserved character call to the route with a middleware",
+			request:      "GET /%77ith HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8000",
+			expectedBody: "/with",
 		},
 		{
-			desc:     "Explicit call to the route with a middleware, and disable path sanitization",
-			request:  "GET /with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8001",
-			expected: http.StatusFound,
+			desc:         "Explicit call to the route with a middleware, and disable path sanitization",
+			request:      "GET /with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8001",
+			expectedBody: "/with",
 		},
 		{
-			desc:     "Explicit call to the route without a middleware, and disable path sanitization",
-			request:  "GET /without HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8001",
-			expected: http.StatusOK,
-			body:     "GET /without HTTP/1.1",
+			desc:         "Explicit call to the route without a middleware, and disable path sanitization",
+			request:      "GET /without HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8001",
+			expectedBody: "/without",
 		},
 		{
-			desc:    "Implicit call to the route with a middleware, and disable path sanitization",
-			request: "GET /without/../with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:  "127.0.0.1:8001",
-			// The whoami is redirecting to /with, but the path is not sanitized.
-			expected: http.StatusMovedPermanently,
+			desc:         "Implicit call to the route with a middleware, and disable path sanitization",
+			request:      "GET /without/../with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8001",
+			expectedBody: "/without/../with",
 		},
 	}
 
@@ -2174,30 +2029,25 @@ func (s *SimpleSuite) TestSanitizePath() {
 		require.NoError(s.T(), err)
 
 		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		s.T().Cleanup(func() { _ = resp.Body.Close() })
 		require.NoError(s.T(), err)
 
-		assert.Equalf(s.T(), test.expected, resp.StatusCode, "%s failed with %d instead of %d", test.desc, resp.StatusCode, test.expected)
-
-		if test.body != "" {
-			body, err := io.ReadAll(resp.Body)
-			require.NoError(s.T(), err)
-			assert.Contains(s.T(), string(body), test.body)
-		}
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(s.T(), err)
+		assert.Equal(s.T(), test.expectedBody, string(body))
 	}
 }
 
 func (s *SimpleSuite) TestSanitizePathSyntaxV2() {
-	s.createComposeProject("base")
-
-	s.composeUp()
-	defer s.composeDown()
-
-	whoami1URL := "http://" + net.JoinHostPort(s.getComposeServiceIP("whoami1"), "80")
+	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		fmt.Fprint(rw, req.RequestURI)
+	}))
+	defer backend.Close()
 
 	file := s.adaptFile("fixtures/simple_sanitize_path.toml", struct {
 		Server1           string
 		DefaultRuleSyntax string
-	}{whoami1URL, "v2"})
+	}{backend.URL, "v2"})
 
 	s.traefikCmd(withConfigFile(file))
 
@@ -2205,62 +2055,58 @@ func (s *SimpleSuite) TestSanitizePathSyntaxV2() {
 	require.NoError(s.T(), err)
 
 	testCases := []struct {
-		desc     string
-		request  string
-		target   string
-		body     string
-		expected int
+		desc         string
+		request      string
+		target       string
+		expectedBody string
 	}{
 		{
-			desc:     "Explicit call to the route with a middleware",
-			request:  "GET /with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8000",
-			expected: http.StatusFound,
+			desc:         "Explicit call to the route with a middleware",
+			request:      "GET /with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8000",
+			expectedBody: "/with",
 		},
 		{
-			desc:     "Explicit call to the route without a middleware",
-			request:  "GET /without HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8000",
-			expected: http.StatusOK,
-			body:     "GET /without HTTP/1.1",
+			desc:         "Explicit call to the route without a middleware",
+			request:      "GET /without HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8000",
+			expectedBody: "/without",
 		},
 		{
-			desc:     "Implicit call to the route with a middleware",
-			request:  "GET /without/../with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8000",
-			expected: http.StatusFound,
+			desc:         "Implicit call to the route with a middleware",
+			request:      "GET /without/../with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8000",
+			expectedBody: "/with",
 		},
 		{
-			desc:     "Implicit encoded dot dots call to the route with a middleware",
-			request:  "GET /without/%2E%2E/with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8000",
-			expected: http.StatusFound,
+			desc:         "Implicit encoded dot dots call to the route with a middleware",
+			request:      "GET /without/%2E%2E/with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8000",
+			expectedBody: "/with",
 		},
 		{
-			desc:     "Implicit with encoded unreserved character call to the route with a middleware",
-			request:  "GET /%77ith HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8000",
-			expected: http.StatusFound,
+			desc:         "Implicit with encoded unreserved character call to the route with a middleware",
+			request:      "GET /%77ith HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8000",
+			expectedBody: "/with",
 		},
 		{
-			desc:     "Explicit call to the route with a middleware, and disable path sanitization",
-			request:  "GET /with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8001",
-			expected: http.StatusFound,
+			desc:         "Explicit call to the route with a middleware, and disable path sanitization",
+			request:      "GET /with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8001",
+			expectedBody: "/with",
 		},
 		{
-			desc:     "Explicit call to the route without a middleware, and disable path sanitization",
-			request:  "GET /without HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:   "127.0.0.1:8001",
-			expected: http.StatusOK,
-			body:     "GET /without HTTP/1.1",
+			desc:         "Explicit call to the route without a middleware, and disable path sanitization",
+			request:      "GET /without HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8001",
+			expectedBody: "/without",
 		},
 		{
-			desc:    "Implicit call to the route with a middleware, and disable path sanitization",
-			request: "GET /without/../with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
-			target:  "127.0.0.1:8001",
-			// The whoami is redirecting to /with, but the path is not sanitized.
-			expected: http.StatusMovedPermanently,
+			desc:         "Implicit call to the route with a middleware, and disable path sanitization",
+			request:      "GET /without/../with HTTP/1.1\r\nHost: other.localhost\r\n\r\n",
+			target:       "127.0.0.1:8001",
+			expectedBody: "/without/../with",
 		},
 	}
 
@@ -2272,15 +2118,12 @@ func (s *SimpleSuite) TestSanitizePathSyntaxV2() {
 		require.NoError(s.T(), err)
 
 		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		s.T().Cleanup(func() { _ = resp.Body.Close() })
 		require.NoError(s.T(), err)
 
-		assert.Equalf(s.T(), test.expected, resp.StatusCode, "%s failed with %d instead of %d", test.desc, resp.StatusCode, test.expected)
-
-		if test.body != "" {
-			body, err := io.ReadAll(resp.Body)
-			require.NoError(s.T(), err)
-			assert.Contains(s.T(), string(body), test.body)
-		}
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(s.T(), err)
+		assert.Equal(s.T(), test.expectedBody, string(body))
 	}
 }
 
@@ -2456,10 +2299,60 @@ func (s *SimpleSuite) TestAllowACMEByPassRedirect() {
 	assert.Equal(s.T(), http.StatusMovedPermanently, resp.StatusCode)
 }
 
+func (s *SimpleSuite) TestMaxHeaderValueCount() {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	file := s.adaptFile("fixtures/simple_max_header_value_count.toml", struct {
+		TestServer string
+	}{ts.URL})
+
+	s.traefikCmd(withConfigFile(file))
+
+	testCases := []struct {
+		name           string
+		headerCount    int
+		expectedStatus int
+	}{
+		{
+			name:           "5 headers",
+			headerCount:    5,
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "20 headers",
+			headerCount:    20,
+			expectedStatus: http.StatusRequestHeaderFieldsTooLarge,
+		},
+	}
+
+	for _, test := range testCases {
+		s.Run(test.name, func() {
+			req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:8000", nil)
+			require.NoError(s.T(), err)
+
+			for i := range test.headerCount {
+				req.Header.Add("X-Header", strconv.Itoa(i))
+			}
+
+			err = try.Request(req, 2*time.Second, try.StatusCodeIs(test.expectedStatus))
+			require.NoError(s.T(), err)
+		})
+	}
+}
+
 func (s *SimpleSuite) TestUnderscoreHeadersStrategy() {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := r.Header["X_auth_user"]; ok {
 			w.WriteHeader(http.StatusConflict)
+			return
+		}
+
+		// The deprecated option only handles the names containing an underscore character.
+		if _, ok := r.Header["X.auth.user"]; !ok {
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 
@@ -2500,8 +2393,68 @@ func (s *SimpleSuite) TestUnderscoreHeadersStrategy() {
 			require.NoError(s.T(), err)
 
 			req.Header.Set("X-Auth-User", "legit")
-			// Set the underscore variant directly on the map to bypass header name canonicalization.
+			// Set the aliasing variants directly on the map to bypass header name canonicalization.
 			req.Header["X_auth_user"] = []string{"spoof"}
+			req.Header["X.auth.user"] = []string{"spoof"}
+
+			err = try.Request(req, 10*time.Second, try.StatusCodeIs(test.expectedStatus))
+			require.NoError(s.T(), err)
+		})
+	}
+}
+
+func (s *SimpleSuite) TestAliasHeadersStrategy() {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := r.Header["X_auth_user"]; ok {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+
+		if _, ok := r.Header["X.auth.user"]; ok {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+
+		w.WriteHeader(http.StatusAccepted)
+	})
+
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	testCases := []struct {
+		strategy       string
+		expectedStatus int
+	}{
+		{
+			strategy:       "keep",
+			expectedStatus: http.StatusConflict,
+		},
+		{
+			strategy:       "delete",
+			expectedStatus: http.StatusAccepted,
+		},
+		{
+			strategy:       "reject",
+			expectedStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, test := range testCases {
+		s.Run(test.strategy, func() {
+			file := s.adaptFile("fixtures/simple_alias_headers.toml", struct {
+				Strategy   string
+				TestServer string
+			}{test.strategy, ts.URL})
+
+			s.traefikCmd(withConfigFile(file))
+
+			req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:8000", nil)
+			require.NoError(s.T(), err)
+
+			req.Header.Set("X-Auth-User", "legit")
+			// Set the aliasing variants directly on the map to bypass header name canonicalization.
+			req.Header["X_auth_user"] = []string{"spoof"}
+			req.Header["X.auth.user"] = []string{"spoof"}
 
 			err = try.Request(req, 10*time.Second, try.StatusCodeIs(test.expectedStatus))
 			require.NoError(s.T(), err)

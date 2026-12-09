@@ -4,14 +4,16 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/rs/zerolog/log"
 	proxyhttputil "github.com/traefik/traefik/v3/pkg/proxy/httputil"
@@ -34,6 +36,7 @@ var hopHeaders = []string{
 	"Trailer", // not Trailers per URL above; https://www.rfc-editor.org/errata_search.php?eid=4522
 	"Transfer-Encoding",
 	"Upgrade",
+	"Http2-Settings", // canonicalized version of "HTTP2-Settings", connection-specific as per RFC 7540 section 3.2.1
 }
 
 type pool[T any] struct {
@@ -69,16 +72,21 @@ func (w *writeDetector) Write(p []byte) (int, error) {
 }
 
 type writeFlusher struct {
-	io.Writer
+	rw http.ResponseWriter
 }
 
 func (w *writeFlusher) Write(b []byte) (int, error) {
-	n, err := w.Writer.Write(b)
-	if f, ok := w.Writer.(http.Flusher); ok {
-		f.Flush()
+	n, err := w.rw.Write(b)
+	if err != nil {
+		return n, err
 	}
 
-	return n, err
+	// ErrNotSupported is ignored to keep flushing a no-op on writers that cannot flush.
+	if err := http.NewResponseController(w.rw).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return n, err
+	}
+
+	return n, nil
 }
 
 type timeoutError struct {
@@ -132,6 +140,13 @@ func (p *ReverseProxy) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		defer req.Body.Close()
 	}
 
+	// The FastProxy does not support CONNECT tunneling,
+	// so any CONNECT request is rejected.
+	if req.Method == http.MethodConnect {
+		rw.WriteHeader(http.StatusNotImplemented)
+		return
+	}
+
 	outReq := fasthttp.AcquireRequest()
 	defer fasthttp.ReleaseRequest(outReq)
 
@@ -168,6 +183,13 @@ func (p *ReverseProxy) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		return
 	}
 
+	// Since go1.24, unencrypted HTTP/2 is served through http.Server#Protocols, which supports prior knowledge only
+	// and not the deprecated "Upgrade: h2c" mechanism (https://go.dev/doc/go1.24#nethttppkgnethttp).
+	// As Traefik no longer honors an h2c upgrade, the token has no reason to reach a backend.
+	if httpguts.HeaderValuesContainsToken([]string{reqUpType}, "h2c") {
+		reqUpType = ""
+	}
+
 	if reqUpType != "" {
 		outReq.Header.Set("Connection", "Upgrade")
 		outReq.Header.Set("Upgrade", reqUpType)
@@ -198,6 +220,8 @@ func (p *ReverseProxy) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	}
 
 	u2.RawQuery = strings.ReplaceAll(u.RawQuery, ";", "&")
+	// URL.RequestURI gives Opaque precedence over the path, an opaque outgoing URL would discard the path set above.
+	u2.Opaque = ""
 
 	outReq.SetHost(u2.Host)
 	outReq.Header.SetHost(u2.Host)
@@ -243,7 +267,22 @@ func (p *ReverseProxy) roundTrip(rw http.ResponseWriter, req *http.Request, outR
 	ctx := req.Context()
 	trace := httptrace.ContextClientTrace(ctx)
 
-	var co *conn
+	// NTLM and Kerberos (Negotiate) are connection-bound authentication schemes: the backend keeps the connection
+	// carrying the credential bound to the authenticated identity. Such a request must not be dispatched through the
+	// shared pool, otherwise an unrelated frontend connection could later be handed the same socket and inherit the
+	// identity. It is dispatched through a pool dedicated to its frontend connection instead, and every subsequent
+	// request on that connection to the same backend reuses that pool to keep relying on the authenticated connection.
+	// Proxy-Authorization is checked as well, as ForwardAuth forwards it to the auth server.
+	connPool := p.connPool
+	if stickyPools, ok := ctx.Value(connPoolsKey).(*stickyConnPools); ok {
+		if dedicated := stickyPools.get(p.connPool); dedicated != nil {
+			connPool = dedicated
+		} else if containsNTLMorNegotiate(req.Header.Values("Authorization")) ||
+			containsNTLMorNegotiate(req.Header.Values("Proxy-Authorization")) {
+			connPool = stickyPools.stick(p.connPool)
+		}
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -252,8 +291,7 @@ func (p *ReverseProxy) roundTrip(rw http.ResponseWriter, req *http.Request, outR
 		default:
 		}
 
-		var err error
-		co, err = p.connPool.AcquireConn()
+		co, err := connPool.AcquireConn()
 		if err != nil {
 			return fmt.Errorf("acquire connection: %w", err)
 		}
@@ -272,32 +310,77 @@ func (p *ReverseProxy) roundTrip(rw http.ResponseWriter, req *http.Request, outR
 			// WroteRequest hook is used by the tracing middleware to detect if the request has been written.
 			trace.WroteRequest(httptrace.WroteRequestInfo{})
 		}
-		if err == nil {
-			break
+		if err != nil {
+			log.Ctx(ctx).Debug().Err(err).Msg("Error while writing request")
+
+			co.Close()
+
+			// A request is only replayed on a reused connection, like the standard transport does.
+			if !co.reused || (wd.written && !isReplayable(req)) {
+				return err
+			}
+
+			continue
 		}
 
-		log.Ctx(ctx).Debug().Err(err).Msg("Error while writing request")
+		// The response header timeout starts once the request is written, before the readLoop is unlocked below,
+		// as the readLoop only receives the responseWriter when the first response byte arrives.
+		// Closing the connection interrupts the readLoop read, which then reports the error.
+		var (
+			responseHeaderTimer    *time.Timer
+			responseHeaderTimedOut atomic.Bool
+		)
+		if co.responseHeaderTimeout > 0 {
+			responseHeaderTimer = time.AfterFunc(co.responseHeaderTimeout, func() {
+				responseHeaderTimedOut.Store(true)
+				co.Close()
+			})
+		}
 
-		co.Close()
+		// Sending the responseWriter unlocks the connection readLoop, to handle the response.
+		// The readLoop can have returned while the request was written, for example when the backend closed the
+		// connection. Nothing receives on RWCh anymore, and the error that made it return waits on ErrCh.
+		select {
+		case co.RWCh <- rwWithUpgrade{
+			ReqMethod:           req.Method,
+			RW:                  rw,
+			Upgrade:             upgradeResponseHandler(req.Context(), reqUpType),
+			ResponseHeaderTimer: responseHeaderTimer,
+		}:
 
-		if wd.written && !isReplayable(req) {
+		case err = <-co.ErrCh:
+			// The timer can have fired before the readLoop received the responseWriter.
+			if responseHeaderTimer != nil && !responseHeaderTimer.Stop() {
+				return timeoutError{errors.New("timeout awaiting response headers")}
+			}
+
+			log.Ctx(ctx).Debug().Err(err).Msg("Connection closed before handling the response")
+
+			co.Close()
+
+			if !co.reused || !isReplayable(req) {
+				return err
+			}
+
+			continue
+		}
+
+		err = <-co.ErrCh
+
+		if responseHeaderTimer != nil {
+			responseHeaderTimer.Stop()
+		}
+
+		if err != nil && responseHeaderTimedOut.Load() {
+			return timeoutError{errors.New("timeout awaiting response headers")}
+		}
+		if err != nil {
 			return err
 		}
-	}
 
-	// Sending the responseWriter unlocks the connection readLoop, to handle the response.
-	co.RWCh <- rwWithUpgrade{
-		ReqMethod: req.Method,
-		RW:        rw,
-		Upgrade:   upgradeResponseHandler(req.Context(), reqUpType),
+		connPool.ReleaseConn(co)
+		return nil
 	}
-
-	if err := <-co.ErrCh; err != nil {
-		return err
-	}
-
-	p.connPool.ReleaseConn(co)
-	return nil
 }
 
 func (p *ReverseProxy) writeRequest(co net.Conn, outReq *fasthttp.Request) error {

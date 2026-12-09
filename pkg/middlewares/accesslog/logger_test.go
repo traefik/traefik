@@ -113,6 +113,10 @@ func TestOTelAccessLogWithBodyAndDualOutput(t *testing.T) {
 
 				// For JSON format, verify the body contains the JSON formatted string
 				assert.Regexp(t, `"body":{"stringValue":".*DownstreamStatus.*:200.*"}`, log)
+
+				// The body carries the entry level and time, not the logrus zero values.
+				assert.Regexp(t, `\\"level\\":\\"info\\"`, log)
+				assert.NotRegexp(t, `0001-01-01T00:00:00Z`, log)
 			},
 			outLoggerCheckFn: func(t *testing.T, l *logrus.Logger) {
 				t.Helper()
@@ -704,6 +708,7 @@ func TestLoggerJSON(t *testing.T) {
 				"StartUTC":                 assertNotEmpty(),
 				KubernetesIngressNamespace: assertString("test-namespace"),
 				KubernetesIngressName:      assertString("test-ingress"),
+				KubernetesServiceNamespace: assertString("test-namespace"),
 				KubernetesServiceName:      assertString("test-service"),
 				KubernetesServicePort:      assertString("test-port"),
 			},
@@ -1376,18 +1381,41 @@ func doLoggingTLSOpt(t *testing.T, config *otypes.AccessLog, enableTLS, tracing,
 		}
 
 		if metadata {
-			obs.Metadata = &dynamic.ObservabilityMetadata{
-				Ingress: &dynamic.KubernetesIngressMetadata{
-					Namespace:   "test-namespace",
-					IngressName: "test-ingress",
-					ServiceName: "test-service",
-					ServicePort: "test-port",
+			obs.Metadata = &dynamic.Metadata{
+				Kubernetes: &dynamic.KubernetesMetadata{
+					Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "test-namespace", Name: "test-ingress"},
+					Sources: dynamic.KubernetesSources{
+						{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "test-namespace", Name: "test-ingress", Path: "/spec/rules/0/http/paths/0"},
+					},
 				},
 			}
 		}
 
 		return observability.WithObservabilityHandler(next, obs), nil
 	})
+
+	if metadata {
+		// Seed the per-request service observability state and publish the
+		// leaf service metadata, mirroring what pkg/server/service does at
+		// runtime when a Kubernetes-backed service handles the request.
+		chain = chain.Append(func(next http.Handler) (http.Handler, error) {
+			return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				ctx := observability.WithServiceObservabilityState(r.Context())
+				state := observability.GetServiceObservabilityState(ctx)
+				state.Metadata = &dynamic.ServiceMetadata{
+					Kubernetes: &dynamic.KubernetesServiceMetadata{
+						Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "test-namespace", Name: "test-service"},
+						Sources: dynamic.KubernetesSources{
+							{Version: "v1", Kind: "Service", Namespace: "test-namespace", Name: "test-service", Path: "/spec/ports/0"},
+							{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "test-namespace", Name: "test-ingress", Path: "/spec/rules/0/http/paths/0/backend"},
+						},
+						ServicePort: "test-port",
+					},
+				}
+				next.ServeHTTP(rw, r.WithContext(ctx))
+			}), nil
+		})
+	}
 
 	chain = chain.Append(logger.AliceConstructor())
 	handler, err := chain.Then(http.HandlerFunc(logWriterTestHandlerFunc))
@@ -1579,13 +1607,6 @@ func doLoggingWithAbortedStream(t *testing.T, config *otypes.AccessLog) {
 }
 
 func streamBackend(rw http.ResponseWriter, r *http.Request) {
-	// Get the Flusher to flush the response to the client
-	flusher, ok := rw.(http.Flusher)
-	if !ok {
-		http.Error(rw, "Streaming unsupported!", http.StatusInternalServerError)
-		return
-	}
-
 	// Set the headers for streaming
 	rw.Header().Set("Content-Type", "text/plain")
 	rw.Header().Set("Transfer-Encoding", "chunked")
@@ -1603,7 +1624,11 @@ func streamBackend(rw http.ResponseWriter, r *http.Request) {
 				http.Error(rw, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			flusher.Flush()
+			rc := http.NewResponseController(rw)
+			if err := rc.Flush(); err != nil {
+				http.Error(rw, err.Error(), http.StatusInternalServerError)
+				return
+			}
 		}
 	}
 }

@@ -25,6 +25,9 @@
         metrics = true
         tracing = true
         traceVerbosity = "foobar"
+      [http.routers.Router0.respondingTimeouts]
+        readTimeout = "42s"
+        writeTimeout = "42s"
     [http.routers.Router1]
       entryPoints = ["foobar", "foobar"]
       middlewares = ["foobar", "foobar"]
@@ -48,6 +51,9 @@
         metrics = true
         tracing = true
         traceVerbosity = "foobar"
+      [http.routers.Router1.respondingTimeouts]
+        readTimeout = "42s"
+        writeTimeout = "42s"
   [http.services]
     [http.services.Service01]
       [http.services.Service01.failover]
@@ -116,6 +122,7 @@
         service = "foobar"
         mirrorBody = true
         maxBodySize = 42
+        streamBody = true
 
         [[http.services.Service04.mirroring.mirrors]]
           name = "foobar"
@@ -163,6 +170,8 @@
         maxResponseBodyBytes = 42
         memResponseBodyBytes = 42
         retryExpression = "foobar"
+        disableRequestBuffer = true
+        disableResponseBuffer = true
     [http.middlewares.Middleware04]
       [http.middlewares.Middleware04.chain]
         middlewares = ["foobar", "foobar"]
@@ -402,6 +411,8 @@
         idleConnTimeout = "42s"
         readIdleTimeout = "42s"
         pingTimeout = "42s"
+        readTimeout = "42s"
+        writeTimeout = "42s"
       [http.serversTransports.ServersTransport0.spiffe]
         ids = ["foobar", "foobar"]
         trustDomain = "foobar"
@@ -429,6 +440,8 @@
         idleConnTimeout = "42s"
         readIdleTimeout = "42s"
         pingTimeout = "42s"
+        readTimeout = "42s"
+        writeTimeout = "42s"
       [http.serversTransports.ServersTransport1.spiffe]
         ids = ["foobar", "foobar"]
         trustDomain = "foobar"

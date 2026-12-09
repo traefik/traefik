@@ -12,8 +12,8 @@ Traefik provides metrics in the [OpenTelemetry](#open-telemetry) format as well 
 - [Prometheus](#prometheus)
 - [StatsD](#statsd)
 
-Traefik Proxy has an official Grafana dashboard for both [on-premises](https://grafana.com/grafana/dashboards/17346)
-and [Kubernetes](https://grafana.com/grafana/dashboards/17347) deployments.
+Traefik Proxy has an official Grafana dashboard for both [on-premises](https://grafana.com/grafana/dashboards/17346-traefik-official-standalone-dashboard/)
+and [Kubernetes](https://grafana.com/grafana/dashboards/17347-traefik-official-kubernetes-dashboard/) deployments.
 
 ---
 
@@ -68,7 +68,8 @@ metrics:
 | <a id="opt-metrics-otlp-addEntryPointsLabels" href="#opt-metrics-otlp-addEntryPointsLabels" title="#opt-metrics-otlp-addEntryPointsLabels">`metrics.otlp.addEntryPointsLabels`</a> | Enable metrics on entry points.                                                                                                                                  | true                                               | No       |
 | <a id="opt-metrics-otlp-addRoutersLabels" href="#opt-metrics-otlp-addRoutersLabels" title="#opt-metrics-otlp-addRoutersLabels">`metrics.otlp.addRoutersLabels`</a> | Enable metrics on routers.                                                                                                                                       | false                                              | No       |
 | <a id="opt-metrics-otlp-addServicesLabels" href="#opt-metrics-otlp-addServicesLabels" title="#opt-metrics-otlp-addServicesLabels">`metrics.otlp.addServicesLabels`</a> | Enable metrics on services.                                                                                                                                      | true                                               | No       |
-| <a id="opt-metrics-otlp-explicitBoundaries" href="#opt-metrics-otlp-explicitBoundaries" title="#opt-metrics-otlp-explicitBoundaries">`metrics.otlp.explicitBoundaries`</a> | Explicit boundaries for Histogram data points.                                                                                                                   | ".005, .01, .025, .05, .075, .1, .25, .5, .75, 1, 2.5, 5, 7.5, 10" | No       |
+| <a id="opt-metrics-otlp-enableTCPRouterMetrics" href="#opt-metrics-otlp-enableTCPRouterMetrics" title="#opt-metrics-otlp-enableTCPRouterMetrics">`metrics.otlp.enableTCPRouterMetrics`</a> | Enable metrics on the connections handled by TCP routers. | false | No |
+| <a id="opt-metrics-otlp-explicitBoundaries" href="#opt-metrics-otlp-explicitBoundaries" title="#opt-metrics-otlp-explicitBoundaries">`metrics.otlp.explicitBoundaries`</a> | Explicit boundaries for Histogram data points.<br /> Only applies to explicit bucket histogram exports.                                                          | ".005, .01, .025, .05, .075, .1, .25, .5, .75, 1, 2.5, 5, 7.5, 10" | No       |
 | <a id="opt-metrics-otlp-pushInterval" href="#opt-metrics-otlp-pushInterval" title="#opt-metrics-otlp-pushInterval">`metrics.otlp.pushInterval`</a> | Interval at which metrics are sent to the OpenTelemetry Collector.                                                                                               | 10s                                                | No       |
 | <a id="opt-metrics-otlp-http" href="#opt-metrics-otlp-http" title="#opt-metrics-otlp-http">`metrics.otlp.http`</a> | This instructs the exporter to send the metrics to the OpenTelemetry Collector using HTTP.<br /> Setting the sub-options with their default values.              | null/false                                         | No       |
 | <a id="opt-metrics-otlp-http-endpoint" href="#opt-metrics-otlp-http-endpoint" title="#opt-metrics-otlp-http-endpoint">`metrics.otlp.http.endpoint`</a> | URL of the OpenTelemetry Collector to send metrics to.<br /> Format="`<scheme>://<host>:<port><path>`"                                                           | "https://localhost:4318"                 | Yes      |
@@ -133,6 +134,7 @@ metrics:
 | <a id="opt-datadog-addEntryPointsLabels" href="#opt-datadog-addEntryPointsLabels" title="#opt-datadog-addEntryPointsLabels">`datadog.addEntryPointsLabels`</a> | Enable metrics on entry points. |  true   | No   |
 | <a id="opt-datadog-addRoutersLabels" href="#opt-datadog-addRoutersLabels" title="#opt-datadog-addRoutersLabels">`datadog.addRoutersLabels`</a> | Enable metrics on routers. |  false   | No   |
 | <a id="opt-datadog-addServicesLabels" href="#opt-datadog-addServicesLabels" title="#opt-datadog-addServicesLabels">`datadog.addServicesLabels`</a> | Enable metrics on services. |  true   | No   |
+| <a id="opt-datadog-enableTCPRouterMetrics" href="#opt-datadog-enableTCPRouterMetrics" title="#opt-datadog-enableTCPRouterMetrics">`datadog.enableTCPRouterMetrics`</a> | Enable metrics on the connections handled by TCP routers. |  false   | No   |
 | <a id="opt-datadog-pushInterval" href="#opt-datadog-pushInterval" title="#opt-datadog-pushInterval">`datadog.pushInterval`</a> | Defines the interval used by the exporter to push metrics to datadog-agent. |  10s   | No   |
 | <a id="opt-datadog-prefix" href="#opt-datadog-prefix" title="#opt-datadog-prefix">`datadog.prefix`</a> | Defines the prefix to use for metrics collection. |  "traefik"   | No   |
 
@@ -175,7 +177,7 @@ metrics:
 ```toml tab="File (TOML)"
 [metrics]
   [metrics.influxDB2]
-    address: http://localhost:8086
+    address = "http://localhost:8086"
 ```
 
 ```bash tab="CLI"
@@ -190,6 +192,7 @@ metrics:
 | <a id="opt-metrics-influxDB2-addEntryPointsLabels" href="#opt-metrics-influxDB2-addEntryPointsLabels" title="#opt-metrics-influxDB2-addEntryPointsLabels">`metrics.influxDB2.addEntryPointsLabels`</a> | Enable metrics on entry points. | true      | No      |
 | <a id="opt-metrics-influxDB2-addRoutersLabels" href="#opt-metrics-influxDB2-addRoutersLabels" title="#opt-metrics-influxDB2-addRoutersLabels">`metrics.influxDB2.addRoutersLabels`</a> | Enable metrics on routers. | false      | No      |
 | <a id="opt-metrics-influxDB2-addServicesLabels" href="#opt-metrics-influxDB2-addServicesLabels" title="#opt-metrics-influxDB2-addServicesLabels">`metrics.influxDB2.addServicesLabels`</a> | Enable metrics on services.| true      | No      |
+| <a id="opt-metrics-influxDB2-enableTCPRouterMetrics" href="#opt-metrics-influxDB2-enableTCPRouterMetrics" title="#opt-metrics-influxDB2-enableTCPRouterMetrics">`metrics.influxDB2.enableTCPRouterMetrics`</a> | Enable metrics on the connections handled by TCP routers. | false      | No      |
 | <a id="opt-metrics-influxDB2-additionalLabels" href="#opt-metrics-influxDB2-additionalLabels" title="#opt-metrics-influxDB2-additionalLabels">`metrics.influxDB2.additionalLabels`</a> | Additional labels (InfluxDB tags) on all metrics. | - | No      |
 | <a id="opt-metrics-influxDB2-pushInterval" href="#opt-metrics-influxDB2-pushInterval" title="#opt-metrics-influxDB2-pushInterval">`metrics.influxDB2.pushInterval`</a> | The interval used by the exporter to push metrics to InfluxDB server. | 10s      | No      |
 | <a id="opt-metrics-influxDB2-address" href="#opt-metrics-influxDB2-address" title="#opt-metrics-influxDB2-address">`metrics.influxDB2.address`</a> | Address of the InfluxDB v2 instance. | "http://localhost:8086"     | Yes      |
@@ -216,11 +219,7 @@ metrics:
 ```toml tab="File (TOML)"
 [metrics]
   [metrics.prometheus]
-    [metrics.prometheus.buckets]
-      - 0.1
-      - 0.3
-      - 1.2
-      - 5.0
+    buckets = [0.1, 0.3, 1.2, 5.0]
 ```
 
 ```bash tab="CLI"
@@ -235,6 +234,7 @@ metrics:
 | <a id="opt-metrics-prometheus-addEntryPointsLabels" href="#opt-metrics-prometheus-addEntryPointsLabels" title="#opt-metrics-prometheus-addEntryPointsLabels">`metrics.prometheus.addEntryPointsLabels`</a> | Enable metrics on entry points. | true      | No      |
 | <a id="opt-metrics-prometheus-addRoutersLabels" href="#opt-metrics-prometheus-addRoutersLabels" title="#opt-metrics-prometheus-addRoutersLabels">`metrics.prometheus.addRoutersLabels`</a> | Enable metrics on routers. | false      | No      |
 | <a id="opt-metrics-prometheus-addServicesLabels" href="#opt-metrics-prometheus-addServicesLabels" title="#opt-metrics-prometheus-addServicesLabels">`metrics.prometheus.addServicesLabels`</a> | Enable metrics on services.| true      | No      |
+| <a id="opt-metrics-prometheus-enableTCPRouterMetrics" href="#opt-metrics-prometheus-enableTCPRouterMetrics" title="#opt-metrics-prometheus-enableTCPRouterMetrics">`metrics.prometheus.enableTCPRouterMetrics`</a> | Enable metrics on the connections handled by TCP routers. | false      | No      |
 | <a id="opt-metrics-prometheus-buckets" href="#opt-metrics-prometheus-buckets" title="#opt-metrics-prometheus-buckets">`metrics.prometheus.buckets`</a> | Buckets for latency metrics. |"0.100000, 0.300000, 1.200000, 5.000000"  | No      |
 | <a id="opt-metrics-prometheus-manualRouting" href="#opt-metrics-prometheus-manualRouting" title="#opt-metrics-prometheus-manualRouting">`metrics.prometheus.manualRouting`</a> | Set to _true_, it disables the default internal router in order to allow creating a custom router for the `prometheus@internal` service. | false    | No      |
 | <a id="opt-metrics-prometheus-entryPoint" href="#opt-metrics-prometheus-entryPoint" title="#opt-metrics-prometheus-entryPoint">`metrics.prometheus.entryPoint`</a> | Traefik Entrypoint name used to expose metrics. | "traefik"     | No      |
@@ -293,7 +293,7 @@ metrics:
 ```toml tab="File (TOML)"
 [metrics]
   [metrics.statsD]
-    address: localhost:8125
+    address = "localhost:8125"
 ```
 
 ```bash tab="CLI"
@@ -308,8 +308,9 @@ metrics:
 | <a id="opt-metrics-statsD-addEntryPointsLabels" href="#opt-metrics-statsD-addEntryPointsLabels" title="#opt-metrics-statsD-addEntryPointsLabels">`metrics.statsD.addEntryPointsLabels`</a> | Enable metrics on entry points. | true      | No      |
 | <a id="opt-metrics-statsD-addRoutersLabels" href="#opt-metrics-statsD-addRoutersLabels" title="#opt-metrics-statsD-addRoutersLabels">`metrics.statsD.addRoutersLabels`</a> | Enable metrics on routers. | false      | No      |
 | <a id="opt-metrics-statsD-addServicesLabels" href="#opt-metrics-statsD-addServicesLabels" title="#opt-metrics-statsD-addServicesLabels">`metrics.statsD.addServicesLabels`</a> | Enable metrics on services.| true      | No      |
-| <a id="opt-metrics-statsD-pushInterval" href="#opt-metrics-statsD-pushInterval" title="#opt-metrics-statsD-pushInterval">`metrics.statsD.pushInterval`</a> | The interval used by the exporter to push metrics to DataDog server. | 10s      | No      |
-| <a id="opt-metrics-statsD-address" href="#opt-metrics-statsD-address" title="#opt-metrics-statsD-address">`metrics.statsD.address`</a> | Address instructs exporter to send metrics to statsd at this address.  | "127.0.0.1:8125"     | Yes      |
+| <a id="opt-metrics-statsD-enableTCPRouterMetrics" href="#opt-metrics-statsD-enableTCPRouterMetrics" title="#opt-metrics-statsD-enableTCPRouterMetrics">`metrics.statsD.enableTCPRouterMetrics`</a> | Enable metrics on the connections handled by TCP routers. | false      | No      |
+| <a id="opt-metrics-statsD-pushInterval" href="#opt-metrics-statsD-pushInterval" title="#opt-metrics-statsD-pushInterval">`metrics.statsD.pushInterval`</a> | The interval used by the exporter to push metrics to StatsD server. | 10s      | No      |
+| <a id="opt-metrics-statsD-address" href="#opt-metrics-statsD-address" title="#opt-metrics-statsD-address">`metrics.statsD.address`</a> | Address instructs exporter to send metrics to statsd at this address.  | "localhost:8125"     | Yes      |
 | <a id="opt-metrics-statsD-prefix" href="#opt-metrics-statsD-prefix" title="#opt-metrics-statsD-prefix">`metrics.statsD.prefix`</a> | The prefix to use for metrics collection. | "traefik"      | No      |
 
 ## Metrics Provided
@@ -353,7 +354,7 @@ metrics:
     |----------------------------|-------|--------------------------|--------------------------------------------------------------------|
     | <a id="opt-prefix-config-reload-total" href="#opt-prefix-config-reload-total" title="#opt-prefix-config-reload-total">`{prefix}.config.reload.total`</a> | Count |     | The total count of configuration reloads. |
     | <a id="opt-prefix-config-reload-lastSuccessTimestamp" href="#opt-prefix-config-reload-lastSuccessTimestamp" title="#opt-prefix-config-reload-lastSuccessTimestamp">`{prefix}.config.reload.lastSuccessTimestamp`</a> | Gauge |          | The timestamp of the last configuration reload success.            |
-    | <a id="opt-prefix-open-connections" href="#opt-prefix-open-connections" title="#opt-prefix-open-connections">`{prefix}.open.connections`</a> | Gauge | `entrypoint`, `protocol` | The current count of open connections, by entrypoint and protocol. |
+    | <a id="opt-prefix-open-connections" href="#opt-prefix-open-connections" title="#opt-prefix-open-connections">`{prefix}.open.connections`</a> | Gauge |                          | The current count of open connections, over all the entrypoints. |
     | <a id="opt-prefix-tls-certs-notAfterTimestamp" href="#opt-prefix-tls-certs-notAfterTimestamp" title="#opt-prefix-tls-certs-notAfterTimestamp">`{prefix}.tls.certs.notAfterTimestamp`</a> | Gauge |    | The expiration date of certificates.   |
 
 !!! note "\{prefix\} Default Value"
@@ -366,7 +367,7 @@ Here is a comprehensive list of labels that are provided by the global metrics:
 | Label        | Description      | example              |
 |--------------|----------------------------------------|----------------------|
 | <a id="opt-entrypoint" href="#opt-entrypoint" title="#opt-entrypoint">`entrypoint`</a> | Entrypoint that handled the connection | "example_entrypoint" |
-| <a id="opt-protocol" href="#opt-protocol" title="#opt-protocol">`protocol`</a> | Connection protocol     | "TCP"      |
+| <a id="opt-protocol" href="#opt-protocol" title="#opt-protocol">`protocol`</a> | Transport protocol of the entrypoint, `TCP` for all the connections of a TCP entrypoint, HTTP ones included | "TCP"      |
 
 ### OpenTelemetry Semantic Conventions
 
@@ -614,6 +615,133 @@ Here is a comprehensive list of labels that are provided by the metrics:
 
 !!! info "`method` label value"
 
-    If the HTTP method verb on a request is not one defined in the set of common methods for [`HTTP/1.1`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Methods)
+    If the HTTP method verb on a request is not one defined in the set of common methods for [`HTTP/1.1`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Methods)
     or the [`PRI`](https://datatracker.ietf.org/doc/html/rfc7540#section-11.6) verb (for `HTTP/2`),
     then the value for the method label becomes `EXTENSION_METHOD`.
+
+### TCP Metrics
+
+Traefik also provides metrics to monitor the connections handled by [TCP routers](../../routing-configuration/tcp/routing/router.md).
+The connections handled by HTTP routers are not counted by these metrics,
+even though HTTP runs over TCP.
+The [`open_connections`](#opt-traefik-open-connections) global metric counts all the open connections of an entrypoint,
+HTTP ones included.
+
+#### TCP Router Metrics
+
+The TCP router metrics are disabled by default.
+Enable them with the `enableTCPRouterMetrics` option of the metrics exporter.
+
+=== "OpenTelemetry"
+
+    | Metric | Type | Labels | Description |
+    |--------|------|--------|-------------|
+    | <a id="opt-traefik-router-tcp-connections" href="#opt-traefik-router-tcp-connections" title="#opt-traefik-router-tcp-connections">`traefik.router.tcp.connections`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total count of connections handled by a TCP router. |
+    | <a id="opt-traefik-router-tcp-tls-connections" href="#opt-traefik-router-tcp-tls-connections" title="#opt-traefik-router-tcp-tls-connections">`traefik.router.tcp.tls.connections`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total count of TLS connections handled by a TCP router. |
+    | <a id="opt-traefik-router-tcp-open-connections" href="#opt-traefik-router-tcp-open-connections" title="#opt-traefik-router-tcp-open-connections">`traefik.router.tcp.open_connections`</a> | UpDownCounter | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The current count of open connections on a TCP router. |
+    | <a id="opt-traefik-router-tcp-tls-open-connections" href="#opt-traefik-router-tcp-tls-open-connections" title="#opt-traefik-router-tcp-tls-open-connections">`traefik.router.tcp.tls.open_connections`</a> | UpDownCounter | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The current count of open TLS connections on a TCP router. |
+    | <a id="opt-traefik-router-tcp-received-bytes" href="#opt-traefik-router-tcp-received-bytes" title="#opt-traefik-router-tcp-received-bytes">`traefik.router.tcp.received_bytes`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total size in bytes of the data received by a TCP router from its clients. |
+    | <a id="opt-traefik-router-tcp-tls-received-bytes" href="#opt-traefik-router-tcp-tls-received-bytes" title="#opt-traefik-router-tcp-tls-received-bytes">`traefik.router.tcp.tls.received_bytes`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total size in bytes of the data received by a TCP router from its clients over TLS. |
+    | <a id="opt-traefik-router-tcp-sent-bytes" href="#opt-traefik-router-tcp-sent-bytes" title="#opt-traefik-router-tcp-sent-bytes">`traefik.router.tcp.sent_bytes`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total size in bytes of the data sent by a TCP router to its clients. |
+    | <a id="opt-traefik-router-tcp-tls-sent-bytes" href="#opt-traefik-router-tcp-tls-sent-bytes" title="#opt-traefik-router-tcp-tls-sent-bytes">`traefik.router.tcp.tls.sent_bytes`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total size in bytes of the data sent by a TCP router to its clients over TLS. |
+    | <a id="opt-traefik-router-tcp-connection-duration" href="#opt-traefik-router-tcp-connection-duration" title="#opt-traefik-router-tcp-connection-duration">`traefik.router.tcp.connection.duration`</a> | Histogram | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The duration of the connections handled by a TCP router, observed when they are closed. |
+    | <a id="opt-traefik-router-tcp-tls-connection-duration" href="#opt-traefik-router-tcp-tls-connection-duration" title="#opt-traefik-router-tcp-tls-connection-duration">`traefik.router.tcp.tls.connection.duration`</a> | Histogram | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The duration of the TLS connections handled by a TCP router, observed when they are closed. |
+
+=== "Prometheus"
+
+    | Metric | Type | Labels | Description |
+    |--------|------|--------|-------------|
+    | <a id="opt-traefik-router-tcp-connections-total" href="#opt-traefik-router-tcp-connections-total" title="#opt-traefik-router-tcp-connections-total">`traefik_router_tcp_connections_total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total count of connections handled by a TCP router. |
+    | <a id="opt-traefik-router-tcp-tls-connections-total" href="#opt-traefik-router-tcp-tls-connections-total" title="#opt-traefik-router-tcp-tls-connections-total">`traefik_router_tcp_tls_connections_total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total count of TLS connections handled by a TCP router. |
+    | <a id="opt-traefik-router-tcp-open-connections-2" href="#opt-traefik-router-tcp-open-connections-2" title="#opt-traefik-router-tcp-open-connections-2">`traefik_router_tcp_open_connections`</a> | Gauge | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The current count of open connections on a TCP router. |
+    | <a id="opt-traefik-router-tcp-tls-open-connections-2" href="#opt-traefik-router-tcp-tls-open-connections-2" title="#opt-traefik-router-tcp-tls-open-connections-2">`traefik_router_tcp_tls_open_connections`</a> | Gauge | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The current count of open TLS connections on a TCP router. |
+    | <a id="opt-traefik-router-tcp-received-bytes-total" href="#opt-traefik-router-tcp-received-bytes-total" title="#opt-traefik-router-tcp-received-bytes-total">`traefik_router_tcp_received_bytes_total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total size in bytes of the data received by a TCP router from its clients. |
+    | <a id="opt-traefik-router-tcp-tls-received-bytes-total" href="#opt-traefik-router-tcp-tls-received-bytes-total" title="#opt-traefik-router-tcp-tls-received-bytes-total">`traefik_router_tcp_tls_received_bytes_total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total size in bytes of the data received by a TCP router from its clients over TLS. |
+    | <a id="opt-traefik-router-tcp-sent-bytes-total" href="#opt-traefik-router-tcp-sent-bytes-total" title="#opt-traefik-router-tcp-sent-bytes-total">`traefik_router_tcp_sent_bytes_total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total size in bytes of the data sent by a TCP router to its clients. |
+    | <a id="opt-traefik-router-tcp-tls-sent-bytes-total" href="#opt-traefik-router-tcp-tls-sent-bytes-total" title="#opt-traefik-router-tcp-tls-sent-bytes-total">`traefik_router_tcp_tls_sent_bytes_total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total size in bytes of the data sent by a TCP router to its clients over TLS. |
+    | <a id="opt-traefik-router-tcp-connection-duration-seconds" href="#opt-traefik-router-tcp-connection-duration-seconds" title="#opt-traefik-router-tcp-connection-duration-seconds">`traefik_router_tcp_connection_duration_seconds`</a> | Histogram | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The duration of the connections handled by a TCP router, observed when they are closed. |
+    | <a id="opt-traefik-router-tcp-tls-connection-duration-seconds" href="#opt-traefik-router-tcp-tls-connection-duration-seconds" title="#opt-traefik-router-tcp-tls-connection-duration-seconds">`traefik_router_tcp_tls_connection_duration_seconds`</a> | Histogram | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The duration of the TLS connections handled by a TCP router, observed when they are closed. |
+
+=== "Datadog"
+
+    | Metric | Type | Labels | Description |
+    |--------|------|--------|-------------|
+    | <a id="opt-router-tcp-connections-total" href="#opt-router-tcp-connections-total" title="#opt-router-tcp-connections-total">`router.tcp.connections.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total count of connections handled by a TCP router. |
+    | <a id="opt-router-tcp-tls-connections-total" href="#opt-router-tcp-tls-connections-total" title="#opt-router-tcp-tls-connections-total">`router.tcp.tls.connections.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total count of TLS connections handled by a TCP router. |
+    | <a id="opt-router-tcp-open-connections" href="#opt-router-tcp-open-connections" title="#opt-router-tcp-open-connections">`router.tcp.open.connections`</a> | Gauge | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The current count of open connections on a TCP router. |
+    | <a id="opt-router-tcp-tls-open-connections" href="#opt-router-tcp-tls-open-connections" title="#opt-router-tcp-tls-open-connections">`router.tcp.tls.open.connections`</a> | Gauge | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The current count of open TLS connections on a TCP router. |
+    | <a id="opt-router-tcp-received-bytes-total" href="#opt-router-tcp-received-bytes-total" title="#opt-router-tcp-received-bytes-total">`router.tcp.received.bytes.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total size in bytes of the data received by a TCP router from its clients. |
+    | <a id="opt-router-tcp-tls-received-bytes-total" href="#opt-router-tcp-tls-received-bytes-total" title="#opt-router-tcp-tls-received-bytes-total">`router.tcp.tls.received.bytes.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total size in bytes of the data received by a TCP router from its clients over TLS. |
+    | <a id="opt-router-tcp-sent-bytes-total" href="#opt-router-tcp-sent-bytes-total" title="#opt-router-tcp-sent-bytes-total">`router.tcp.sent.bytes.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total size in bytes of the data sent by a TCP router to its clients. |
+    | <a id="opt-router-tcp-tls-sent-bytes-total" href="#opt-router-tcp-tls-sent-bytes-total" title="#opt-router-tcp-tls-sent-bytes-total">`router.tcp.tls.sent.bytes.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total size in bytes of the data sent by a TCP router to its clients over TLS. |
+    | <a id="opt-router-tcp-connection-duration" href="#opt-router-tcp-connection-duration" title="#opt-router-tcp-connection-duration">`router.tcp.connection.duration`</a> | Histogram | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The duration of the connections handled by a TCP router, observed when they are closed. |
+    | <a id="opt-router-tcp-tls-connection-duration" href="#opt-router-tcp-tls-connection-duration" title="#opt-router-tcp-tls-connection-duration">`router.tcp.tls.connection.duration`</a> | Histogram | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The duration of the TLS connections handled by a TCP router, observed when they are closed. |
+
+=== "InfluxDB2"
+
+    | Metric | Type | Labels | Description |
+    |--------|------|--------|-------------|
+    | <a id="opt-traefik-router-tcp-connections-total-2" href="#opt-traefik-router-tcp-connections-total-2" title="#opt-traefik-router-tcp-connections-total-2">`traefik.router.tcp.connections.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total count of connections handled by a TCP router. |
+    | <a id="opt-traefik-router-tcp-tls-connections-total-2" href="#opt-traefik-router-tcp-tls-connections-total-2" title="#opt-traefik-router-tcp-tls-connections-total-2">`traefik.router.tcp.tls.connections.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total count of TLS connections handled by a TCP router. |
+    | <a id="opt-traefik-router-tcp-open-connections-3" href="#opt-traefik-router-tcp-open-connections-3" title="#opt-traefik-router-tcp-open-connections-3">`traefik.router.tcp.open.connections`</a> | Gauge | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The current count of open connections on a TCP router. |
+    | <a id="opt-traefik-router-tcp-tls-open-connections-3" href="#opt-traefik-router-tcp-tls-open-connections-3" title="#opt-traefik-router-tcp-tls-open-connections-3">`traefik.router.tcp.tls.open.connections`</a> | Gauge | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The current count of open TLS connections on a TCP router. |
+    | <a id="opt-traefik-router-tcp-received-bytes-total-2" href="#opt-traefik-router-tcp-received-bytes-total-2" title="#opt-traefik-router-tcp-received-bytes-total-2">`traefik.router.tcp.received.bytes.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total size in bytes of the data received by a TCP router from its clients. |
+    | <a id="opt-traefik-router-tcp-tls-received-bytes-total-2" href="#opt-traefik-router-tcp-tls-received-bytes-total-2" title="#opt-traefik-router-tcp-tls-received-bytes-total-2">`traefik.router.tcp.tls.received.bytes.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total size in bytes of the data received by a TCP router from its clients over TLS. |
+    | <a id="opt-traefik-router-tcp-sent-bytes-total-2" href="#opt-traefik-router-tcp-sent-bytes-total-2" title="#opt-traefik-router-tcp-sent-bytes-total-2">`traefik.router.tcp.sent.bytes.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The total size in bytes of the data sent by a TCP router to its clients. |
+    | <a id="opt-traefik-router-tcp-tls-sent-bytes-total-2" href="#opt-traefik-router-tcp-tls-sent-bytes-total-2" title="#opt-traefik-router-tcp-tls-sent-bytes-total-2">`traefik.router.tcp.tls.sent.bytes.total`</a> | Count | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The total size in bytes of the data sent by a TCP router to its clients over TLS. |
+    | <a id="opt-traefik-router-tcp-connection-duration-2" href="#opt-traefik-router-tcp-connection-duration-2" title="#opt-traefik-router-tcp-connection-duration-2">`traefik.router.tcp.connection.duration`</a> | Histogram | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `traefik.tls.mode`, `network.type` | The duration of the connections handled by a TCP router, observed when they are closed. |
+    | <a id="opt-traefik-router-tcp-tls-connection-duration-2" href="#opt-traefik-router-tcp-tls-connection-duration-2" title="#opt-traefik-router-tcp-tls-connection-duration-2">`traefik.router.tcp.tls.connection.duration`</a> | Histogram | `traefik.entrypoint.name`, `traefik.router.name`, `traefik.service.name`, `network.type`, `tls.protocol.version`, `tls.cipher` | The duration of the TLS connections handled by a TCP router, observed when they are closed. |
+
+=== "StatsD"
+
+    | Metric | Type | Labels | Description |
+    |--------|------|--------|-------------|
+    | <a id="opt-prefix-router-tcp-connections-total" href="#opt-prefix-router-tcp-connections-total" title="#opt-prefix-router-tcp-connections-total">`{prefix}.router.tcp.connections.total`</a> | Count | | The total count of connections, over all the TCP routers. |
+    | <a id="opt-prefix-router-tcp-tls-connections-total" href="#opt-prefix-router-tcp-tls-connections-total" title="#opt-prefix-router-tcp-tls-connections-total">`{prefix}.router.tcp.tls.connections.total`</a> | Count | | The total count of TLS connections, over all the TCP routers. |
+    | <a id="opt-prefix-router-tcp-open-connections" href="#opt-prefix-router-tcp-open-connections" title="#opt-prefix-router-tcp-open-connections">`{prefix}.router.tcp.open.connections`</a> | Gauge | | The current count of open connections, over all the TCP routers. |
+    | <a id="opt-prefix-router-tcp-tls-open-connections" href="#opt-prefix-router-tcp-tls-open-connections" title="#opt-prefix-router-tcp-tls-open-connections">`{prefix}.router.tcp.tls.open.connections`</a> | Gauge | | The current count of open TLS connections, over all the TCP routers. |
+    | <a id="opt-prefix-router-tcp-received-bytes-total" href="#opt-prefix-router-tcp-received-bytes-total" title="#opt-prefix-router-tcp-received-bytes-total">`{prefix}.router.tcp.received.bytes.total`</a> | Count | | The total size in bytes of the data received by all the TCP routers from their clients. |
+    | <a id="opt-prefix-router-tcp-tls-received-bytes-total" href="#opt-prefix-router-tcp-tls-received-bytes-total" title="#opt-prefix-router-tcp-tls-received-bytes-total">`{prefix}.router.tcp.tls.received.bytes.total`</a> | Count | | The total size in bytes of the data received by all the TCP routers from their clients over TLS. |
+    | <a id="opt-prefix-router-tcp-sent-bytes-total" href="#opt-prefix-router-tcp-sent-bytes-total" title="#opt-prefix-router-tcp-sent-bytes-total">`{prefix}.router.tcp.sent.bytes.total`</a> | Count | | The total size in bytes of the data sent by all the TCP routers to their clients. |
+    | <a id="opt-prefix-router-tcp-tls-sent-bytes-total" href="#opt-prefix-router-tcp-tls-sent-bytes-total" title="#opt-prefix-router-tcp-tls-sent-bytes-total">`{prefix}.router.tcp.tls.sent.bytes.total`</a> | Count | | The total size in bytes of the data sent by all the TCP routers to their clients over TLS. |
+    | <a id="opt-prefix-router-tcp-connection-duration" href="#opt-prefix-router-tcp-connection-duration" title="#opt-prefix-router-tcp-connection-duration">`{prefix}.router.tcp.connection.duration`</a> | Histogram | | The duration of the connections handled by all the TCP routers, observed when they are closed. |
+    | <a id="opt-prefix-router-tcp-tls-connection-duration" href="#opt-prefix-router-tcp-tls-connection-duration" title="#opt-prefix-router-tcp-tls-connection-duration">`{prefix}.router.tcp.tls.connection.duration`</a> | Histogram | | The duration of the TLS connections handled by all the TCP routers, observed when they are closed. |
+
+!!! note "\{prefix\} Default Value"
+        By default, \{prefix\} value is `traefik`.
+
+!!! info "TLS connections"
+
+    The TLS metrics only count the connections whose TLS is terminated by Traefik,
+    once the TLS handshake is done.
+    These connections are also counted by the matching non-TLS metrics.
+    The connections of a router with TLS passthrough are only counted by the non-TLS metrics,
+    because Traefik forwards them without knowing the negotiated TLS version and cipher.
+
+!!! info "Connection durations"
+
+    The connection durations are observed when the connections are closed,
+    so a connection that is still open is only counted by the open connections metrics.
+    They are measured from when the connection is routed, and include the TLS handshake for the TLS connections.
+    With Prometheus, they use the buckets of the [`buckets`](#opt-metrics-prometheus-buckets) option,
+    and with OpenTelemetry, the boundaries of the [`explicitBoundaries`](#opt-metrics-otlp-explicitBoundaries) option,
+    as the HTTP request durations do.
+
+##### Labels
+
+Here is a comprehensive list of labels that are provided by the TCP router metrics:
+
+| Label | Description | example |
+|-------|-------------|---------|
+| <a id="opt-traefik-entrypoint-name" href="#opt-traefik-entrypoint-name" title="#opt-traefik-entrypoint-name">`traefik.entrypoint.name`</a> | Entrypoint the connection was received on | "websecure" |
+| <a id="opt-traefik-router-name" href="#opt-traefik-router-name" title="#opt-traefik-router-name">`traefik.router.name`</a> | TCP router that handled the connection | "example_router@provider" |
+| <a id="opt-traefik-service-name" href="#opt-traefik-service-name" title="#opt-traefik-service-name">`traefik.service.name`</a> | TCP service the connection is routed to | "example_service@provider" |
+| <a id="opt-traefik-tls-mode" href="#opt-traefik-tls-mode" title="#opt-traefik-tls-mode">`traefik.tls.mode`</a> | TLS mode of the TCP router: `none` without TLS, `terminated` when Traefik terminates the TLS, `passthrough` when the TLS connection is forwarded as is | "terminated" |
+| <a id="opt-network-type" href="#opt-network-type" title="#opt-network-type">`network.type`</a> | Network layer protocol of the connection, `ipv4` or `ipv6` | "ipv4" |
+| <a id="opt-tls-protocol-version" href="#opt-tls-protocol-version" title="#opt-tls-protocol-version">`tls.protocol.version`</a> | TLS version negotiated for the connection | "1.3" |
+| <a id="opt-tls-cipher-2" href="#opt-tls-cipher-2" title="#opt-tls-cipher-2">`tls.cipher`</a> | TLS cipher negotiated for the connection | "TLS_AES_128_GCM_SHA256" |
+
+!!! note "Labels names"
+
+    With Prometheus 2, the dots are replaced by underscores (e.g. `traefik_router_name`),
+    as dots in label names are only supported since Prometheus 3.

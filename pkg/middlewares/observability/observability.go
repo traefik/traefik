@@ -20,7 +20,7 @@ type Observability struct {
 	SemConvMetricsEnabled  bool
 	TracingEnabled         bool
 	DetailedTracingEnabled bool
-	Metadata               *dynamic.ObservabilityMetadata
+	Metadata               *dynamic.Metadata
 }
 
 // WithObservabilityHandler sets the observability state in the context for the next handler.
@@ -66,13 +66,52 @@ func DetailedTracingEnabled(ctx context.Context) bool {
 	return ok && obs.DetailedTracingEnabled
 }
 
-// GetObservabilityMetadata returns the observability metadata.
-func GetObservabilityMetadata(ctx context.Context) *dynamic.ObservabilityMetadata {
+// GetObservabilityMetadata returns the metadata of the router.
+func GetObservabilityMetadata(ctx context.Context) *dynamic.Metadata {
 	obs, ok := ctx.Value(observabilityKey).(Observability)
 	if ok {
 		return obs.Metadata
 	}
 	return nil
+}
+
+type serviceObservabilityKey struct{}
+
+// ServiceObservabilityState carries the metadata of the last service that
+// handled the request. The entrypoint chain seeds the pointer once. Each
+// service handler that the request goes through writes its metadata to it, and
+// the access-log middleware reads the final state when it emits the log.
+// Mirrors how *LogData is shared.
+type ServiceObservabilityState struct {
+	Metadata *dynamic.ServiceMetadata
+}
+
+// WithServiceObservabilityState seeds an empty state container in the context
+// so downstream handlers and the access-log middleware share the same pointer.
+func WithServiceObservabilityState(ctx context.Context) context.Context {
+	return context.WithValue(ctx, serviceObservabilityKey{}, &ServiceObservabilityState{})
+}
+
+// GetServiceObservabilityState returns the per-request state container, or nil
+// if none has been seeded upstream.
+func GetServiceObservabilityState(ctx context.Context) *ServiceObservabilityState {
+	s, _ := ctx.Value(serviceObservabilityKey{}).(*ServiceObservabilityState)
+	return s
+}
+
+// NewServiceMetadataHandler wraps the service handler so that when the service is
+// reached at request time, its metadata is published into the per-request state
+// container. A no-op when the service has no metadata attached.
+func NewServiceMetadataHandler(metadata *dynamic.ServiceMetadata, next http.Handler) http.Handler {
+	if metadata == nil {
+		return next
+	}
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		if state := GetServiceObservabilityState(req.Context()); state != nil {
+			state.Metadata = metadata
+		}
+		next.ServeHTTP(rw, req)
+	})
 }
 
 // SetStatusErrorf flags the span as in error and log an event.

@@ -13,7 +13,6 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/observability"
 	otypes "github.com/traefik/traefik/v3/pkg/observability/types"
-	"github.com/traefik/traefik/v3/pkg/types"
 	"github.com/traefik/traefik/v3/pkg/version"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -21,11 +20,58 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
-	"go.opentelemetry.io/otel/sdk/resource"
-	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
 	"go.opentelemetry.io/otel/semconv/v1.37.0/httpconv"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/encoding/gzip"
+)
+
+// The OpenTelemetry metrics have their own names,
+// for them not to depend on the ones of the Prometheus metrics.
+// The historical ones are named as the Prometheus metrics,
+// the TCP router ones follow the OpenTelemetry naming conventions.
+const (
+	// server meta information.
+	otelConfigReloadsTotalName      = "traefik_config_reloads_total"
+	otelConfigLastReloadSuccessName = "traefik_config_last_reload_success"
+	otelOpenConnectionsName         = "traefik_open_connections"
+
+	// TLS.
+	otelTLSCertsNotAfterTimestampName = "traefik_tls_certs_not_after"
+
+	// entry point.
+	otelEntryPointReqsTotalName       = "traefik_entrypoint_requests_total"
+	otelEntryPointReqsTLSTotalName    = "traefik_entrypoint_requests_tls_total"
+	otelEntryPointReqDurationName     = "traefik_entrypoint_request_duration_seconds"
+	otelEntryPointReqsBytesTotalName  = "traefik_entrypoint_requests_bytes_total"
+	otelEntryPointRespsBytesTotalName = "traefik_entrypoint_responses_bytes_total"
+
+	// router level.
+	otelRouterReqsTotalName       = "traefik_router_requests_total"
+	otelRouterReqsTLSTotalName    = "traefik_router_requests_tls_total"
+	otelRouterReqDurationName     = "traefik_router_request_duration_seconds"
+	otelRouterReqsBytesTotalName  = "traefik_router_requests_bytes_total"
+	otelRouterRespsBytesTotalName = "traefik_router_responses_bytes_total"
+
+	// service level.
+	otelServiceReqsTotalName       = "traefik_service_requests_total"
+	otelServiceReqsTLSTotalName    = "traefik_service_requests_tls_total"
+	otelServiceReqDurationName     = "traefik_service_request_duration_seconds"
+	otelServiceRetriesTotalName    = "traefik_service_retries_total"
+	otelServiceServerUpName        = "traefik_service_server_up"
+	otelServiceReqsBytesTotalName  = "traefik_service_requests_bytes_total"
+	otelServiceRespsBytesTotalName = "traefik_service_responses_bytes_total"
+
+	// TCP router level.
+	otelRouterTCPConnectionsName           = "traefik.router.tcp.connections"
+	otelRouterTCPTLSConnectionsName        = "traefik.router.tcp.tls.connections"
+	otelRouterTCPOpenConnectionsName       = "traefik.router.tcp.open_connections"
+	otelRouterTCPTLSOpenConnectionsName    = "traefik.router.tcp.tls.open_connections"
+	otelRouterTCPReceivedBytesName         = "traefik.router.tcp.received_bytes"
+	otelRouterTCPTLSReceivedBytesName      = "traefik.router.tcp.tls.received_bytes"
+	otelRouterTCPSentBytesName             = "traefik.router.tcp.sent_bytes"
+	otelRouterTCPTLSSentBytesName          = "traefik.router.tcp.tls.sent_bytes"
+	otelRouterTCPConnectionDurationName    = "traefik.router.tcp.connection.duration"
+	otelRouterTCPTLSConnectionDurationName = "traefik.router.tcp.tls.connection.duration"
 )
 
 var (
@@ -122,57 +168,80 @@ func RegisterOpenTelemetry(ctx context.Context, config *otypes.OTLP) Registry {
 		epEnabled:                      config.AddEntryPointsLabels,
 		routerEnabled:                  config.AddRoutersLabels,
 		svcEnabled:                     config.AddServicesLabels,
-		configReloadsCounter:           newOTLPCounterFrom(meter, configReloadsTotalName, "Config reloads"),
-		lastConfigReloadSuccessGauge:   newOTLPGaugeFrom(meter, configLastReloadSuccessName, "Last config reload success", "ms"),
-		openConnectionsGauge:           newOTLPGaugeFrom(meter, openConnectionsName, "How many open connections exist, by entryPoint and protocol", "1"),
-		tlsCertsNotAfterTimestampGauge: newOTLPGaugeFrom(meter, tlsCertsNotAfterTimestampName, "Certificate expiration timestamp", "s"),
+		configReloadsCounter:           newOTLPCounterFrom(meter, otelConfigReloadsTotalName, "Config reloads", "1"),
+		lastConfigReloadSuccessGauge:   newOTLPGaugeFrom(meter, otelConfigLastReloadSuccessName, "Last config reload success", "ms"),
+		openConnectionsGauge:           newOTLPGaugeFrom(meter, otelOpenConnectionsName, "How many open connections exist, by entryPoint and protocol", "1"),
+		tlsCertsNotAfterTimestampGauge: newOTLPGaugeFrom(meter, otelTLSCertsNotAfterTimestampName, "Certificate expiration timestamp", "s"),
 	}
 
 	if config.AddEntryPointsLabels {
-		reg.entryPointReqsCounter = NewCounterWithNoopHeaders(newOTLPCounterFrom(meter, entryPointReqsTotalName,
-			"How many HTTP requests processed on an entrypoint, partitioned by status code, protocol, and method."))
-		reg.entryPointReqsTLSCounter = newOTLPCounterFrom(meter, entryPointReqsTLSTotalName,
-			"How many HTTP requests with TLS processed on an entrypoint, partitioned by TLS Version and TLS cipher Used.")
-		reg.entryPointReqDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, entryPointReqDurationName,
-			"How long it took to process the request on an entrypoint, partitioned by status code, protocol, and method.",
-			"s"), time.Second)
-		reg.entryPointReqsBytesCounter = newOTLPCounterFrom(meter, entryPointReqsBytesTotalName,
-			"The total size of requests in bytes handled by an entrypoint, partitioned by status code, protocol, and method.")
-		reg.entryPointRespsBytesCounter = newOTLPCounterFrom(meter, entryPointRespsBytesTotalName,
-			"The total size of responses in bytes handled by an entrypoint, partitioned by status code, protocol, and method.")
+		reg.entryPointReqsCounter = NewCounterWithNoopHeaders(newOTLPCounterFrom(meter, otelEntryPointReqsTotalName,
+			"How many HTTP requests processed on an entrypoint, partitioned by status code, protocol, and method.", "1"))
+		reg.entryPointReqsTLSCounter = newOTLPCounterFrom(meter, otelEntryPointReqsTLSTotalName,
+			"How many HTTP requests with TLS processed on an entrypoint, partitioned by TLS Version and TLS cipher Used.", "1")
+		reg.entryPointReqDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, otelEntryPointReqDurationName,
+			"How long it took to process the request on an entrypoint, partitioned by status code, protocol, and method."), time.Second)
+		reg.entryPointReqsBytesCounter = newOTLPCounterFrom(meter, otelEntryPointReqsBytesTotalName,
+			"The total size of requests in bytes handled by an entrypoint, partitioned by status code, protocol, and method.", "1")
+		reg.entryPointRespsBytesCounter = newOTLPCounterFrom(meter, otelEntryPointRespsBytesTotalName,
+			"The total size of responses in bytes handled by an entrypoint, partitioned by status code, protocol, and method.", "1")
 	}
 
 	if config.AddRoutersLabels {
-		reg.routerReqsCounter = NewCounterWithNoopHeaders(newOTLPCounterFrom(meter, routerReqsTotalName,
-			"How many HTTP requests are processed on a router, partitioned by service, status code, protocol, and method."))
-		reg.routerReqsTLSCounter = newOTLPCounterFrom(meter, routerReqsTLSTotalName,
-			"How many HTTP requests with TLS are processed on a router, partitioned by service, TLS Version, and TLS cipher Used.")
-		reg.routerReqDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, routerReqDurationName,
-			"How long it took to process the request on a router, partitioned by service, status code, protocol, and method.",
-			"s"), time.Second)
-		reg.routerReqsBytesCounter = newOTLPCounterFrom(meter, routerReqsBytesTotalName,
-			"The total size of requests in bytes handled by a router, partitioned by status code, protocol, and method.")
-		reg.routerRespsBytesCounter = newOTLPCounterFrom(meter, routerRespsBytesTotalName,
-			"The total size of responses in bytes handled by a router, partitioned by status code, protocol, and method.")
+		reg.routerReqsCounter = NewCounterWithNoopHeaders(newOTLPCounterFrom(meter, otelRouterReqsTotalName,
+			"How many HTTP requests are processed on a router, partitioned by service, status code, protocol, and method.", "1"))
+		reg.routerReqsTLSCounter = newOTLPCounterFrom(meter, otelRouterReqsTLSTotalName,
+			"How many HTTP requests with TLS are processed on a router, partitioned by service, TLS Version, and TLS cipher Used.", "1")
+		reg.routerReqDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, otelRouterReqDurationName,
+			"How long it took to process the request on a router, partitioned by service, status code, protocol, and method."), time.Second)
+		reg.routerReqsBytesCounter = newOTLPCounterFrom(meter, otelRouterReqsBytesTotalName,
+			"The total size of requests in bytes handled by a router, partitioned by status code, protocol, and method.", "1")
+		reg.routerRespsBytesCounter = newOTLPCounterFrom(meter, otelRouterRespsBytesTotalName,
+			"The total size of responses in bytes handled by a router, partitioned by status code, protocol, and method.", "1")
 	}
 
 	if config.AddServicesLabels {
-		reg.serviceReqsCounter = NewCounterWithNoopHeaders(newOTLPCounterFrom(meter, serviceReqsTotalName,
-			"How many HTTP requests processed on a service, partitioned by status code, protocol, and method."))
-		reg.serviceReqsTLSCounter = newOTLPCounterFrom(meter, serviceReqsTLSTotalName,
-			"How many HTTP requests with TLS processed on a service, partitioned by TLS version and TLS cipher.")
-		reg.serviceReqDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, serviceReqDurationName,
-			"How long it took to process the request on a service, partitioned by status code, protocol, and method.",
-			"s"), time.Second)
-		reg.serviceRetriesCounter = newOTLPCounterFrom(meter, serviceRetriesTotalName,
-			"How many request retries happened on a service.")
-		reg.serviceServerUpGauge = newOTLPGaugeFrom(meter, serviceServerUpName,
+		reg.serviceReqsCounter = NewCounterWithNoopHeaders(newOTLPCounterFrom(meter, otelServiceReqsTotalName,
+			"How many HTTP requests processed on a service, partitioned by status code, protocol, and method.", "1"))
+		reg.serviceReqsTLSCounter = newOTLPCounterFrom(meter, otelServiceReqsTLSTotalName,
+			"How many HTTP requests with TLS processed on a service, partitioned by TLS version and TLS cipher.", "1")
+		reg.serviceReqDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, otelServiceReqDurationName,
+			"How long it took to process the request on a service, partitioned by status code, protocol, and method."), time.Second)
+		reg.serviceRetriesCounter = newOTLPCounterFrom(meter, otelServiceRetriesTotalName,
+			"How many request retries happened on a service.", "1")
+		reg.serviceServerUpGauge = newOTLPGaugeFrom(meter, otelServiceServerUpName,
 			"service server is up, described by gauge value of 0 or 1.",
 			"1")
-		reg.serviceReqsBytesCounter = newOTLPCounterFrom(meter, serviceReqsBytesTotalName,
-			"The total size of requests in bytes received by a service, partitioned by status code, protocol, and method.")
-		reg.serviceRespsBytesCounter = newOTLPCounterFrom(meter, serviceRespsBytesTotalName,
-			"The total size of responses in bytes returned by a service, partitioned by status code, protocol, and method.")
+		reg.serviceReqsBytesCounter = newOTLPCounterFrom(meter, otelServiceReqsBytesTotalName,
+			"The total size of requests in bytes received by a service, partitioned by status code, protocol, and method.", "1")
+		reg.serviceRespsBytesCounter = newOTLPCounterFrom(meter, otelServiceRespsBytesTotalName,
+			"The total size of responses in bytes returned by a service, partitioned by status code, protocol, and method.", "1")
+	}
+
+	if config.EnableTCPRouterMetrics {
+		reg.tcpRouterEnabled = config.EnableTCPRouterMetrics
+		reg.routerTCPConnectionsCounter = newOTLPCounterFrom(meter, otelRouterTCPConnectionsName,
+			"How many connections were handled by a TCP router, partitioned by entrypoint, service, TLS mode, and network type.", "{connection}")
+		reg.routerTCPTLSConnectionsCounter = newOTLPCounterFrom(meter, otelRouterTCPTLSConnectionsName,
+			"How many TLS connections, terminated by Traefik, were handled by a TCP router, partitioned by entrypoint, service, network type, TLS version, and TLS cipher.", "{connection}")
+		reg.routerTCPOpenConnectionsGauge = newOTLPUpDownCounterFrom(meter, otelRouterTCPOpenConnectionsName,
+			"How many open connections exist on a TCP router, partitioned by entrypoint, service, TLS mode, and network type.",
+			"{connection}")
+		reg.routerTCPTLSOpenConnectionsGauge = newOTLPUpDownCounterFrom(meter, otelRouterTCPTLSOpenConnectionsName,
+			"How many open TLS connections, terminated by Traefik, exist on a TCP router, partitioned by entrypoint, service, network type, TLS version, and TLS cipher.",
+			"{connection}")
+		reg.routerTCPReceivedBytesCounter = newOTLPCounterFrom(meter, otelRouterTCPReceivedBytesName,
+			"The total size in bytes of the data received by a TCP router from its clients, partitioned by entrypoint, service, TLS mode, and network type.", "By")
+		reg.routerTCPTLSReceivedBytesCounter = newOTLPCounterFrom(meter, otelRouterTCPTLSReceivedBytesName,
+			"The total size in bytes of the data received by a TCP router from its clients over TLS connections terminated by Traefik, partitioned by entrypoint, service, network type, TLS version, and TLS cipher.", "By")
+		reg.routerTCPSentBytesCounter = newOTLPCounterFrom(meter, otelRouterTCPSentBytesName,
+			"The total size in bytes of the data sent by a TCP router to its clients, partitioned by entrypoint, service, TLS mode, and network type.", "By")
+		reg.routerTCPTLSSentBytesCounter = newOTLPCounterFrom(meter, otelRouterTCPTLSSentBytesName,
+			"The total size in bytes of the data sent by a TCP router to its clients over TLS connections terminated by Traefik, partitioned by entrypoint, service, network type, TLS version, and TLS cipher.", "By")
+		reg.routerTCPConnectionDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, otelRouterTCPConnectionDurationName,
+			"How long the connections handled by a TCP router stayed open, partitioned by entrypoint, service, TLS mode, and network type."), time.Second)
+		reg.routerTCPTLSConnectionDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, otelRouterTCPTLSConnectionDurationName,
+			"How long the TLS connections, terminated by Traefik, handled by a TCP router stayed open, partitioned by entrypoint, service, network type, TLS version, and TLS cipher."), time.Second)
 	}
 
 	return reg
@@ -209,47 +278,38 @@ func newOpenTelemetryMeterProvider(ctx context.Context, config *otypes.OTLP) (*s
 		return nil, fmt.Errorf("creating exporter: %w", err)
 	}
 
-	var resAttrs []attribute.KeyValue
-	for k, v := range config.ResourceAttributes {
-		resAttrs = append(resAttrs, attribute.String(k, v))
-	}
-
-	res, err := resource.New(ctx,
-		resource.WithContainer(),
-		resource.WithHost(),
-		resource.WithOS(),
-		resource.WithProcess(),
-		resource.WithTelemetrySDK(),
-		resource.WithDetectors(types.K8sAttributesDetector{}),
-		// The following order allows the user to override the service name and version,
-		// as well as any other attributes set by the above detectors.
-		resource.WithAttributes(
-			semconv.ServiceName(config.ServiceName),
-			semconv.ServiceVersion(version.Version),
-		),
-		resource.WithAttributes(resAttrs...),
-		// Use the environment variables to allow overriding above resource attributes.
-		resource.WithFromEnv(),
-	)
+	res, err := observability.NewOTelResource(ctx, config.ServiceName, config.ResourceAttributes)
 	if err != nil {
-		return nil, fmt.Errorf("building resource: %w", err)
+		return nil, err
 	}
 
 	opts := []sdkmetric.PeriodicReaderOption{
 		sdkmetric.WithInterval(time.Duration(config.PushInterval)),
 	}
 
-	meterProvider := sdkmetric.NewMeterProvider(
+	meterProviderOpts := []sdkmetric.Option{
 		sdkmetric.WithResource(res),
 		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(exporter, opts...)),
-		// View to customize histogram buckets and rename a single histogram instrument.
-		sdkmetric.WithView(sdkmetric.NewView(
-			sdkmetric.Instrument{Name: "traefik_*_request_duration_seconds"},
-			sdkmetric.Stream{Aggregation: sdkmetric.AggregationExplicitBucketHistogram{
-				Boundaries: config.ExplicitBoundaries,
-			}},
-		)),
-	)
+	}
+
+	// The views apply the configured explicit boundaries to the Traefik histograms.
+	// As a view takes precedence over the exporter's aggregation,
+	// they are only added when the exporter uses explicit bucket histograms (the default).
+	// This lets OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION=base2_exponential_bucket_histogram
+	// switch these histograms to exponential bucket histograms.
+	if _, ok := exporter.Aggregation(sdkmetric.InstrumentKindHistogram).(sdkmetric.AggregationExplicitBucketHistogram); ok {
+		explicitBoundaries := sdkmetric.Stream{Aggregation: sdkmetric.AggregationExplicitBucketHistogram{
+			Boundaries: config.ExplicitBoundaries,
+		}}
+
+		meterProviderOpts = append(meterProviderOpts, sdkmetric.WithView(
+			sdkmetric.NewView(sdkmetric.Instrument{Name: "traefik_*_request_duration_seconds"}, explicitBoundaries),
+			sdkmetric.NewView(sdkmetric.Instrument{Name: otelRouterTCPConnectionDurationName}, explicitBoundaries),
+			sdkmetric.NewView(sdkmetric.Instrument{Name: otelRouterTCPTLSConnectionDurationName}, explicitBoundaries),
+		))
+	}
+
+	meterProvider := sdkmetric.NewMeterProvider(meterProviderOpts...)
 
 	otel.SetMeterProvider(meterProvider)
 
@@ -316,10 +376,10 @@ func newGRPCExporter(ctx context.Context, config *otypes.OTelGRPC) (sdkmetric.Ex
 	return otlpmetricgrpc.New(ctx, opts...)
 }
 
-func newOTLPCounterFrom(meter metric.Meter, name, desc string) *otelCounter {
+func newOTLPCounterFrom(meter metric.Meter, name, desc string, unit string) *otelCounter {
 	c, _ := meter.Float64Counter(name,
 		metric.WithDescription(desc),
-		metric.WithUnit("1"),
+		metric.WithUnit(unit),
 	)
 
 	return &otelCounter{
@@ -459,10 +519,45 @@ func (g *otelGauge) Set(value float64) {
 	openTelemetryGaugeCollector.set(g.name, value, g.labelNamesValues)
 }
 
-func newOTLPHistogramFrom(meter metric.Meter, name, desc string, unit string) *otelHistogram {
-	c, _ := meter.Float64Histogram(name,
+func newOTLPUpDownCounterFrom(meter metric.Meter, name, desc string, unit string) *otelUpDownCounter {
+	c, _ := meter.Float64UpDownCounter(name,
 		metric.WithDescription(desc),
 		metric.WithUnit(unit),
+	)
+
+	return &otelUpDownCounter{
+		ip: c,
+	}
+}
+
+// otelUpDownCounter is a gauge whose value is only changed by increments and decrements,
+// and can be summed across its labels, like a count of open connections.
+// The OpenTelemetry instrument for such a value is the UpDownCounter.
+type otelUpDownCounter struct {
+	labelNamesValues otelLabelNamesValues
+	ip               metric.Float64UpDownCounter
+}
+
+func (c *otelUpDownCounter) With(labelValues ...string) metrics.Gauge {
+	return &otelUpDownCounter{
+		labelNamesValues: c.labelNamesValues.With(labelValues...),
+		ip:               c.ip,
+	}
+}
+
+func (c *otelUpDownCounter) Add(delta float64) {
+	c.ip.Add(context.Background(), delta, metric.WithAttributes(c.labelNamesValues.ToLabels()...))
+}
+
+// Set does nothing, as the value of an UpDownCounter cannot be set.
+func (c *otelUpDownCounter) Set(_ float64) {}
+
+// newOTLPHistogramFrom creates a histogram recording durations,
+// which are always observed in seconds through NewHistogramWithScale.
+func newOTLPHistogramFrom(meter metric.Meter, name, desc string) *otelHistogram {
+	c, _ := meter.Float64Histogram(name,
+		metric.WithDescription(desc),
+		metric.WithUnit("s"),
 	)
 
 	return &otelHistogram{

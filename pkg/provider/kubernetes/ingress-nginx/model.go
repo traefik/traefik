@@ -58,8 +58,14 @@ type backend struct {
 	// ServiceName is the original Kubernetes service name (without namespace or port).
 	ServiceName string
 
+	// ServicePort is the original port specification (number or name) from the Ingress rule.
+	ServicePort string
+
 	// Endpoints holds the resolved pod addresses.
 	Endpoints []endpoint
+
+	// Metadata is the metadata of the services built from the backend, nil when the Service is missing.
+	Metadata *dynamic.ServiceMetadata
 }
 
 // endpoint is a single resolved pod address.
@@ -79,6 +85,29 @@ type server struct {
 
 	// Locations holds the per-path routing units for this hostname.
 	Locations []*location
+
+	// TLSOptionName is the name of the TLS option of the server.
+	// Every host gets its own TLS option, as ingress-nginx configures TLS per server block.
+	// Host-less rules belong to the ingress-nginx default server, which answers unknown server names:
+	// in Traefik, only the default TLS option applies to them.
+	TLSOptionName string
+
+	// TLSOption is the TLS option of the server, nil when the server has none to define.
+	TLSOption *tls.Options
+
+	// clientAuthIngress is the namespace/name of the Ingress whose client auth TLSOption holds, if any.
+	clientAuthIngress string
+
+	// clientAuthSource is the annotations of that Ingress.
+	clientAuthSource dynamic.KubernetesRef
+
+	// clientAuthPassCertificate is the auth-tls-pass-certificate-to-upstream annotation of that Ingress,
+	// as ingress-nginx reads it from the server block and not from the location.
+	clientAuthPassCertificate bool
+
+	// AuthTLSError tells why the first unusable auth-tls-secret declared for the server cannot be used.
+	// ingress-nginx answers 403 to every request of such a server.
+	AuthTLSError string
 }
 
 // location is the per-path routing unit. It is the central type of the metamodel:
@@ -127,6 +156,9 @@ type location struct {
 	// DigestAuth holds the resolved digest-auth middleware (nil unless auth-type=digest).
 	DigestAuth *dynamic.DigestAuth
 
+	// AuthURNRefs holds the values of the users of BasicAuth or DigestAuth, which only hold their URNs.
+	AuthURNRefs map[string]string
+
 	// ResolvedCustomHeaders holds the pre-fetched custom response headers.
 	// Populated in Phase 1 from the custom-headers ConfigMap.
 	ResolvedCustomHeaders map[string]string
@@ -134,14 +166,6 @@ type location struct {
 	// ResolvedHTTPErrorBackendName is the key into Configuration.Backends for the
 	// custom-http-errors default backend service. Empty if no custom errors configured.
 	ResolvedHTTPErrorBackendName string
-
-	// TLSOptionName is set to the TLS option name when auth-tls-secret is configured.
-	TLSOptionName string
-
-	// TLSOption holds the resolved client-auth TLS option for this Location
-	// (nil when auth-tls-secret is not configured). The translator registers it
-	// once per unique TLSOptionName in conf.TLS.Options.
-	TLSOption *tls.Options
 
 	// HasTLS is true when the parent ingress has a TLS section covering this
 	// location's host. The certs themselves live on the parent Server.
@@ -151,6 +175,12 @@ type location struct {
 	// (may come from a different ingress on the same host).
 	ServerSnippet string
 
+	// ServerSnippetSources are the annotations of the Ingress declaring ServerSnippet.
+	ServerSnippetSources []dynamic.KubernetesRef
+
+	// UseRegexSources are the annotations of the Ingresses of the host enabling UseRegex.
+	UseRegexSources []dynamic.KubernetesRef
+
 	// LocationIndex is the per-ingress-rule path index (pi) set by the builder.
 	// Used by the translator to build stable router key names that are independent
 	// of how many other ingresses share the same virtual host.
@@ -159,11 +189,22 @@ type location struct {
 	// RuleIndex is the spec.rules index (ri) this location was generated from.
 	RuleIndex int
 
-	// Observability metadata.
+	// Identity of the Ingress and of the backend Service of this location.
 	Namespace   string
 	IngressName string
 	ServiceName string
 	ServicePort string
+
+	// Sources are the parts of the Ingress declaring this location:
+	// its path, or its default backend, and its annotations.
+	Sources []dynamic.KubernetesRef
+
+	// BackendSources are the parts of the Ingress declaring the backend of this location, and its annotations.
+	BackendSources []dynamic.KubernetesRef
+
+	// SSLPassthrough is true when the parent ingress carries ssl-passthrough.
+	// The host is then served over TCP on the TLS entryPoints, so no TLS router is created for this location.
+	SSLPassthrough bool
 
 	// SSLRedirectOnly is true when the non-TLS router should only perform an
 	// HTTPS redirect. All other middlewares are suppressed for that router.
@@ -172,8 +213,14 @@ type location struct {
 	// AccessLog, if non-nil, overrides the router-level access log setting.
 	AccessLog *bool
 
-	// AppRoot, if non-nil, is the path to redirect bare "/" requests to.
-	AppRoot *string
+	// AppRoot, if non-nil, configures the path to redirect bare "/" requests to.
+	AppRoot *dynamic.AppRoot
+
+	// AppRootSources are the annotations of the Ingress of the host declaring AppRoot, when it is not this location's one.
+	AppRootSources []dynamic.KubernetesRef
+
+	// AppRootExtraRouterRule, when non-empty, is the rule for app-root's extra "/" router.
+	AppRootExtraRouterRule string
 
 	// UpstreamVhost, if non-nil, overrides the Host header forwarded to the backend.
 	UpstreamVhost *dynamic.UpstreamVHost
@@ -208,8 +255,16 @@ type location struct {
 	// LimitConnections, if non-nil, caps concurrent in-flight requests per source IP.
 	LimitConnections *dynamic.InFlightReq
 
-	// AuthTLSPassCert, if non-nil, forwards the client TLS certificate to the backend.
+	// LimitAllowlist holds the client IP ranges exempted from the rate and connection
+	// limits above. In nginx those limits share a single counting key, and the allowlist
+	// empties it, so an allowlisted client is exempted from all of them at once.
+	LimitAllowlist []string
+
+	// AuthTLSPassCert, if non-nil, sets the Ssl-Client-* headers from the client TLS certificate, removing the values the client sent for them.
 	AuthTLSPassCert *dynamic.AuthTLSPassCertificateToUpstream
+
+	// AuthTLSPassCertSources are the annotations of the Ingress declaring the client auth of the server.
+	AuthTLSPassCertSources []dynamic.KubernetesRef
 
 	// SnippetAuth, if non-nil, configures server/configuration snippets and forward auth.
 	SnippetAuth *dynamic.Snippet
@@ -224,6 +279,11 @@ type location struct {
 	// ingress-level spec.defaultBackend fallback (host-only rule, no path,
 	// no serversTransport).
 	IsIngressDefaultBackend bool
+}
+
+// hasLimits returns true when the location carries at least one rate or connection limit.
+func (l *location) hasLimits() bool {
+	return l.RateLimitRPM != nil || l.RateLimitRPS != nil || l.LimitConnections != nil
 }
 
 // middlewareCustomHTTPErrors configures error-page routing for specific HTTP status codes.
@@ -267,6 +327,12 @@ type canaryConfig struct {
 	HeaderValue   string
 	HeaderPattern string
 	Cookie        string
+
+	// Sources are the parts of the canary Ingress declaring the canary: its path, and its annotations.
+	Sources []dynamic.KubernetesRef
+
+	// BackendSources are the parts of the canary Ingress declaring the canary backend, and its annotations.
+	BackendSources []dynamic.KubernetesRef
 }
 
 // RequiresCanaryRouter returns true when a dedicated canary router is needed
@@ -281,6 +347,7 @@ func (c *canaryConfig) RequiresNonCanaryRouter() bool {
 }
 
 // sslPassthroughBackend holds a TLS passthrough entry.
+// It only describes the TCP router: the HTTP side of an ssl-passthrough ingress goes through the regular location path, like any other ingress.
 type sslPassthroughBackend struct {
 	// BackendName is the key into Configuration.Backends.
 	BackendName string
@@ -290,4 +357,10 @@ type sslPassthroughBackend struct {
 
 	// RouterKey is the unique key used to name the TCP router.
 	RouterKey string
+
+	// Sources are the parts of the Ingress declaring the passthrough: the host of its rule, and its annotations.
+	Sources []dynamic.KubernetesRef
+
+	// BackendSources are the parts of the Ingress declaring the backend, and its annotations.
+	BackendSources []dynamic.KubernetesRef
 }

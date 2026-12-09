@@ -28,10 +28,14 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	kclientset "k8s.io/client-go/kubernetes"
 	"k8s.io/utils/ptr"
 )
 
 const (
+	// ProviderName is the Kubernetes Ingress provider name.
+	ProviderName = "kubernetes"
+
 	annotationKubernetesIngressClass     = "kubernetes.io/ingress.class"
 	traefikDefaultIngressClass           = "traefik"
 	traefikDefaultIngressClassController = "traefik.io/ingress-controller"
@@ -51,7 +55,7 @@ type Provider struct {
 	ThrottleDuration          ptypes.Duration     `description:"Ingress refresh throttle duration" json:"throttleDuration,omitempty" toml:"throttleDuration,omitempty" yaml:"throttleDuration,omitempty" export:"true"`
 	AllowEmptyServices        bool                `description:"Allow creation of services without endpoints." json:"allowEmptyServices,omitempty" toml:"allowEmptyServices,omitempty" yaml:"allowEmptyServices,omitempty" export:"true"`
 	AllowExternalNameServices bool                `description:"Allow ExternalName services." json:"allowExternalNameServices,omitempty" toml:"allowExternalNameServices,omitempty" yaml:"allowExternalNameServices,omitempty" export:"true"`
-	CrossProviderNamespaces   []string            `description:"List of namespaces from which Ingresses or Services are allowed to declare Middlewares, TLSOptions, or ServersTransport references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
+	CrossProviderNamespaces   *[]string           `description:"List of namespaces from which Ingresses or Services are allowed to declare Middlewares, TLSOptions, or ServersTransport references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
 	// Deprecated: please use DisableClusterScopeResources.
 	DisableIngressClassLookup    bool `description:"Disables the lookup of IngressClasses (Deprecated, please use DisableClusterScopeResources)." json:"disableIngressClassLookup,omitempty" toml:"disableIngressClassLookup,omitempty" yaml:"disableIngressClassLookup,omitempty" export:"true"`
 	DisableClusterScopeResources bool `description:"Disables the lookup of cluster scope resources (incompatible with IngressClasses and NodePortLB enabled services)." json:"disableClusterScopeResources,omitempty" toml:"disableClusterScopeResources,omitempty" yaml:"disableClusterScopeResources,omitempty" export:"true"`
@@ -81,9 +85,6 @@ func (p *Provider) Init() error {
 	return nil
 }
 
-// ProviderName is the Kubernetes Ingress provider name.
-const ProviderName = "kubernetes"
-
 // Provide allows the k8s provider to provide configurations to traefik
 // using the given configuration channel.
 func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.Pool) error {
@@ -100,7 +101,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 	}
 
 	if p.CrossProviderNamespaces != nil {
-		logger.Warn().Msgf("Cross-provider Middleware, TLSOption and ServersTransport references are restricted to namespaces %v (see CrossProviderNamespaces option)", p.CrossProviderNamespaces)
+		logger.Warn().Msgf("Cross-provider Middleware, TLSOption and ServersTransport references are restricted to namespaces %v (see CrossProviderNamespaces option)", *p.CrossProviderNamespaces)
 	}
 
 	pool.GoCtx(func(ctxPool context.Context) {
@@ -133,7 +134,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 					// dropped events. This is fine, because we don't treat different
 					// event types differently. But if we do in the future, we'll need to
 					// track more information about the dropped events.
-					conf := p.loadConfigurationFromIngresses(ctxLog, k8sClient)
+					conf := p.BuildConfiguration(ctxLog, k8sClient)
 
 					configurationChan <- dynamic.Message{
 						ProviderName:  ProviderName,
@@ -161,17 +162,6 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 	return nil
 }
 
-func (p *Provider) applyRouterTransform(ctx context.Context, rt *dynamic.Router, ingress *netv1.Ingress) {
-	if p.routerTransform == nil {
-		return
-	}
-
-	err := p.routerTransform.Apply(ctx, rt, ingress)
-	if err != nil {
-		log.Ctx(ctx).Error().Err(err).Msg("Apply router transform")
-	}
-}
-
 // EndpointIngress holds the endpoint information for the Kubernetes provider.
 type EndpointIngress struct {
 	IP               string `description:"IP used for Kubernetes Ingress endpoints." json:"ip,omitempty" toml:"ip,omitempty" yaml:"ip,omitempty"`
@@ -179,45 +169,8 @@ type EndpointIngress struct {
 	PublishedService string `description:"Published Kubernetes Service to copy status from." json:"publishedService,omitempty" toml:"publishedService,omitempty" yaml:"publishedService,omitempty"`
 }
 
-func (p *Provider) newK8sClient(ctx context.Context) (*clientWrapper, error) {
-	_, err := labels.Parse(p.LabelSelector)
-	if err != nil {
-		return nil, fmt.Errorf("invalid ingress label selector: %q", p.LabelSelector)
-	}
-
-	logger := log.Ctx(ctx)
-
-	logger.Info().Msgf("ingress label selector is: %q", p.LabelSelector)
-
-	withEndpoint := ""
-	if p.Endpoint != "" {
-		withEndpoint = fmt.Sprintf(" with endpoint %v", p.Endpoint)
-	}
-
-	var cl *clientWrapper
-	switch {
-	case os.Getenv("KUBERNETES_SERVICE_HOST") != "" && os.Getenv("KUBERNETES_SERVICE_PORT") != "":
-		logger.Info().Msgf("Creating in-cluster Provider client%s", withEndpoint)
-		cl, err = newInClusterClient(p.Endpoint)
-	case os.Getenv("KUBECONFIG") != "":
-		logger.Info().Msgf("Creating cluster-external Provider client from KUBECONFIG %s", os.Getenv("KUBECONFIG"))
-		cl, err = newExternalClusterClientFromFile(os.Getenv("KUBECONFIG"))
-	default:
-		logger.Info().Msgf("Creating cluster-external Provider client%s", withEndpoint)
-		cl, err = newExternalClusterClient(p.Endpoint, p.CertAuthFilePath, p.Token)
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	cl.ingressLabelSelector = p.LabelSelector
-	cl.disableIngressClassInformer = p.DisableIngressClassLookup || p.DisableClusterScopeResources
-	cl.disableClusterScopeInformer = p.DisableClusterScopeResources
-	return cl, nil
-}
-
-func (p *Provider) loadConfigurationFromIngresses(ctx context.Context, client Client) *dynamic.Configuration {
+// BuildConfiguration builds the dynamic configuration from the resources that the client gives.
+func (p *Provider) BuildConfiguration(ctx context.Context, client Client) *dynamic.Configuration {
 	conf := &dynamic.Configuration{
 		HTTP: &dynamic.HTTPConfiguration{
 			Routers:     map[string]*dynamic.Router{},
@@ -283,7 +236,7 @@ func (p *Provider) loadConfigurationFromIngresses(ctx context.Context, client Cl
 		}
 
 		// Middlewares and TLS options always contain cross-provider references.
-		if rtConfig != nil && rtConfig.Router != nil && p.CrossProviderNamespaces != nil && !slices.Contains(p.CrossProviderNamespaces, ingress.Namespace) {
+		if rtConfig != nil && rtConfig.Router != nil && !p.isCrossProviderNamespaceAllowed(ingress.Namespace) {
 			if len(rtConfig.Router.Middlewares) > 0 {
 				logger.Error().Msgf("Skipping Ingress: cross-provider middleware reference is not allowed from namespace %q", ingress.Namespace)
 				continue
@@ -335,35 +288,26 @@ func (p *Provider) loadConfigurationFromIngresses(ctx context.Context, client Cl
 				continue
 			}
 
+			service.Metadata.Kubernetes.Sources.Add(dynamic.MakeKubernetesRef(ingress, "/spec/defaultBackend"))
+
 			rt := &dynamic.Router{
 				Rule: `PathPrefix("/")`,
 				// "default" stands for the default rule syntax in Traefik v3, i.e. the v3 syntax.
 				RuleSyntax: "default",
 				Priority:   math.MinInt32,
 				Service:    "default-backend",
-				Observability: &dynamic.RouterObservabilityConfig{
-					Metadata: &dynamic.ObservabilityMetadata{
-						Ingress: &dynamic.KubernetesIngressMetadata{
-							Namespace:   ingress.Namespace,
-							IngressName: ingress.Name,
-							ServiceName: ingress.Spec.DefaultBackend.Service.Name,
-							ServicePort: portString(ingress.Spec.DefaultBackend.Service.Port),
-						},
-					},
-				},
+				Metadata: k8s.NewMetadata(
+					dynamic.MakeKubernetesRef(ingress, "/metadata/annotations"),
+					dynamic.MakeKubernetesRef(ingress, "/spec/defaultBackend"),
+				),
 			}
 
 			if rtConfig != nil && rtConfig.Router != nil {
 				rt.EntryPoints = rtConfig.Router.EntryPoints
 				rt.Middlewares = rtConfig.Router.Middlewares
 				rt.TLS = rtConfig.Router.TLS
-
-				if rtConfig.Router.Observability != nil {
-					rt.Observability.AccessLogs = rtConfig.Router.Observability.AccessLogs
-					rt.Observability.Metrics = rtConfig.Router.Observability.Metrics
-					rt.Observability.Tracing = rtConfig.Router.Observability.Tracing
-					rt.Observability.TraceVerbosity = rtConfig.Router.Observability.TraceVerbosity
-				}
+				rt.Observability = rtConfig.Router.Observability
+				rt.RespondingTimeouts = rtConfig.Router.RespondingTimeouts
 			}
 
 			p.applyRouterTransform(ctxIngress, rt, ingress)
@@ -374,12 +318,12 @@ func (p *Provider) loadConfigurationFromIngresses(ctx context.Context, client Cl
 
 		routers := map[string][]*dynamic.Router{}
 
-		for _, rule := range ingress.Spec.Rules {
+		for ri, rule := range ingress.Spec.Rules {
 			if rule.HTTP == nil {
 				continue
 			}
 
-			for _, pa := range rule.HTTP.Paths {
+			for pi, pa := range rule.HTTP.Paths {
 				if pa.Backend.Resource != nil {
 					// https://kubernetes.io/docs/concepts/services-networking/ingress/#resource-backend
 					logger.Error().Msg("Resource backends are not supported")
@@ -393,8 +337,11 @@ func (p *Provider) loadConfigurationFromIngresses(ctx context.Context, client Cl
 
 				serviceName := provider.Normalize(ingress.Namespace + "-" + pa.Backend.Service.Name + "-" + portString(pa.Backend.Service.Port))
 
-				if _, exists := conf.HTTP.Services[serviceName]; !exists {
-					service, err := p.loadService(client, ingress.Namespace, pa.Backend)
+				pathSource := fmt.Sprintf("/spec/rules/%d/http/paths/%d", ri, pi)
+
+				service, exists := conf.HTTP.Services[serviceName]
+				if !exists {
+					service, err = p.loadService(client, ingress.Namespace, pa.Backend)
 					if err != nil {
 						logger.Error().
 							Str("serviceName", pa.Backend.Service.Name).
@@ -415,7 +362,9 @@ func (p *Provider) loadConfigurationFromIngresses(ctx context.Context, client Cl
 					conf.HTTP.Services[serviceName] = service
 				}
 
-				rt, err := p.loadRouter(ingress, rule, pa, rtConfig, serviceName)
+				service.Metadata.Kubernetes.Sources.Add(dynamic.MakeKubernetesRef(ingress, pathSource+"/backend"))
+
+				rt, err := p.loadRouter(rule, pa, rtConfig, serviceName)
 				if err != nil {
 					logger.Error().Err(err).
 						Str("serviceName", pa.Backend.Service.Name).
@@ -423,6 +372,11 @@ func (p *Provider) loadConfigurationFromIngresses(ctx context.Context, client Cl
 						Msg("Skipping path.")
 					continue
 				}
+
+				rt.Metadata = k8s.NewMetadata(
+					dynamic.MakeKubernetesRef(ingress, "/metadata/annotations"),
+					dynamic.MakeKubernetesRef(ingress, pathSource),
+				)
 
 				p.applyRouterTransform(ctxIngress, rt, ingress)
 
@@ -460,6 +414,52 @@ func (p *Provider) loadConfigurationFromIngresses(ctx context.Context, client Cl
 	}
 
 	return conf
+}
+
+func (p *Provider) applyRouterTransform(ctx context.Context, rt *dynamic.Router, ingress *netv1.Ingress) {
+	if p.routerTransform == nil {
+		return
+	}
+
+	err := p.routerTransform.Apply(ctx, rt, ingress)
+	if err != nil {
+		log.Ctx(ctx).Error().Err(err).Msg("Apply router transform")
+	}
+}
+
+func (p *Provider) newK8sClient(ctx context.Context) (Client, error) {
+	_, err := labels.Parse(p.LabelSelector)
+	if err != nil {
+		return nil, fmt.Errorf("invalid ingress label selector: %q", p.LabelSelector)
+	}
+
+	logger := log.Ctx(ctx)
+
+	logger.Info().Msgf("ingress label selector is: %q", p.LabelSelector)
+
+	withEndpoint := ""
+	if p.Endpoint != "" {
+		withEndpoint = fmt.Sprintf(" with endpoint %v", p.Endpoint)
+	}
+
+	var clientset kclientset.Interface
+	switch {
+	case os.Getenv("KUBERNETES_SERVICE_HOST") != "" && os.Getenv("KUBERNETES_SERVICE_PORT") != "":
+		logger.Info().Msgf("Creating in-cluster Provider client%s", withEndpoint)
+		clientset, err = newInClusterClientset(p.Endpoint)
+	case os.Getenv("KUBECONFIG") != "":
+		logger.Info().Msgf("Creating cluster-external Provider client from KUBECONFIG %s", os.Getenv("KUBECONFIG"))
+		clientset, err = newExternalClusterClientsetFromFile(os.Getenv("KUBECONFIG"))
+	default:
+		logger.Info().Msgf("Creating cluster-external Provider client%s", withEndpoint)
+		clientset, err = newExternalClusterClientset(p.Endpoint, p.CertAuthFilePath, p.Token)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return NewClient(p, clientset), nil
 }
 
 func (p *Provider) updateIngressStatus(ing *netv1.Ingress, k8sClient Client, nodeIngressStatus []netv1.IngressLoadBalancerIngress) error {
@@ -520,9 +520,18 @@ func (p *Provider) updateIngressStatus(ing *netv1.Ingress, k8sClient Client, nod
 			})
 		}
 
-		for _, ip := range service.Spec.ExternalIPs {
+		if len(service.Spec.ExternalIPs) > 0 {
+			for _, ip := range service.Spec.ExternalIPs {
+				ingressStatus = append(ingressStatus, netv1.IngressLoadBalancerIngress{
+					IP:    ip,
+					Ports: ports,
+				})
+			}
+		} else if service.Spec.ClusterIP != "" && service.Spec.ClusterIP != "None" {
+			// The ClusterIP is published when the service has no externalIPs,
+			// because in some clusters the ClusterIP is routable.
 			ingressStatus = append(ingressStatus, netv1.IngressLoadBalancerIngress{
-				IP:    ip,
+				IP:    service.Spec.ClusterIP,
 				Ports: ports,
 			})
 		}
@@ -596,11 +605,13 @@ func (p *Provider) loadService(client Client, namespace string, backend netv1.In
 
 	var portName string
 	var portSpec corev1.ServicePort
+	var portIndex int
 	var match bool
-	for _, p := range service.Spec.Ports {
+	for i, p := range service.Spec.Ports {
 		if backend.Service.Port.Number == p.Port || (backend.Service.Port.Name == p.Name && len(p.Name) > 0) {
 			portName = p.Name
 			portSpec = p
+			portIndex = i
 			match = true
 			break
 		}
@@ -613,7 +624,16 @@ func (p *Provider) loadService(client Client, namespace string, backend netv1.In
 	lb := &dynamic.ServersLoadBalancer{}
 	lb.SetDefaults()
 
-	svc := &dynamic.Service{LoadBalancer: lb}
+	metadata := k8s.NewServiceMetadata(
+		dynamic.MakeKubernetesRef(service, "/metadata/annotations"),
+		dynamic.MakeKubernetesRef(service, fmt.Sprintf("/spec/ports/%d", portIndex)),
+	)
+	metadata.Kubernetes.ServicePort = portString(backend.Service.Port)
+
+	svc := &dynamic.Service{
+		LoadBalancer: lb,
+		Metadata:     metadata,
+	}
 
 	svcConfig, err := parseServiceConfig(service.Annotations)
 	if err != nil {
@@ -624,14 +644,21 @@ func (p *Provider) loadService(client Client, namespace string, backend netv1.In
 
 	if svcConfig != nil && svcConfig.Service != nil {
 		svc.LoadBalancer.Sticky = svcConfig.Service.Sticky
-		svc.Middlewares = svcConfig.Service.Middlewares
+
+		if len(svcConfig.Service.Middlewares) > 0 {
+			if !p.isCrossProviderNamespaceAllowed(namespace) {
+				return nil, fmt.Errorf("cross-provider middleware reference is not allowed from namespace %q", namespace)
+			}
+
+			svc.Middlewares = svcConfig.Service.Middlewares
+		}
 
 		if svcConfig.Service.PassHostHeader != nil {
 			svc.LoadBalancer.PassHostHeader = svcConfig.Service.PassHostHeader
 		}
 
 		if svcConfig.Service.ServersTransport != "" {
-			if p.CrossProviderNamespaces != nil && !slices.Contains(p.CrossProviderNamespaces, namespace) {
+			if !p.isCrossProviderNamespaceAllowed(namespace) {
 				return nil, fmt.Errorf("cross-provider serversTransport reference is not allowed from namespace %q", namespace)
 			}
 
@@ -716,8 +743,8 @@ func (p *Provider) loadService(client Client, namespace string, backend netv1.In
 	for _, endpointSlice := range endpointSlices {
 		var port int32
 		for _, p := range endpointSlice.Ports {
-			if portName == *p.Name {
-				port = *p.Port
+			if p.Name != nil && portName == *p.Name {
+				port = ptr.Deref(p.Port, 0)
 				break
 			}
 		}
@@ -752,19 +779,9 @@ func (p *Provider) loadService(client Client, namespace string, backend netv1.In
 	return svc, nil
 }
 
-func (p *Provider) loadRouter(ingress *netv1.Ingress, rule netv1.IngressRule, pa netv1.HTTPIngressPath, rtConfig *RouterConfig, serviceName string) (*dynamic.Router, error) {
+func (p *Provider) loadRouter(rule netv1.IngressRule, pa netv1.HTTPIngressPath, rtConfig *RouterConfig, serviceName string) (*dynamic.Router, error) {
 	rt := &dynamic.Router{
 		Service: serviceName,
-		Observability: &dynamic.RouterObservabilityConfig{
-			Metadata: &dynamic.ObservabilityMetadata{
-				Ingress: &dynamic.KubernetesIngressMetadata{
-					Namespace:   ingress.Namespace,
-					IngressName: ingress.Name,
-					ServiceName: pa.Backend.Service.Name,
-					ServicePort: portString(pa.Backend.Service.Port),
-				},
-			},
-		},
 	}
 
 	if rtConfig != nil && rtConfig.Router != nil {
@@ -773,13 +790,8 @@ func (p *Provider) loadRouter(ingress *netv1.Ingress, rule netv1.IngressRule, pa
 		rt.EntryPoints = rtConfig.Router.EntryPoints
 		rt.Middlewares = rtConfig.Router.Middlewares
 		rt.TLS = rtConfig.Router.TLS
-
-		if rtConfig.Router.Observability != nil {
-			rt.Observability.AccessLogs = rtConfig.Router.Observability.AccessLogs
-			rt.Observability.Metrics = rtConfig.Router.Observability.Metrics
-			rt.Observability.Tracing = rtConfig.Router.Observability.Tracing
-			rt.Observability.TraceVerbosity = rtConfig.Router.Observability.TraceVerbosity
-		}
+		rt.Observability = rtConfig.Router.Observability
+		rt.RespondingTimeouts = rtConfig.Router.RespondingTimeouts
 	}
 
 	var rules []string
@@ -847,10 +859,8 @@ func getCertificates(ctx context.Context, ingress *netv1.Ingress, k8sClient Clie
 			}
 
 			tlsConfigs[configKey] = &tls.CertAndStores{
-				Certificate: tls.Certificate{
-					CertFile: types.FileOrContent(cert),
-					KeyFile:  types.FileOrContent(key),
-				},
+				CertFile: types.FileOrContent(cert),
+				KeyFile:  types.FileOrContent(key),
 			}
 		}
 	}
@@ -1019,4 +1029,15 @@ func portString(port netv1.ServiceBackendPort) string {
 		return strconv.Itoa(int(port.Number))
 	}
 	return port.Name
+}
+
+// isCrossProviderNamespaceAllowed reports whether the given namespace is allowed to declare cross-provider references.
+// A nil CrossProviderNamespaces means the option is not set: every namespace is allowed.
+// A non-nil CrossProviderNamespaces pointing to an empty (or nil) slice means the option is set to an empty list: every namespace is rejected.
+func (p *Provider) isCrossProviderNamespaceAllowed(namespace string) bool {
+	if p.CrossProviderNamespaces == nil {
+		return true
+	}
+
+	return slices.Contains(*p.CrossProviderNamespaces, namespace)
 }

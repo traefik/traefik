@@ -134,18 +134,14 @@ func TestIsLoadBalancerIngressEquals(t *testing.T) {
 
 func TestClientIgnoresHelmOwnedSecrets(t *testing.T) {
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: "default",
-			Name:      "secret",
-		},
+		Namespace: "default",
+		Name:      "secret",
 	}
 	helmSecret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: "default",
-			Name:      "helm-secret",
-			Labels: map[string]string{
-				"owner": "helm",
-			},
+		Namespace: "default",
+		Name:      "helm-secret",
+		Labels: map[string]string{
+			"owner": "helm",
 		},
 	}
 
@@ -156,7 +152,7 @@ func TestClientIgnoresHelmOwnedSecrets(t *testing.T) {
 		GitVersion: "v1.19",
 	}
 
-	client := newClientImpl(kubeClient)
+	client := NewClient(&Provider{}, kubeClient)
 
 	stopCh := make(chan struct{})
 
@@ -190,13 +186,11 @@ func TestClientIgnoresHelmOwnedSecrets(t *testing.T) {
 
 func TestClientIgnoresEmptyEndpointSliceUpdates(t *testing.T) {
 	emptyEndpointSlice := &discoveryv1.EndpointSlice{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            "empty-endpointslice",
-			Namespace:       "test",
-			ResourceVersion: "1244",
-			Annotations: map[string]string{
-				"test-annotation": "_",
-			},
+		Name:            "empty-endpointslice",
+		Namespace:       "test",
+		ResourceVersion: "1244",
+		Annotations: map[string]string{
+			"test-annotation": "_",
 		},
 	}
 
@@ -205,12 +199,10 @@ func TestClientIgnoresEmptyEndpointSliceUpdates(t *testing.T) {
 	samplePortProtocol := corev1.ProtocolTCP
 	sampleAddressReady := true
 	filledEndpointSlice := &discoveryv1.EndpointSlice{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            "filled-endpointslice",
-			Namespace:       "test",
-			ResourceVersion: "1234",
-		},
-		AddressType: discoveryv1.AddressTypeIPv4,
+		Name:            "filled-endpointslice",
+		Namespace:       "test",
+		ResourceVersion: "1234",
+		AddressType:     discoveryv1.AddressTypeIPv4,
 		Endpoints: []discoveryv1.Endpoint{{
 			Addresses: []string{"10.13.37.1"},
 			Conditions: discoveryv1.EndpointConditions{
@@ -231,7 +223,7 @@ func TestClientIgnoresEmptyEndpointSliceUpdates(t *testing.T) {
 		GitVersion: "v1.19",
 	}
 
-	client := newClientImpl(kubeClient)
+	client := NewClient(&Provider{}, kubeClient)
 
 	stopCh := make(chan struct{})
 
@@ -313,4 +305,39 @@ func TestClientIgnoresEmptyEndpointSliceUpdates(t *testing.T) {
 		assert.Fail(t, "received more than one event")
 	case <-time.After(50 * time.Millisecond):
 	}
+}
+
+func TestClientSetsTypeMeta(t *testing.T) {
+	ingress := &netv1.Ingress{
+		Namespace: "default",
+		Name:      "ingress",
+	}
+	service := &corev1.Service{
+		Namespace: "default",
+		Name:      "service",
+	}
+
+	kubeClient := kubefake.NewClientset(ingress, service)
+
+	discovery, _ := kubeClient.Discovery().(*discoveryfake.FakeDiscovery)
+	discovery.FakedServerVersion = &kversion.Info{
+		GitVersion: "v1.19",
+	}
+
+	client := NewClient(&Provider{}, kubeClient)
+
+	stopCh := make(chan struct{})
+	t.Cleanup(func() { close(stopCh) })
+
+	_, err := client.WatchAll(nil, stopCh)
+	require.NoError(t, err)
+
+	ingresses := client.GetIngresses()
+	require.Len(t, ingresses, 1)
+	assert.Equal(t, netv1.SchemeGroupVersion.WithKind("Ingress"), ingresses[0].GetObjectKind().GroupVersionKind())
+
+	svc, found, err := client.GetService("default", "service")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, corev1.SchemeGroupVersion.WithKind("Service"), svc.GetObjectKind().GroupVersionKind())
 }

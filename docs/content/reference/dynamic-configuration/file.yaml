@@ -30,6 +30,9 @@ http:
         metrics: true
         tracing: true
         traceVerbosity: foobar
+      respondingTimeouts:
+        readTimeout: 42s
+        writeTimeout: 42s
     Router1:
       entryPoints:
         - foobar
@@ -58,6 +61,9 @@ http:
         metrics: true
         tracing: true
         traceVerbosity: foobar
+      respondingTimeouts:
+        readTimeout: 42s
+        writeTimeout: 42s
   services:
     Service01:
       failover:
@@ -120,6 +126,7 @@ http:
         service: foobar
         mirrorBody: true
         maxBodySize: 42
+        streamBody: true
         mirrors:
           - name: foobar
             percent: 42
@@ -163,6 +170,8 @@ http:
         maxResponseBodyBytes: 42
         memResponseBodyBytes: 42
         retryExpression: foobar
+        disableRequestBuffer: true
+        disableResponseBuffer: true
     Middleware04:
       chain:
         middlewares:
@@ -455,6 +464,8 @@ http:
         idleConnTimeout: 42s
         readIdleTimeout: 42s
         pingTimeout: 42s
+        readTimeout: 42s
+        writeTimeout: 42s
       disableHTTP2: true
       peerCertURI: foobar
       spiffe:
@@ -485,6 +496,8 @@ http:
         idleConnTimeout: 42s
         readIdleTimeout: 42s
         pingTimeout: 42s
+        readTimeout: 42s
+        writeTimeout: 42s
       disableHTTP2: true
       peerCertURI: foobar
       spiffe:

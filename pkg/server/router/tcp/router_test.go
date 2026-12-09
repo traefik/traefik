@@ -74,13 +74,11 @@ func Test_Routing(t *testing.T) {
 		for {
 			conn, err := tcpBackendListener.Accept()
 			if err != nil {
-				var opErr *net.OpError
-				if errors.As(err, &opErr) && opErr.Temporary() {
+				if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr.Temporary() {
 					continue
 				}
 
-				var urlErr *url.Error
-				if errors.As(err, &urlErr) && urlErr.Temporary() {
+				if urlErr, ok := errors.AsType[*url.Error](err); ok && urlErr.Temporary() {
 					continue
 				}
 
@@ -95,11 +93,10 @@ func Test_Routing(t *testing.T) {
 			buf := make([]byte, 100)
 			_, err = conn.Read(buf)
 
-			var opErr *net.OpError
 			if err == nil {
 				_, err = fmt.Fprint(conn, "TCP-CLIENT-FIRST")
 				require.NoError(t, err)
-			} else if errors.As(err, &opErr) && opErr.Timeout() {
+			} else if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr.Timeout() {
 				_, err = fmt.Fprint(conn, "TCP-SERVER-FIRST")
 				require.NoError(t, err)
 			}
@@ -155,14 +152,14 @@ func Test_Routing(t *testing.T) {
 			},
 		},
 		[]*traefiktls.CertAndStores{{
-			Certificate: traefiktls.Certificate{CertFile: types.FileOrContent(certPEM), KeyFile: types.FileOrContent(keyPEM)},
-			Stores:      []string{tlsalpn01.ACMETLS1Protocol},
+			CertFile: types.FileOrContent(certPEM), KeyFile: types.FileOrContent(keyPEM),
+			Stores: []string{tlsalpn01.ACMETLS1Protocol},
 		}})
 
 	middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
 
 	manager := NewManager(conf, serviceManager, middlewaresBuilder,
-		nil, nil, tlsManager, nil)
+		nil, nil, nil, tlsManager, nil)
 
 	type checkCase struct {
 		checkRouter
@@ -567,7 +564,7 @@ func Test_Routing(t *testing.T) {
 				router(dynConf)
 			}
 
-			router, err := manager.buildEntryPointHandler(t.Context(), dynConf.TCPRouters, dynConf.Routers, nil, nil)
+			router, err := manager.buildEntryPointHandler(t.Context(), "web", dynConf.TCPRouters, dynConf.Routers, nil, nil)
 			require.NoError(t, err)
 
 			if test.allowACMETLSPassthrough {

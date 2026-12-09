@@ -105,6 +105,15 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	m.storesConfig = stores
 	m.certs = certs
 
+	for name, config := range configs {
+		if len(config.CurvePreferences) > 0 && !hasPostQuantumCurve(config.CurvePreferences) {
+			log.Ctx(ctx).Warn().Msgf("TLS options %q: curvePreferences contains no post-quantum key exchange, "+
+				"connections using these options are exposed to \"harvest now, decrypt later\" attacks. "+
+				"Add X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 to curvePreferences, "+
+				"or remove curvePreferences to use the Go defaults, which include post-quantum hybrid key exchanges.", name)
+		}
+	}
+
 	if m.storesConfig == nil {
 		m.storesConfig = make(map[string]Store)
 	}
@@ -202,6 +211,18 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	if m.ocspStapler != nil {
 		m.ocspStapler.ForceStapleUpdates()
 	}
+}
+
+// hasPostQuantumCurve reports whether the given curve names contain a post-quantum hybrid key exchange.
+func hasPostQuantumCurve(curves []string) bool {
+	return slices.ContainsFunc(curves, func(curve string) bool {
+		switch CurveIDs[curve] {
+		case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024:
+			return true
+		default:
+			return false
+		}
+	})
 }
 
 // sanitizeDomains sanitizes the domain definition Main and SANS,

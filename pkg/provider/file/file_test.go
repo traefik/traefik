@@ -86,6 +86,47 @@ func TestTLSCertificateContent(t *testing.T) {
 	require.Equal(t, "CONTENT", configuration.TCP.ServersTransports["default"].TLS.RootCAs[0].String())
 }
 
+// TestTLSUnreadableCAFilesAreKept makes sure that a CA path that exists but cannot be read
+// is not dropped from the configuration. Dropping it would disable client authentication
+// (clientAuth.caFiles) or the pinned backend CAs (rootCAs) instead of failing closed.
+func TestTLSUnreadableCAFilesAreKept(t *testing.T) {
+	tempDir := t.TempDir()
+
+	fileTLS, err := createTempFile("./fixtures/toml/tls_file.cert", tempDir)
+	require.NoError(t, err)
+
+	// A directory exists (os.Stat succeeds) but os.ReadFile fails on it.
+	unreadable := filepath.Join(tempDir, "ca-dir")
+	require.NoError(t, os.Mkdir(unreadable, 0o755))
+
+	fileConfig, err := os.CreateTemp(tempDir, "temp*.toml")
+	require.NoError(t, err)
+
+	content := `
+[tls.options.mtls.clientAuth]
+  caFiles = ["` + unreadable + `", "` + fileTLS.Name() + `"]
+
+[http.serversTransports.default]
+  rootCAs = ["` + unreadable + `"]
+`
+
+	_, err = fileConfig.WriteString(content)
+	require.NoError(t, err)
+
+	provider := &Provider{Filename: fileConfig.Name()}
+	configuration, err := provider.buildConfiguration()
+	require.NoError(t, err)
+
+	caFiles := configuration.TLS.Options["mtls"].ClientAuth.CAFiles
+	require.Len(t, caFiles, 2)
+	assert.Equal(t, unreadable, caFiles[0].String())
+	assert.Equal(t, "CONTENT", caFiles[1].String())
+
+	httpRootCAs := configuration.HTTP.ServersTransports["default"].RootCAs
+	require.Len(t, httpRootCAs, 1)
+	assert.Equal(t, unreadable, httpRootCAs[0].String())
+}
+
 func TestErrorWhenEmptyConfig(t *testing.T) {
 	provider := &Provider{}
 	configChan := make(chan dynamic.Message)
@@ -104,6 +145,32 @@ func TestErrorWhenEmptyConfig(t *testing.T) {
 		t.Fatal("timeout while waiting for config")
 	case <-errorChan:
 	}
+}
+
+func TestBuildConfigurationErrorIncludesFilename(t *testing.T) {
+	tempDir := t.TempDir()
+
+	file, err := os.CreateTemp(tempDir, "temp*.yml")
+	require.NoError(t, err)
+
+	// passHostHeader is intentionally misindented to produce a YAML syntax error.
+	content := `
+http:
+  services:
+    Service01:
+      loadBalancer:
+        servers:
+          - url: "http://localhost:8000"
+       passHostHeader: true
+`
+	_, err = file.WriteString(content)
+	require.NoError(t, err)
+
+	provider := &Provider{Filename: file.Name()}
+
+	_, err = provider.buildConfiguration()
+	require.Error(t, err)
+	assert.ErrorContains(t, err, file.Name())
 }
 
 func TestProvideWithoutWatch(t *testing.T) {

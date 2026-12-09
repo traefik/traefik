@@ -102,8 +102,19 @@ test-integration:
 .PHONY: test-gateway-api-conformance
 #? test-gateway-api-conformance: Run the Gateway API conformance tests
 test-gateway-api-conformance: build-image-dirty
+	docker pull traefik/gateway-operator:latest
+	# The data plane image carries a fixed tag, and not latest, so that the pods
+	# the operator provisions keep the side loaded image instead of pulling the
+	# released Traefik over it.
+	docker tag traefik/traefik:latest traefik/traefik:conformance
 	# In case of a new Minor/Major version, the traefikVersion needs to be updated.
-	GOOS=$(GOOS) GOARCH=$(GOARCH) go test ./integration -v -tags gatewayAPIConformance -test.run GatewayAPIConformanceSuite -traefikVersion="v3.7" $(TESTFLAGS)
+	GOOS=$(GOOS) GOARCH=$(GOARCH) go test ./integration -v -tags gatewayAPIConformance -test.run GatewayAPIConformanceSuite -traefikVersion="v3.8" $(TESTFLAGS)
+
+.PHONY: test-gateway-api-conformance-merged
+#? test-gateway-api-conformance-merged: Run the Gateway API conformance tests against a single merged Traefik instance
+test-gateway-api-conformance-merged: build-image-dirty
+	# In case of a new Minor/Major version, the traefikVersion needs to be updated.
+	GOOS=$(GOOS) GOARCH=$(GOARCH) go test ./integration -v -tags gatewayAPIConformanceMerged -test.run GatewayAPIConformanceMergedSuite -traefikVersion="v3.8" $(TESTFLAGS)
 
 .PHONY: test-knative-conformance
 #? test-knative-conformance: Run the Knative conformance tests
@@ -139,6 +150,16 @@ validate-files:
 	$(CURDIR)/script/validate-vendor.sh
 	$(CURDIR)/script/validate-misspell.sh
 	$(CURDIR)/script/validate-shell-script.sh
+
+.PHONY: check-go-toolchain
+#? check-go-toolchain: Check that the Go toolchain pin is the latest patch
+check-go-toolchain:
+	$(CURDIR)/script/check-go-toolchain.sh
+
+.PHONY: update-go-toolchain
+#? update-go-toolchain: Pin the Go toolchain to the latest patch
+update-go-toolchain:
+	$(CURDIR)/script/check-go-toolchain.sh --fix
 
 .PHONY: validate
 #? validate: Validate code, docs, and vendor

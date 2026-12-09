@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -78,10 +79,8 @@ ZboOWVe3icTy64BT3OQhmg==
 
 func TestTLSInStore(t *testing.T) {
 	dynamicConfigs := []*CertAndStores{{
-		Certificate: Certificate{
-			CertFile: localhostCert,
-			KeyFile:  localhostKey,
-		},
+		CertFile: localhostCert,
+		KeyFile:  localhostKey,
 	}}
 
 	tlsManager := NewManager(nil)
@@ -95,10 +94,8 @@ func TestTLSInStore(t *testing.T) {
 
 func TestTLSInvalidStore(t *testing.T) {
 	dynamicConfigs := []*CertAndStores{{
-		Certificate: Certificate{
-			CertFile: localhostCert,
-			KeyFile:  localhostKey,
-		},
+		CertFile: localhostCert,
+		KeyFile:  localhostKey,
 	}}
 
 	tlsManager := NewManager(nil)
@@ -118,12 +115,36 @@ func TestTLSInvalidStore(t *testing.T) {
 	}
 }
 
+func TestManager_Get_invalidDefaultCertificate(t *testing.T) {
+	tlsManager := NewManager(nil)
+	tlsManager.UpdateConfigs(t.Context(),
+		map[string]Store{
+			"default": {
+				DefaultCertificate: &Certificate{
+					CertFile: "/wrong",
+					KeyFile:  "/wrong",
+				},
+			},
+		},
+		map[string]Options{"default": {}},
+		nil,
+	)
+
+	config, err := tlsManager.Get("default", "default")
+	require.NoError(t, err)
+
+	var cert *tls.Certificate
+	require.NotPanics(t, func() {
+		cert, err = config.GetCertificate(&tls.ClientHelloInfo{ServerName: "unknown.localhost"})
+	})
+	require.NoError(t, err)
+	assert.Nil(t, cert)
+}
+
 func TestManager_Get(t *testing.T) {
 	dynamicConfigs := []*CertAndStores{{
-		Certificate: Certificate{
-			CertFile: localhostCert,
-			KeyFile:  localhostKey,
-		},
+		CertFile: localhostCert,
+		KeyFile:  localhostKey,
 	}}
 
 	tlsConfigs := map[string]Options{
@@ -229,6 +250,12 @@ func TestClientAuth(t *testing.T) {
 		"ucat": {
 			ClientAuth: ClientAuth{ClientAuthType: "Unknown"},
 		},
+		"cadir": {
+			ClientAuth: ClientAuth{
+				// A path that exists but cannot be read as a file.
+				CAFiles: []types.FileOrContent{types.FileOrContent(t.TempDir())},
+			},
+		},
 	}
 
 	block, _ := pem.Decode([]byte(localhostCert))
@@ -301,6 +328,11 @@ func TestClientAuth(t *testing.T) {
 			tlsOptionsName:     "ravccwbca",
 			expectedClientAuth: tls.NoClientCert,
 			expectedError:      true,
+		},
+		{
+			desc:           "Unreadable CA file without ClientAuthType yields an error",
+			tlsOptionsName: "cadir",
+			expectedError:  true,
 		},
 	}
 
@@ -402,10 +434,8 @@ func TestManager_UpdateConfigs_OCSPConfig(t *testing.T) {
 
 	tlsManager.UpdateConfigs(testContext, nil, nil, []*CertAndStores{
 		{
-			Certificate: Certificate{
-				CertFile: certWithOCSPServer,
-				KeyFile:  certKey,
-			},
+			CertFile: certWithOCSPServer,
+			KeyFile:  certKey,
 		},
 	})
 
@@ -454,4 +484,115 @@ func TestManager_Get_DefaultValues(t *testing.T) {
 		tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
 		tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
 	}, config.CipherSuites)
+}
+
+func TestHasPostQuantumCurve(t *testing.T) {
+	testCases := []struct {
+		desc   string
+		curves []string
+		want   bool
+	}{
+		{
+			desc:   "classical curves only",
+			curves: []string{"CurveP521", "CurveP384", "X25519"},
+		},
+		{
+			desc:   "RFC names only",
+			curves: []string{"secp256r1", "x25519"},
+		},
+		{
+			desc:   "unknown curve",
+			curves: []string{"foobar"},
+		},
+		{
+			desc:   "X25519MLKEM768",
+			curves: []string{"X25519", "X25519MLKEM768"},
+			want:   true,
+		},
+		{
+			desc:   "SecP256r1MLKEM768 RFC name",
+			curves: []string{"secp256r1mlkem768"},
+			want:   true,
+		},
+		{
+			desc:   "SecP384r1MLKEM1024",
+			curves: []string{"CurveP384", "SecP384r1MLKEM1024"},
+			want:   true,
+		},
+		{
+			desc:   "MLKEM1024",
+			curves: []string{"MLKEM1024"},
+			want:   true,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, test.want, hasPostQuantumCurve(test.curves))
+		})
+	}
+}
+
+func TestManager_Get_PostQuantumCurvePreferences(t *testing.T) {
+	dynamicConfigs := []*CertAndStores{{
+		CertFile: localhostCert,
+		KeyFile:  localhostKey,
+	}}
+
+	testCases := []struct {
+		desc     string
+		curve    string
+		expected tls.CurveID
+	}{
+		{desc: "X25519MLKEM768", curve: "X25519MLKEM768", expected: tls.X25519MLKEM768},
+		{desc: "SecP256r1MLKEM768", curve: "SecP256r1MLKEM768", expected: tls.SecP256r1MLKEM768},
+		{desc: "SecP384r1MLKEM1024", curve: "SecP384r1MLKEM1024", expected: tls.SecP384r1MLKEM1024},
+		{desc: "MLKEM1024", curve: "MLKEM1024", expected: tls.MLKEM1024},
+		{desc: "mlkem1024", curve: "mlkem1024", expected: tls.MLKEM1024},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			tlsManager := NewManager(nil)
+			tlsManager.UpdateConfigs(t.Context(), nil, map[string]Options{
+				"default": {
+					MinVersion:       "VersionTLS13",
+					CurvePreferences: []string{test.curve},
+				},
+			}, dynamicConfigs)
+
+			serverConfig, err := tlsManager.Get("default", "default")
+			require.NoError(t, err)
+			assert.Equal(t, []tls.CurveID{test.expected}, serverConfig.CurvePreferences)
+
+			// A real handshake: a client that offers only this key exchange must agree on it.
+			roots := x509.NewCertPool()
+			require.True(t, roots.AppendCertsFromPEM([]byte(localhostCert)))
+
+			clientConn, serverConn := net.Pipe()
+			t.Cleanup(func() {
+				_ = clientConn.Close()
+				_ = serverConn.Close()
+			})
+
+			serverErr := make(chan error, 1)
+			go func() {
+				serverErr <- tls.Server(serverConn, serverConfig).HandshakeContext(t.Context())
+			}()
+
+			client := tls.Client(clientConn, &tls.Config{
+				ServerName:       "example.com",
+				RootCAs:          roots,
+				MinVersion:       tls.VersionTLS13,
+				CurvePreferences: []tls.CurveID{test.expected},
+			})
+			require.NoError(t, client.HandshakeContext(t.Context()))
+			require.NoError(t, <-serverErr)
+			assert.Equal(t, test.expected, client.ConnectionState().CurveID)
+		})
+	}
 }

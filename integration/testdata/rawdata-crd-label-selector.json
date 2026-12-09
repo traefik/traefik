@@ -13,6 +13,27 @@
 				"tracing": true,
 				"traceVerbosity": "minimal"
 			},
+			"metadata": {
+				"kubernetes": {
+					"primary": {
+						"group": "traefik.io",
+						"version": "v1alpha1",
+						"kind": "IngressRoute",
+						"namespace": "default",
+						"name": "api.route"
+					},
+					"sources": [
+						{
+							"group": "traefik.io",
+							"version": "v1alpha1",
+							"kind": "IngressRoute",
+							"namespace": "default",
+							"name": "api.route",
+							"path": "/spec/routes/0"
+						}
+					]
+				}
+			},
 			"status": "enabled",
 			"using": [
 				"web"
@@ -34,6 +55,27 @@
 				"tracing": true,
 				"traceVerbosity": "minimal"
 			},
+			"metadata": {
+				"kubernetes": {
+					"primary": {
+						"group": "traefik.io",
+						"version": "v1alpha1",
+						"kind": "IngressRoute",
+						"namespace": "default",
+						"name": "test.route"
+					},
+					"sources": [
+						{
+							"group": "traefik.io",
+							"version": "v1alpha1",
+							"kind": "IngressRoute",
+							"namespace": "default",
+							"name": "test.route",
+							"path": "/spec/routes/0"
+						}
+					]
+				}
+			},
 			"status": "enabled",
 			"using": [
 				"web"
@@ -54,10 +96,10 @@
 			"loadBalancer": {
 				"servers": [
 					{
-						"url": "http://10.42.0.3:80"
+						"url": "http://10.42.0.9:80"
 					},
 					{
-						"url": "http://10.42.0.5:80"
+						"url": "http://10.42.0.3:80"
 					}
 				],
 				"strategy": "wrr",
@@ -66,13 +108,41 @@
 					"flushInterval": "100ms"
 				}
 			},
+			"metadata": {
+				"kubernetes": {
+					"primary": {
+						"version": "v1",
+						"kind": "Service",
+						"namespace": "default",
+						"name": "whoami"
+					},
+					"sources": [
+						{
+							"version": "v1",
+							"kind": "Service",
+							"namespace": "default",
+							"name": "whoami",
+							"path": "/spec/ports/0"
+						},
+						{
+							"group": "traefik.io",
+							"version": "v1alpha1",
+							"kind": "IngressRoute",
+							"namespace": "default",
+							"name": "test.route",
+							"path": "/spec/routes/0/services/0"
+						}
+					],
+					"servicePort": "80"
+				}
+			},
 			"status": "enabled",
 			"usedBy": [
 				"default-test-route-6b204d94623b3df4370c@kubernetescrd"
 			],
 			"serverStatus": {
 				"http://10.42.0.3:80": "UP",
-				"http://10.42.0.5:80": "UP"
+				"http://10.42.0.9:80": "UP"
 			}
 		},
 		"noop@internal": {

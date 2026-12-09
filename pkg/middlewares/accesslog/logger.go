@@ -75,7 +75,7 @@ type Handler struct {
 }
 
 // NewHandler creates a new Handler.
-func NewHandler(ctx context.Context, config *otypes.AccessLog) (*Handler, error) {
+func NewHandler(ctx context.Context, config *otypes.AccessLog, hooks ...logrus.Hook) (*Handler, error) {
 	var file io.WriteCloser = noopCloser{os.Stdout}
 	if len(config.FilePath) > 0 {
 		f, err := openAccessLogFile(config.FilePath)
@@ -105,6 +105,10 @@ func NewHandler(ctx context.Context, config *otypes.AccessLog) (*Handler, error)
 		Formatter: formatter,
 		Hooks:     make(logrus.LevelHooks),
 		Level:     logrus.InfoLevel,
+	}
+
+	for _, hook := range hooks {
+		logger.Hooks.Add(hook)
 	}
 
 	if config.OTLP != nil {
@@ -204,14 +208,7 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, req *http.Request, next http
 		},
 	}
 
-	if metadata := observability.GetObservabilityMetadata(req.Context()); metadata != nil {
-		if metadata.Ingress != nil {
-			logDataTable.Core[KubernetesIngressNamespace] = metadata.Ingress.Namespace
-			logDataTable.Core[KubernetesIngressName] = metadata.Ingress.IngressName
-			logDataTable.Core[KubernetesServiceName] = metadata.Ingress.ServiceName
-			logDataTable.Core[KubernetesServicePort] = metadata.Ingress.ServicePort
-		}
-	}
+	addRouterMetadataFields(logDataTable.Core, observability.GetObservabilityMetadata(req.Context()))
 
 	if span := trace.SpanFromContext(req.Context()); span != nil {
 		spanContext := span.SpanContext()
@@ -281,6 +278,14 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, req *http.Request, next http
 		logDataTable.DownstreamResponse.status = capt.StatusCode()
 		logDataTable.DownstreamResponse.size = capt.ResponseSize()
 		logDataTable.Request.size = capt.RequestSize()
+
+		// Service-level metadata is written by the service handlers while the
+		// chain runs (the state container is shared by pointer via the request
+		// context). Read it once here so the fields reflect the backend the
+		// load balancer actually dispatched to.
+		if state := observability.GetServiceObservabilityState(reqWithDataTable.Context()); state != nil {
+			addServiceMetadataFields(core, state.Metadata)
+		}
 
 		if _, ok := core[ClientUsername]; !ok {
 			core[ClientUsername] = usernameIfPresent(reqWithDataTable.URL)
@@ -385,6 +390,16 @@ func (h *Handler) logTheRoundTrip(ctx context.Context, logDataTable *LogData) {
 	if h.config.OTLP != nil {
 		// If the logger is configured to use OpenTelemetry,
 		// we compute the log body with the formatter.
+		// The formatter reads the entry level and time, which logrus only sets when the log method is called.
+		// Setting them here avoids formatting a body with the zero values, and makes logrus reuse
+		// this timestamp, so the OTLP body and the regular output carry the same level and time.
+		entry.Level = logrus.InfoLevel
+
+		entry.Time = time.Now()
+		if t, ok := core[StartUTC].(time.Time); ok {
+			entry.Time = t
+		}
+
 		mBytes, err := h.logger.Formatter.Format(entry)
 		if err != nil {
 			message = fmt.Sprintf("Failed to format access log entry: %v", err)
