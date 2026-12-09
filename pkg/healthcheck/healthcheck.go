@@ -168,6 +168,26 @@ func (shc *ServiceHealthChecker) Launch(ctx context.Context) {
 	wg.Wait()
 }
 
+// MarkUnhealthy synchronizes an external unhealthy transition (such as passive health check removal)
+// with the active checker state, balancer, runtime info, and metrics.
+func (shc *ServiceHealthChecker) MarkUnhealthy(ctx context.Context, targetName string) {
+	shc.targetsMu.Lock()
+	defer shc.targetsMu.Unlock()
+
+	state := shc.findTargetStateLocked(targetName)
+	if state == nil {
+		shc.applyStatusValues(ctx, targetName, targetName, false)
+		return
+	}
+
+	state.status.up = false
+	state.status.failures = 0
+	state.status.passes = 0
+	state.generation++
+
+	shc.applyStatus(ctx, state.target, false)
+}
+
 func (shc *ServiceHealthChecker) healthcheck(ctx context.Context, healthy bool, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -306,26 +326,6 @@ func (shc *ServiceHealthChecker) handleHealthCheckResult(ctx context.Context, ta
 	shc.applyStatus(ctx, state.target, up)
 
 	return result, false
-}
-
-// MarkUnhealthy synchronizes an external unhealthy transition (such as passive health check removal)
-// with the active checker state, balancer, runtime info, and metrics.
-func (shc *ServiceHealthChecker) MarkUnhealthy(ctx context.Context, targetName string) {
-	shc.targetsMu.Lock()
-	defer shc.targetsMu.Unlock()
-
-	state := shc.findTargetStateLocked(targetName)
-	if state == nil {
-		shc.applyStatusValues(ctx, targetName, targetName, false)
-		return
-	}
-
-	state.status.up = false
-	state.status.failures = 0
-	state.status.passes = 0
-	state.generation++
-
-	shc.applyStatus(ctx, state.target, false)
 }
 
 func (shc *ServiceHealthChecker) findTargetStateLocked(targetName string) *targetState {
