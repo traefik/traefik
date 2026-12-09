@@ -1808,6 +1808,8 @@ func (p *Provider) getBackendAddresses(namespace string, ref gatev1.BackendRef) 
 			return nil, corev1.ServicePort{}, nil, fmt.Errorf("externalName services not allowed: %s/%s", namespace, ref.Name)
 		}
 
+		// When the ExternalName service has no port matching the backendRef port,
+		// the backendRef port is used instead of returning an error.
 		if svcPort == nil {
 			if len(service.Spec.Ports) > 0 {
 				log.Warn().Msgf("The port %d from the backendRef doesn't match with ports defined in the ExternalName service %s/%s", *ref.Port, namespace, ref.Name)
@@ -1815,7 +1817,7 @@ func (p *Provider) getBackendAddresses(namespace string, ref gatev1.BackendRef) 
 
 			svcPort = &corev1.ServicePort{
 				Port:     *ref.Port,
-				Protocol: corev1.ProtocolTCP,
+				Protocol: corev1.ProtocolTCP, // Kubernetes default protocol for a Service port.
 			}
 		}
 
