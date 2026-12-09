@@ -83,6 +83,12 @@ func GetKeyType(ctx context.Context, value string) certcrypto.KeyType {
 		return certcrypto.RSA4096
 	case "RSA8192":
 		return certcrypto.RSA8192
+	case "MLDSA44":
+		return certcrypto.MLDSA44
+	case "MLDSA65":
+		return certcrypto.MLDSA65
+	case "MLDSA87":
+		return certcrypto.MLDSA87
 	case "":
 		logger.Info().Msgf("The key type is empty. Use default key type %v.", certcrypto.RSA4096)
 		return certcrypto.RSA4096
