@@ -61,7 +61,10 @@ func (r *RoundTripperManager) Update(newConfigs map[string]*dynamic.ServersTrans
 		}
 
 		if !traefiktls.IsPostQuantumOnly(newConfig.MinVersion, newConfig.CurvePreferences) {
-			log.WithoutContext().Warnf("Servers transport %q: "+traefiktls.PostQuantumWarning, configName)
+			log.WithoutContext().Warnf("Servers transport %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", configName)
 		}
 
 		r.roundTrippers[configName] = rt
@@ -79,7 +82,10 @@ func (r *RoundTripperManager) Update(newConfigs map[string]*dynamic.ServersTrans
 		}
 
 		if !traefiktls.IsPostQuantumOnly(newConfig.MinVersion, newConfig.CurvePreferences) {
-			log.WithoutContext().Warnf("Servers transport %q: "+traefiktls.PostQuantumWarning, newConfigName)
+			log.WithoutContext().Warnf("Servers transport %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", newConfigName)
 		}
 
 		r.roundTrippers[newConfigName] = rt

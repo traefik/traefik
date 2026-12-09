@@ -27,12 +27,6 @@ const (
 	DefaultTLSStoreName = "default"
 )
 
-// PostQuantumWarning is the warning for the TLS settings that do not only allow post-quantum key exchanges.
-const PostQuantumWarning = "the connections can use a key exchange that is not post-quantum, " +
-	"and is exposed to \"harvest now, decrypt later\" attacks. " +
-	"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, " +
-	"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences."
-
 // DefaultTLSOptions the default TLS options.
 var DefaultTLSOptions = Options{
 	// ensure http2 enabled
@@ -87,7 +81,10 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 		}
 
 		if !IsPostQuantumOnly(config.MinVersion, config.CurvePreferences) {
-			log.FromContext(ctx).Warnf("TLS options %q: "+PostQuantumWarning, name)
+			log.FromContext(ctx).Warnf("TLS options %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", name)
 		}
 	}
 
