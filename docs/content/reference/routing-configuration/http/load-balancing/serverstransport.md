@@ -123,3 +123,28 @@ labels:
 | <a id="opt-spiffe" href="#opt-spiffe" title="#opt-spiffe">`spiffe`</a> | Defines the SPIFFE configuration. An empty `spiffe` section enables SPIFFE (that allows any SPIFFE ID).<br />It cannot be combined with `serverName`, `insecureSkipVerify`, `rootCAs`, `certificates`, and `peerCertURI`. |         | No       |
 | <a id="opt-spiffe-ids" href="#opt-spiffe-ids" title="#opt-spiffe-ids">`spiffe.ids`</a> | Defines the allowed SPIFFE IDs.<br />This takes precedence over the SPIFFE TrustDomain.                                                  | []      | No       |
 | <a id="opt-spiffe-trustDomain" href="#opt-spiffe-trustDomain" title="#opt-spiffe-trustDomain">`spiffe.trustDomain`</a> | Defines the SPIFFE trust domain.                                                                                                         | ""      | No       |
+
+## Invalid TLS Options
+
+By default, when the TLS options of a servers transport are invalid, for instance an unknown cipher suite or key exchange,
+Traefik logs an error and uses the default TLS configuration for this servers transport, which ignores all its TLS options.
+
+The [`core.strictServersTransports`](../../../install-configuration/configuration-options.md#opt-core-strictserverstransports) install configuration option disables this fallback:
+the routers using a service that references the invalid servers transport are in error, and are not built.
+
+```yaml tab="File (YAML)"
+## Install configuration
+core:
+  strictServersTransports: true
+```
+
+```toml tab="File (TOML)"
+## Install configuration
+[core]
+  strictServersTransports = true
+```
+
+```bash tab="CLI"
+## Install configuration
+--core.strictServersTransports=true
+```

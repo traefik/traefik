@@ -36,16 +36,19 @@ type TransportManager struct {
 	configs       map[string]*dynamic.ServersTransport
 	tlsConfigs    map[string]*tls.Config
 
-	spiffeX509Source SpiffeX509Source
+	spiffeX509Source        SpiffeX509Source
+	strictServersTransports bool
 }
 
 // NewTransportManager creates a new TransportManager.
-func NewTransportManager(spiffeX509Source SpiffeX509Source) *TransportManager {
+// When strictServersTransports is enabled, an invalid TLS configuration does not fall back on the default one.
+func NewTransportManager(spiffeX509Source SpiffeX509Source, strictServersTransports bool) *TransportManager {
 	return &TransportManager{
-		roundTrippers:    make(map[string]http.RoundTripper),
-		configs:          make(map[string]*dynamic.ServersTransport),
-		tlsConfigs:       make(map[string]*tls.Config),
-		spiffeX509Source: spiffeX509Source,
+		roundTrippers:           make(map[string]http.RoundTripper),
+		configs:                 make(map[string]*dynamic.ServersTransport),
+		tlsConfigs:              make(map[string]*tls.Config),
+		spiffeX509Source:        spiffeX509Source,
+		strictServersTransports: strictServersTransports,
 	}
 }
 
@@ -67,25 +70,7 @@ func (t *TransportManager) Update(newConfigs map[string]*dynamic.ServersTranspor
 			continue
 		}
 
-		var (
-			err       error
-			tlsConfig *tls.Config
-		)
-		if tlsConfig, err = t.createTLSConfig(newConfig); err != nil {
-			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, fallback on default TLS config", configName)
-		} else if !traefiktls.IsPostQuantumOnly(newConfig.MinVersion, newConfig.CurvePreferences) {
-			log.Warn().Msgf("Servers transport %q: the connections can use a key exchange that is not post-quantum, "+
-				"and is exposed to \"harvest now, decrypt later\" attacks. "+
-				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
-				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", configName)
-		}
-		t.tlsConfigs[configName] = tlsConfig
-
-		t.roundTrippers[configName], err = t.createRoundTripper(newConfig, tlsConfig)
-		if err != nil {
-			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s, fallback on default transport", configName)
-			t.roundTrippers[configName] = http.DefaultTransport
-		}
+		t.update(configName, newConfig)
 	}
 
 	for newConfigName, newConfig := range newConfigs {
@@ -93,25 +78,7 @@ func (t *TransportManager) Update(newConfigs map[string]*dynamic.ServersTranspor
 			continue
 		}
 
-		var (
-			err       error
-			tlsConfig *tls.Config
-		)
-		if tlsConfig, err = t.createTLSConfig(newConfig); err != nil {
-			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, fallback on default TLS config", newConfigName)
-		} else if !traefiktls.IsPostQuantumOnly(newConfig.MinVersion, newConfig.CurvePreferences) {
-			log.Warn().Msgf("Servers transport %q: the connections can use a key exchange that is not post-quantum, "+
-				"and is exposed to \"harvest now, decrypt later\" attacks. "+
-				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
-				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", newConfigName)
-		}
-		t.tlsConfigs[newConfigName] = tlsConfig
-
-		t.roundTrippers[newConfigName], err = t.createRoundTripper(newConfig, tlsConfig)
-		if err != nil {
-			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s, fallback on default transport", newConfigName)
-			t.roundTrippers[newConfigName] = http.DefaultTransport
-		}
+		t.update(newConfigName, newConfig)
 	}
 
 	t.configs = newConfigs
@@ -163,6 +130,37 @@ func (t *TransportManager) GetTLSConfig(name string) (*tls.Config, error) {
 	}
 
 	return nil, fmt.Errorf("tls config not found %s", name)
+}
+
+func (t *TransportManager) update(name string, cfg *dynamic.ServersTransport) {
+	tlsConfig, err := t.createTLSConfig(cfg)
+	switch {
+	case err != nil && t.strictServersTransports:
+		// Without a round tripper and a TLS configuration, the routers using this servers transport are in error,
+		// instead of contacting the backends without the configured TLS settings.
+		log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, the routers using it are in error", name)
+		delete(t.tlsConfigs, name)
+		delete(t.roundTrippers, name)
+		return
+
+	case err != nil:
+		log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, fallback on default TLS config", name)
+		log.Warn().Msgf("Servers transport %q: the fallback on the default TLS configuration ignores all its TLS settings. "+
+			"Set core.strictServersTransports to true to put the routers using it in error instead.", name)
+
+	case !traefiktls.IsPostQuantumOnly(cfg.MinVersion, cfg.CurvePreferences):
+		log.Warn().Msgf("Servers transport %q: the connections can use a key exchange that is not post-quantum, "+
+			"and is exposed to \"harvest now, decrypt later\" attacks. "+
+			"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+			"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", name)
+	}
+	t.tlsConfigs[name] = tlsConfig
+
+	t.roundTrippers[name], err = t.createRoundTripper(cfg, tlsConfig)
+	if err != nil {
+		log.Error().Err(err).Msgf("Could not configure HTTP Transport %s, fallback on default transport", name)
+		t.roundTrippers[name] = http.DefaultTransport
+	}
 }
 
 func (t *TransportManager) createTLSConfig(cfg *dynamic.ServersTransport) (*tls.Config, error) {

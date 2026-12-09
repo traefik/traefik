@@ -330,7 +330,7 @@ func TestHTTP3StickyBackendTransport(t *testing.T) {
 	backendURL, err := url.Parse(backend.URL)
 	require.NoError(t, err)
 
-	transportManager := service.NewTransportManager(nil)
+	transportManager := service.NewTransportManager(nil, false)
 	transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {}})
 
 	roundTripper, err := transportManager.GetRoundTripper("default@internal")
