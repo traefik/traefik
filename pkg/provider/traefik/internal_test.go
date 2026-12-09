@@ -240,6 +240,17 @@ func Test_createConfiguration(t *testing.T) {
 			},
 		},
 		{
+			desc: "servers_transport.json",
+			staticCfg: static.Configuration{
+				ServersTransport: &static.ServersTransport{
+					CipherSuites:     []string{"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"},
+					MinVersion:       "VersionTLS12",
+					MaxVersion:       "VersionTLS13",
+					CurvePreferences: []string{"X25519MLKEM768"},
+				},
+			},
+		},
+		{
 			desc: "redirection_with_protocol.json",
 			staticCfg: static.Configuration{
 				EntryPoints: map[string]*static.EntryPoint{

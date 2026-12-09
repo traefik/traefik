@@ -84,8 +84,8 @@ and `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` since Go 1.26.
 
 Setting [`curvePreferences`](../reference/routing-configuration/http/tls/tls-options.md#curve-preferences) replaces the default list.
 Go ignores the order of this list, and uses its own preference order.
-Traefik logs a warning when the list contains no post-quantum key exchange,
-because the connections using this TLS option are exposed to "harvest now, decrypt later".
+Traefik logs a warning for every TLS option that does not only allow TLS 1.3 and post-quantum key exchanges, including the default one,
+because the connections using it can be exposed to "harvest now, decrypt later".
 
 The following default TLS option only accepts clients that support a post-quantum hybrid key exchange,
 and refuses the other clients, including all the TLS 1.2 clients,
@@ -128,6 +128,7 @@ spec:
     - SecP384r1MLKEM1024
 ```
 
+As it only allows TLS 1.3 and post-quantum key exchanges, this TLS option does not log the warning.
 To apply it to some routers only, give this TLS option another name, and reference it from these routers.
 
 ### Check and Roll Out
@@ -159,11 +160,18 @@ As public certificate authorities do not issue ML-DSA certificates yet, they req
 
 ## Connections to the Backends
 
-Traefik connects to the backends over TLS with the Go defaults for the key exchange.
+By default, Traefik connects to the backends over TLS with the Go defaults for the key exchange.
 It offers the post-quantum hybrid key exchanges to the backends that support TLS 1.3,
-and the key exchange offered to the backends is not configurable.
+and falls back to a classical elliptic curve for the other backends, without any error.
 
-The [HTTP servers transport](../reference/routing-configuration/http/load-balancing/serverstransport.md) options still change the protection of these connections:
+Setting [`curvePreferences`](../reference/routing-configuration/http/load-balancing/serverstransport.md#opt-curvePreferences) in the HTTP servers transport replaces the default list, with the same values as the TLS options.
+The connections to a backend that supports none of the listed key exchanges fail.
+To only allow post-quantum key exchanges, also set `minVersion` to `VersionTLS13`.
+Otherwise, Traefik logs a warning, including for the default servers transport,
+which is configured in the [install configuration](../reference/install-configuration/configuration-options.md#opt-serverstransport-curvepreferences).
+The services that reference this servers transport are the only ones affected.
+
+The other [HTTP servers transport](../reference/routing-configuration/http/load-balancing/serverstransport.md) options still change the protection of these connections:
 
 - [`maxVersion`](../reference/routing-configuration/http/load-balancing/serverstransport.md#opt-maxVersion) set to `VersionTLS12` removes the post-quantum key exchange,
   and the connections to the backends use a classical key exchange.

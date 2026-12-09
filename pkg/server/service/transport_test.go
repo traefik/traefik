@@ -292,6 +292,14 @@ func TestInvalidTLSConfig(t *testing.T) {
 			},
 		},
 		{
+			desc: "invalid CurvePreferences",
+			transport: &dynamic.ServersTransport{
+				ServerName:       "example.com",
+				RootCAs:          []types.FileOrContent{types.FileOrContent(LocalhostCert)},
+				CurvePreferences: []string{"X25519MLKEM768", "X448"},
+			},
+		},
+		{
 			desc: "MinVersion above MaxVersion",
 			transport: &dynamic.ServersTransport{
 				ServerName: "example.com",
@@ -309,6 +317,123 @@ func TestInvalidTLSConfig(t *testing.T) {
 
 			// A nil TLSConfig means the configuration was invalid and the transport manager correctly ignored it.
 			assert.Nil(t, transportManager.tlsConfigs["test"])
+		})
+	}
+}
+
+func TestMinVersionOnly(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+	}))
+
+	cert, err := tls.X509KeyPair(LocalhostCert, LocalhostKey)
+	require.NoError(t, err)
+
+	srv.TLS = &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MaxVersion:   tls.VersionTLS12,
+	}
+	srv.StartTLS()
+	defer srv.Close()
+
+	transportManager := NewTransportManager(nil)
+	transportManager.Update(map[string]*dynamic.ServersTransport{
+		"test": {
+			ServerName: "example.com",
+			RootCAs:    []types.FileOrContent{types.FileOrContent(LocalhostCert)},
+			MinVersion: "VersionTLS13",
+		},
+	})
+
+	tlsConfig, err := transportManager.GetTLSConfig("test")
+	require.NoError(t, err)
+	require.NotNil(t, tlsConfig)
+	assert.Equal(t, uint16(tls.VersionTLS13), tlsConfig.MinVersion)
+
+	tr, err := transportManager.GetRoundTripper("test")
+	require.NoError(t, err)
+
+	// The backend only supports TLS 1.2, so the minimum version must refuse it.
+	client := http.Client{Transport: tr}
+	_, err = client.Get(srv.URL)
+	require.Error(t, err)
+}
+
+func TestCurvePreferences(t *testing.T) {
+	testCases := []struct {
+		desc             string
+		curvePreferences []string
+		serverCurves     []tls.CurveID
+		expectedCurve    tls.CurveID
+		expectError      bool
+	}{
+		{
+			desc:          "no curve preferences fall back to a classical key exchange",
+			serverCurves:  []tls.CurveID{tls.X25519},
+			expectedCurve: tls.X25519,
+		},
+		{
+			desc:             "post-quantum key exchange supported by the backend",
+			curvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			serverCurves:     []tls.CurveID{tls.SecP384r1MLKEM1024},
+			expectedCurve:    tls.SecP384r1MLKEM1024,
+		},
+		{
+			desc:             "pure post-quantum key exchange supported by the backend",
+			curvePreferences: []string{"MLKEM1024"},
+			serverCurves:     []tls.CurveID{tls.MLKEM1024},
+			expectedCurve:    tls.MLKEM1024,
+		},
+		{
+			desc:             "post-quantum key exchange not supported by the backend",
+			curvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			serverCurves:     []tls.CurveID{tls.X25519},
+			expectError:      true,
+		},
+	}
+
+	cert, err := tls.X509KeyPair(LocalhostCert, LocalhostKey)
+	require.NoError(t, err)
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var negotiatedCurve atomic.Uint32
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				negotiatedCurve.Store(uint32(req.TLS.CurveID))
+				rw.WriteHeader(http.StatusOK)
+			}))
+
+			srv.TLS = &tls.Config{
+				Certificates:     []tls.Certificate{cert},
+				CurvePreferences: test.serverCurves,
+			}
+			srv.StartTLS()
+			defer srv.Close()
+
+			transportManager := NewTransportManager(nil)
+			transportManager.Update(map[string]*dynamic.ServersTransport{
+				"test": {
+					ServerName:       "example.com",
+					RootCAs:          []types.FileOrContent{types.FileOrContent(LocalhostCert)},
+					CurvePreferences: test.curvePreferences,
+				},
+			})
+
+			tr, err := transportManager.GetRoundTripper("test")
+			require.NoError(t, err)
+
+			client := http.Client{Transport: tr}
+			resp, err := client.Get(srv.URL)
+			if test.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, test.expectedCurve, tls.CurveID(negotiatedCurve.Load()))
 		})
 	}
 }

@@ -225,8 +225,7 @@ See [CurveID](https://godoc.org/crypto/tls#CurveID) for more information.
     When the list contains only classical elliptic curves (`CurveP256`, `CurveP384`, `CurveP521`, `X25519`),
     connections use a key exchange that is exposed to "harvest now, decrypt later" attacks,
     where encrypted traffic recorded today is decrypted once quantum computers are available.
-    Traefik logs a warning when a TLS option sets `curvePreferences` without any post-quantum key exchange.
-    Unless a specific curve is required, do not set `curvePreferences`.
+    Traefik logs a warning for every TLS option that does not only allow TLS 1.3 and post-quantum key exchanges, including the default one.
     See [TLS Algorithms](../../../../security/tls-algorithms.md) for more information.
 
 The following options only accept clients that support a post-quantum hybrid key exchange,
@@ -238,6 +237,7 @@ and refuse the other clients, on all the routers that do not reference another T
 tls:
   options:
     default:
+      minVersion: VersionTLS13
       curvePreferences:
         - X25519MLKEM768
         - SecP256r1MLKEM768
@@ -249,8 +249,11 @@ tls:
 
 [tls.options]
   [tls.options.default]
+    minVersion = "VersionTLS13"
     curvePreferences = ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"]
 ```
+
+As it only allows TLS 1.3 and post-quantum key exchanges, this TLS option does not log the warning.
 
 ### Strict SNI Checking
 

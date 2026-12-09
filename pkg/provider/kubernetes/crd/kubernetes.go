@@ -569,6 +569,7 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 			CipherSuites:        cipherSuites,
 			MinVersion:          minVersion,
 			MaxVersion:          maxVersion,
+			CurvePreferences:    serversTransport.Spec.CurvePreferences,
 			DisableHTTP2:        serversTransport.Spec.DisableHTTP2,
 			MaxIdleConnsPerHost: serversTransport.Spec.MaxIdleConnsPerHost,
 			ForwardingTimeouts:  forwardingTimeout,

@@ -73,6 +73,11 @@ func (t *TransportManager) Update(newConfigs map[string]*dynamic.ServersTranspor
 		)
 		if tlsConfig, err = t.createTLSConfig(newConfig); err != nil {
 			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, fallback on default TLS config", configName)
+		} else if !traefiktls.IsPostQuantumOnly(newConfig.MinVersion, newConfig.CurvePreferences) {
+			log.Warn().Msgf("Servers transport %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", configName)
 		}
 		t.tlsConfigs[configName] = tlsConfig
 
@@ -94,6 +99,11 @@ func (t *TransportManager) Update(newConfigs map[string]*dynamic.ServersTranspor
 		)
 		if tlsConfig, err = t.createTLSConfig(newConfig); err != nil {
 			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, fallback on default TLS config", newConfigName)
+		} else if !traefiktls.IsPostQuantumOnly(newConfig.MinVersion, newConfig.CurvePreferences) {
+			log.Warn().Msgf("Servers transport %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", newConfigName)
 		}
 		t.tlsConfigs[newConfigName] = tlsConfig
 
@@ -170,7 +180,7 @@ func (t *TransportManager) createTLSConfig(cfg *dynamic.ServersTransport) (*tls.
 		config = tlsconfig.MTLSClientConfig(t.spiffeX509Source, t.spiffeX509Source, spiffeAuthorizer)
 	}
 
-	if cfg.InsecureSkipVerify || len(cfg.RootCAs) > 0 || len(cfg.ServerName) > 0 || len(cfg.Certificates) > 0 || cfg.PeerCertURI != "" || len(cfg.CipherSuites) > 0 || cfg.MaxVersion != "" || cfg.MinVersion != "" {
+	if cfg.InsecureSkipVerify || len(cfg.RootCAs) > 0 || len(cfg.ServerName) > 0 || len(cfg.Certificates) > 0 || cfg.PeerCertURI != "" || len(cfg.CipherSuites) > 0 || cfg.MaxVersion != "" || cfg.MinVersion != "" || len(cfg.CurvePreferences) > 0 {
 		if config != nil {
 			return nil, errors.New("TLS and SPIFFE configuration cannot be defined at the same time")
 		}
@@ -208,8 +218,17 @@ func (t *TransportManager) createTLSConfig(cfg *dynamic.ServersTransport) (*tls.
 			maxVersion = value
 		}
 
-		if minVersion > maxVersion {
+		if maxVersion != 0 && minVersion > maxVersion {
 			return nil, fmt.Errorf("TLS minimum version %s is above the maximum version %s", cfg.MinVersion, cfg.MaxVersion)
+		}
+
+		var curvePreferences []tls.CurveID
+		for _, curve := range cfg.CurvePreferences {
+			curveID, exists := traefiktls.CurveIDs[curve]
+			if !exists {
+				return nil, fmt.Errorf("invalid CurveID in curvePreferences: %s", curve)
+			}
+			curvePreferences = append(curvePreferences, curveID)
 		}
 
 		config = &tls.Config{
@@ -220,6 +239,7 @@ func (t *TransportManager) createTLSConfig(cfg *dynamic.ServersTransport) (*tls.
 			CipherSuites:       cipherSuites,
 			MinVersion:         minVersion,
 			MaxVersion:         maxVersion,
+			CurvePreferences:   curvePreferences,
 		}
 
 		if cfg.PeerCertURI != "" {
