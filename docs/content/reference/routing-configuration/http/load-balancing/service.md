@@ -321,6 +321,10 @@ Below are the available options for the health check mechanism:
 | <a id="opt-method" href="#opt-method" title="#opt-method">`method`</a> | Defines the HTTP method that will be used while connecting to the endpoint.                                                   | GET     | No       |
 | <a id="opt-status" href="#opt-status" title="#opt-status">`status`</a> | Defines the expected HTTP status code of the response to the health check request.                                            |         | No       |
 
+!!! note "Configuration Reloads"
+
+    The consecutive `fails` and `passes` counts are reset when the routing configuration is reloaded.
+
 ### Sticky Sessions
 
 When sticky sessions are enabled, a `Set-Cookie` header is set on the initial response to let the client know which server handles the first response.

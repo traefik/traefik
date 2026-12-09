@@ -70,14 +70,18 @@ func NewServiceTCPHealthChecker(ctx context.Context, config *dynamic.TCPServerHe
 	}
 
 	fails := config.Fails
-	if fails <= 0 {
+	if fails < 0 {
 		logger.Error().Msg("Health check fails smaller than one, default value will be used instead.")
+		fails = 1
+	} else if fails == 0 {
 		fails = 1
 	}
 
 	passes := config.Passes
-	if passes <= 0 {
+	if passes < 0 {
 		logger.Error().Msg("Health check passes smaller than one, default value will be used instead.")
+		passes = 1
+	} else if passes == 0 {
 		passes = 1
 	}
 

@@ -108,6 +108,10 @@ Below are the available options for the health check mechanism:
 | <a id="opt-fails" href="#opt-fails" title="#opt-fails">`fails`</a> | Defines the number of consecutive failures before considering the server unhealthy. | 1 | No |
 | <a id="opt-passes" href="#opt-passes" title="#opt-passes">`passes`</a> | Defines the number of consecutive successes before considering the server healthy again. | 1 | No |
 
+!!! note "Configuration Reloads"
+
+    The consecutive `fails` and `passes` counts are reset when the routing configuration is reloaded.
+
 ## Weighted Round Robin
 
 The Weighted Round Robin (alias `WRR`) load-balancer of services is in charge of balancing the connections between multiple services based on provided weights.

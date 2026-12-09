@@ -49,6 +49,13 @@ type target struct {
 	name      string
 }
 
+type targetState struct {
+	target     target
+	status     healthStatus
+	checking   bool
+	generation uint64
+}
+
 type ServiceHealthChecker struct {
 	balancer StatusSetter
 	info     *runtime.ServiceInfo
@@ -64,10 +71,8 @@ type ServiceHealthChecker struct {
 
 	client *http.Client
 
-	healthyTargets   chan target
-	unhealthyTargets chan target
-	targetsMu        sync.Mutex
-	targets          map[string]*healthStatus
+	targetsMu sync.Mutex
+	targets   map[string]*targetState
 
 	serviceName string
 }
@@ -101,14 +106,18 @@ func NewServiceHealthChecker(ctx context.Context, metrics metricsHealthCheck, co
 	}
 
 	fails := config.Fails
-	if fails <= 0 {
+	if fails < 0 {
 		logger.Error().Msg("Health check fails smaller than one, default value will be used instead.")
+		fails = 1
+	} else if fails == 0 {
 		fails = 1
 	}
 
 	passes := config.Passes
-	if passes <= 0 {
+	if passes < 0 {
 		logger.Error().Msg("Health check passes smaller than one, default value will be used instead.")
+		passes = 1
+	} else if passes == 0 {
 		passes = 1
 	}
 
@@ -122,16 +131,16 @@ func NewServiceHealthChecker(ctx context.Context, metrics metricsHealthCheck, co
 		}
 	}
 
-	healthyTargets := make(chan target, len(targets))
-	targetStatuses := make(map[string]*healthStatus, len(targets))
+	targetStates := make(map[string]*targetState, len(targets))
 	for name, targetURL := range targets {
-		healthyTargets <- target{
-			targetURL: targetURL,
-			name:      name,
+		targetStates[name] = &targetState{
+			target: target{
+				targetURL: targetURL,
+				name:      name,
+			},
+			status: healthStatus{up: true},
 		}
-		targetStatuses[name] = &healthStatus{up: true}
 	}
-	unhealthyTargets := make(chan target, len(targets))
 
 	return &ServiceHealthChecker{
 		balancer:          service,
@@ -142,9 +151,7 @@ func NewServiceHealthChecker(ctx context.Context, metrics metricsHealthCheck, co
 		timeout:           timeout,
 		fails:             fails,
 		passes:            passes,
-		healthyTargets:    healthyTargets,
-		unhealthyTargets:  unhealthyTargets,
-		targets:           targetStatuses,
+		targets:           targetStates,
 		serviceName:       serviceName,
 		client:            client,
 		metrics:           metrics,
@@ -152,12 +159,16 @@ func NewServiceHealthChecker(ctx context.Context, metrics metricsHealthCheck, co
 }
 
 func (shc *ServiceHealthChecker) Launch(ctx context.Context) {
-	go shc.healthcheck(ctx, shc.unhealthyTargets, shc.unhealthyInterval)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		shc.healthcheck(ctx, false, shc.unhealthyInterval)
+	})
 
-	shc.healthcheck(ctx, shc.healthyTargets, shc.interval)
+	shc.healthcheck(ctx, true, shc.interval)
+	wg.Wait()
 }
 
-func (shc *ServiceHealthChecker) healthcheck(ctx context.Context, targets chan target, interval time.Duration) {
+func (shc *ServiceHealthChecker) healthcheck(ctx context.Context, healthy bool, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -167,36 +178,33 @@ func (shc *ServiceHealthChecker) healthcheck(ctx context.Context, targets chan t
 			return
 
 		case <-ticker.C:
-			// We collect the targets to check once for all,
-			// to avoid rechecking a target that has been moved during the health check.
-			var targetsToCheck []target
-			hasMoreTargets := true
-			for hasMoreTargets {
-				select {
-				case <-ctx.Done():
-					return
-				case target := <-targets:
-					targetsToCheck = append(targetsToCheck, target)
-				default:
-					hasMoreTargets = false
-				}
-			}
+			// Snapshot targets matching this loop's state so a target moved during
+			// the tick is not checked again in the same pass.
+			targetNames := shc.snapshotTargetNames(healthy)
 
-			// Now we can check the targets.
-			for _, target := range targetsToCheck {
+			for _, name := range targetNames {
 				select {
 				case <-ctx.Done():
 					return
 				default:
+				}
+
+				target, generation, ok := shc.startCheck(name, healthy)
+				if !ok {
+					continue
 				}
 
 				if err := shc.executeHealthCheck(ctx, shc.config, target.targetURL); err != nil {
 					// The context is canceled when the dynamic configuration is refreshed.
 					if errors.Is(err, context.Canceled) {
+						shc.finishCheck(target.name)
 						return
 					}
 
-					result := shc.handleHealthCheckResult(ctx, target, false, targets)
+					result, ignored := shc.handleHealthCheckResult(ctx, target, generation, false)
+					if ignored {
+						continue
+					}
 
 					event := log.Ctx(ctx).Warn().
 						Str("targetURL", target.targetURL.String()).
@@ -213,7 +221,11 @@ func (shc *ServiceHealthChecker) healthcheck(ctx context.Context, targets chan t
 					continue
 				}
 
-				result := shc.handleHealthCheckResult(ctx, target, true, targets)
+				result, ignored := shc.handleHealthCheckResult(ctx, target, generation, true)
+				if ignored {
+					continue
+				}
+
 				if !result.update {
 					log.Ctx(ctx).Info().
 						Str("targetURL", target.targetURL.String()).
@@ -226,48 +238,140 @@ func (shc *ServiceHealthChecker) healthcheck(ctx context.Context, targets chan t
 	}
 }
 
-func (shc *ServiceHealthChecker) handleHealthCheckResult(ctx context.Context, target target, up bool, currentTargets chan target) healthStatusResult {
-	result := shc.observeTargetStatus(target.name, up)
-	if !result.update {
-		currentTargets <- target
-		return result
+func (shc *ServiceHealthChecker) snapshotTargetNames(healthy bool) []string {
+	shc.targetsMu.Lock()
+	defer shc.targetsMu.Unlock()
+
+	var names []string
+	for name, state := range shc.targets {
+		if state.status.up == healthy && !state.checking {
+			names = append(names, name)
+		}
 	}
 
-	shc.balancer.SetStatus(ctx, target.name, up)
-
-	statusStr := runtime.StatusDown
-	serverUpMetricValue := float64(0)
-	nextTargets := shc.unhealthyTargets
-	if up {
-		statusStr = runtime.StatusUp
-		serverUpMetricValue = float64(1)
-		nextTargets = shc.healthyTargets
-	}
-
-	nextTargets <- target
-	shc.info.UpdateServerStatus(target.targetURL.String(), statusStr)
-	shc.metrics.ServiceServerUpGauge().
-		With("service", shc.serviceName, "url", target.targetURL.String()).
-		Set(serverUpMetricValue)
-
-	return result
+	return names
 }
 
-func (shc *ServiceHealthChecker) observeTargetStatus(name string, up bool) healthStatusResult {
+func (shc *ServiceHealthChecker) startCheck(name string, healthy bool) (target, uint64, bool) {
+	shc.targetsMu.Lock()
+	defer shc.targetsMu.Unlock()
+
+	state := shc.targets[name]
+	if state == nil || state.checking || state.status.up != healthy {
+		return target{}, 0, false
+	}
+
+	state.checking = true
+	return state.target, state.generation, true
+}
+
+func (shc *ServiceHealthChecker) finishCheck(name string) {
+	shc.targetsMu.Lock()
+	defer shc.targetsMu.Unlock()
+
+	if state := shc.targets[name]; state != nil {
+		state.checking = false
+	}
+}
+
+func (shc *ServiceHealthChecker) handleHealthCheckResult(ctx context.Context, target target, generation uint64, up bool) (healthStatusResult, bool) {
 	shc.targetsMu.Lock()
 	defer shc.targetsMu.Unlock()
 
 	if shc.targets == nil {
-		shc.targets = make(map[string]*healthStatus)
+		shc.targets = make(map[string]*targetState)
 	}
 
-	status := shc.targets[name]
-	if status == nil {
-		status = &healthStatus{up: true}
-		shc.targets[name] = status
+	state := shc.targets[target.name]
+	if state == nil {
+		state = &targetState{
+			target: target,
+			status: healthStatus{up: true},
+		}
+		shc.targets[target.name] = state
 	}
 
-	return status.observe(up, shc.fails, shc.passes)
+	state.checking = false
+
+	// Ignore results from probes started before an external unhealthy transition.
+	if state.generation != generation {
+		return healthStatusResult{}, true
+	}
+
+	result := state.status.observe(up, shc.fails, shc.passes)
+	if !result.update {
+		return result, false
+	}
+
+	shc.applyStatus(ctx, state.target, up)
+
+	return result, false
+}
+
+// MarkUnhealthy synchronizes an external unhealthy transition (such as passive health check removal)
+// with the active checker state, balancer, runtime info, and metrics.
+func (shc *ServiceHealthChecker) MarkUnhealthy(ctx context.Context, targetName string) {
+	shc.targetsMu.Lock()
+	defer shc.targetsMu.Unlock()
+
+	state := shc.findTargetStateLocked(targetName)
+	if state == nil {
+		shc.applyStatusValues(ctx, targetName, targetName, false)
+		return
+	}
+
+	state.status.up = false
+	state.status.failures = 0
+	state.status.passes = 0
+	state.generation++
+
+	shc.applyStatus(ctx, state.target, false)
+}
+
+func (shc *ServiceHealthChecker) findTargetStateLocked(targetName string) *targetState {
+	if state := shc.targets[targetName]; state != nil {
+		return state
+	}
+
+	for _, state := range shc.targets {
+		if state.target.targetURL != nil && state.target.targetURL.String() == targetName {
+			return state
+		}
+	}
+
+	return nil
+}
+
+func (shc *ServiceHealthChecker) applyStatus(ctx context.Context, target target, up bool) {
+	targetURL := target.name
+	if target.targetURL != nil {
+		targetURL = target.targetURL.String()
+	}
+
+	shc.applyStatusValues(ctx, target.name, targetURL, up)
+}
+
+func (shc *ServiceHealthChecker) applyStatusValues(ctx context.Context, targetName, targetURL string, up bool) {
+	if shc.balancer != nil {
+		shc.balancer.SetStatus(ctx, targetName, up)
+	}
+
+	statusStr := runtime.StatusDown
+	serverUpMetricValue := float64(0)
+	if up {
+		statusStr = runtime.StatusUp
+		serverUpMetricValue = float64(1)
+	}
+
+	if shc.info != nil {
+		shc.info.UpdateServerStatus(targetURL, statusStr)
+	}
+
+	if shc.metrics != nil {
+		shc.metrics.ServiceServerUpGauge().
+			With("service", shc.serviceName, "url", targetURL).
+			Set(serverUpMetricValue)
+	}
 }
 
 func (shc *ServiceHealthChecker) executeHealthCheck(ctx context.Context, config *dynamic.ServerHealthCheck, target *url.URL) error {
@@ -406,9 +510,9 @@ type PassiveServiceHealthChecker struct {
 	balancer    StatusSetter
 	metrics     metricsHealthCheck
 
-	maxFailedAttempts    int
-	failureWindow        ptypes.Duration
-	hasActiveHealthCheck bool
+	maxFailedAttempts   int
+	failureWindow       ptypes.Duration
+	activeHealthChecker *ServiceHealthChecker
 
 	failuresMu sync.RWMutex
 	failures   map[string][]time.Time
@@ -417,15 +521,15 @@ type PassiveServiceHealthChecker struct {
 	timers      sync.Map
 }
 
-func NewPassiveHealthChecker(serviceName string, balancer StatusSetter, maxFailedAttempts int, failureWindow ptypes.Duration, hasActiveHealthCheck bool, metrics metricsHealthCheck) *PassiveServiceHealthChecker {
+func NewPassiveHealthChecker(serviceName string, balancer StatusSetter, maxFailedAttempts int, failureWindow ptypes.Duration, activeHealthChecker *ServiceHealthChecker, metrics metricsHealthCheck) *PassiveServiceHealthChecker {
 	return &PassiveServiceHealthChecker{
-		serviceName:          serviceName,
-		balancer:             balancer,
-		failures:             make(map[string][]time.Time),
-		maxFailedAttempts:    maxFailedAttempts,
-		failureWindow:        failureWindow,
-		hasActiveHealthCheck: hasActiveHealthCheck,
-		metrics:              metrics,
+		serviceName:         serviceName,
+		balancer:            balancer,
+		failures:            make(map[string][]time.Time),
+		maxFailedAttempts:   maxFailedAttempts,
+		failureWindow:       failureWindow,
+		activeHealthChecker: activeHealthChecker,
+		metrics:             metrics,
 	}
 }
 
@@ -471,14 +575,15 @@ func (p *PassiveServiceHealthChecker) WrapHandler(ctx context.Context, next http
 				return nil, nil
 			}
 
-			p.balancer.SetStatus(ctx, targetURL, false)
-			p.metrics.ServiceServerUpGauge().With("service", p.serviceName, "url", targetURL).Set(0)
-
-			// If the service has an active health check, the passive health checker should not reset the status.
-			// The active health check will handle the status updates.
-			if p.hasActiveHealthCheck {
+			// If the service has an active health check, synchronize the unhealthy
+			// transition with it and let active probes handle recovery.
+			if p.activeHealthChecker != nil {
+				p.activeHealthChecker.MarkUnhealthy(ctx, targetURL)
 				return nil, nil
 			}
+
+			p.balancer.SetStatus(ctx, targetURL, false)
+			p.metrics.ServiceServerUpGauge().With("service", p.serviceName, "url", targetURL).Set(0)
 
 			go func() {
 				timer := time.NewTimer(time.Duration(p.failureWindow))

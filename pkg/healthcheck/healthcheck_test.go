@@ -1,14 +1,17 @@
 package healthcheck
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	ptypes "github.com/traefik/paerser/types"
@@ -500,53 +503,410 @@ func TestServiceHealthChecker_handleHealthCheckResultThresholds(t *testing.T) {
 	t.Parallel()
 
 	targetURL := testhelpers.MustParseURL("http://127.0.0.1:8080")
+	healthTarget := target{targetURL: targetURL, name: "test"}
 
 	lb := &testLoadBalancer{RWMutex: &sync.RWMutex{}}
 	gauge := &testhelpers.CollectingGauge{}
 	serviceInfo := &runtime.ServiceInfo{}
 
 	hc := &ServiceHealthChecker{
-		balancer:         lb,
-		info:             serviceInfo,
-		metrics:          &MetricsMock{gauge},
-		serviceName:      "foobar",
-		fails:            2,
-		passes:           2,
-		healthyTargets:   make(chan target, 2),
-		unhealthyTargets: make(chan target, 2),
-		targets: map[string]*healthStatus{
-			"test": {up: true},
+		balancer:    lb,
+		info:        serviceInfo,
+		metrics:     &MetricsMock{gauge},
+		serviceName: "foobar",
+		fails:       2,
+		passes:      2,
+		targets: map[string]*targetState{
+			"test": {
+				target: healthTarget,
+				status: healthStatus{up: true},
+			},
 		},
 	}
 
-	currentTargets := make(chan target, 2)
-	healthTarget := target{targetURL: targetURL, name: "test"}
-
-	result := hc.handleHealthCheckResult(t.Context(), healthTarget, false, currentTargets)
+	result, ignored := hc.handleHealthCheckResult(t.Context(), healthTarget, 0, false)
+	assert.False(t, ignored)
 	assert.Equal(t, healthStatusResult{count: 1, threshold: 2}, result)
 	assert.Equal(t, 0, lb.numRemovedServers)
 	assert.Equal(t, 0, lb.numUpsertedServers)
 	assert.Empty(t, serviceInfo.GetAllStatus())
 
-	result = hc.handleHealthCheckResult(t.Context(), healthTarget, false, currentTargets)
+	result, ignored = hc.handleHealthCheckResult(t.Context(), healthTarget, 0, false)
+	assert.False(t, ignored)
 	assert.Equal(t, healthStatusResult{update: true, count: 2, threshold: 2}, result)
 	assert.Equal(t, 1, lb.numRemovedServers)
 	assert.Equal(t, 0, lb.numUpsertedServers)
 	assert.InDelta(t, float64(0), gauge.GaugeValue, delta)
 	assert.Equal(t, map[string]string{targetURL.String(): runtime.StatusDown}, serviceInfo.GetAllStatus())
 
-	result = hc.handleHealthCheckResult(t.Context(), healthTarget, true, currentTargets)
+	result, ignored = hc.handleHealthCheckResult(t.Context(), healthTarget, 0, true)
+	assert.False(t, ignored)
 	assert.Equal(t, healthStatusResult{count: 1, threshold: 2}, result)
 	assert.Equal(t, 1, lb.numRemovedServers)
 	assert.Equal(t, 0, lb.numUpsertedServers)
 	assert.Equal(t, map[string]string{targetURL.String(): runtime.StatusDown}, serviceInfo.GetAllStatus())
 
-	result = hc.handleHealthCheckResult(t.Context(), healthTarget, true, currentTargets)
+	result, ignored = hc.handleHealthCheckResult(t.Context(), healthTarget, 0, true)
+	assert.False(t, ignored)
 	assert.Equal(t, healthStatusResult{update: true, count: 2, threshold: 2}, result)
 	assert.Equal(t, 1, lb.numRemovedServers)
 	assert.Equal(t, 1, lb.numUpsertedServers)
 	assert.InDelta(t, float64(1), gauge.GaugeValue, delta)
 	assert.Equal(t, []string{"service", "foobar", "url", targetURL.String()}, gauge.LastLabelValues)
+	assert.Equal(t, map[string]string{targetURL.String(): runtime.StatusUp}, serviceInfo.GetAllStatus())
+}
+
+func TestNewServiceHealthChecker_thresholdLogging(t *testing.T) {
+	t.Parallel()
+
+	t.Run("zero values default quietly without error logs", func(t *testing.T) {
+		t.Parallel()
+
+		var logBuf bytes.Buffer
+		ctx := zerolog.New(&logBuf).WithContext(t.Context())
+
+		hc := NewServiceHealthChecker(ctx, nil, &dynamic.ServerHealthCheck{
+			Interval: dynamic.DefaultHealthCheckInterval,
+			Timeout:  dynamic.DefaultHealthCheckTimeout,
+		}, nil, nil, http.DefaultTransport, nil, "svc")
+
+		assert.Equal(t, 1, hc.fails)
+		assert.Equal(t, 1, hc.passes)
+		assert.Empty(t, logBuf.String())
+	})
+
+	t.Run("negative values log errors and fall back to one", func(t *testing.T) {
+		t.Parallel()
+
+		var logBuf bytes.Buffer
+		ctx := zerolog.New(&logBuf).WithContext(t.Context())
+
+		hc := NewServiceHealthChecker(ctx, nil, &dynamic.ServerHealthCheck{
+			Interval: dynamic.DefaultHealthCheckInterval,
+			Timeout:  dynamic.DefaultHealthCheckTimeout,
+			Fails:    -1,
+			Passes:   -2,
+		}, nil, nil, http.DefaultTransport, nil, "svc")
+
+		assert.Equal(t, 1, hc.fails)
+		assert.Equal(t, 1, hc.passes)
+		assert.Contains(t, logBuf.String(), "Health check fails smaller than one")
+		assert.Contains(t, logBuf.String(), "Health check passes smaller than one")
+	})
+}
+
+func TestPassiveAndActiveHealthCheck(t *testing.T) {
+	t.Parallel()
+
+	t.Run("passive removal requires consecutive active passes and failure resets count", func(t *testing.T) {
+		t.Parallel()
+
+		targetURL := testhelpers.MustParseURL("http://127.0.0.1:8080")
+		lb := &testLoadBalancer{RWMutex: &sync.RWMutex{}}
+		gauge := &testhelpers.CollectingGauge{}
+		serviceInfo := &runtime.ServiceInfo{}
+		serviceInfo.UpdateServerStatus(targetURL.String(), runtime.StatusUp)
+
+		active := NewServiceHealthChecker(
+			t.Context(),
+			&MetricsMock{gauge},
+			&dynamic.ServerHealthCheck{
+				Path:     "/health",
+				Interval: ptypes.Duration(time.Second),
+				Timeout:  ptypes.Duration(time.Second),
+				Fails:    2,
+				Passes:   3,
+			},
+			lb,
+			serviceInfo,
+			http.DefaultTransport,
+			map[string]*url.URL{targetURL.String(): targetURL},
+			"foobar",
+		)
+		passive := NewPassiveHealthChecker("foobar", lb, 1, ptypes.Duration(50*time.Millisecond), active, &MetricsMock{gauge})
+
+		failingHandler := passive.WrapHandler(t.Context(), http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			rw.WriteHeader(http.StatusInternalServerError)
+		}), targetURL.String())
+
+		failingHandler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+
+		assert.Equal(t, 1, lb.numRemovedServers)
+		assert.Equal(t, 0, lb.numUpsertedServers)
+		assert.InDelta(t, float64(0), gauge.GaugeValue, delta)
+		assert.Equal(t, map[string]string{targetURL.String(): runtime.StatusDown}, serviceInfo.GetAllStatus())
+
+		runActiveProbe := func(up bool) (healthStatusResult, bool) {
+			t.Helper()
+			tgt, gen, ok := active.startCheck(targetURL.String(), false)
+			require.True(t, ok)
+			return active.handleHealthCheckResult(t.Context(), tgt, gen, up)
+		}
+
+		res, ignored := runActiveProbe(true)
+		assert.False(t, ignored)
+		assert.Equal(t, healthStatusResult{count: 1, threshold: 3}, res)
+		assert.Equal(t, 0, lb.numUpsertedServers)
+
+		res, ignored = runActiveProbe(true)
+		assert.False(t, ignored)
+		assert.Equal(t, healthStatusResult{count: 2, threshold: 3}, res)
+		assert.Equal(t, 0, lb.numUpsertedServers)
+
+		// A failure resets the consecutive pass counter.
+		res, ignored = runActiveProbe(false)
+		assert.False(t, ignored)
+		assert.Equal(t, healthStatusResult{update: true}, res)
+		assert.Equal(t, 0, lb.numUpsertedServers)
+		assert.Equal(t, map[string]string{targetURL.String(): runtime.StatusDown}, serviceInfo.GetAllStatus())
+
+		res, ignored = runActiveProbe(true)
+		assert.False(t, ignored)
+		assert.Equal(t, healthStatusResult{count: 1, threshold: 3}, res)
+		assert.Equal(t, 0, lb.numUpsertedServers)
+
+		res, ignored = runActiveProbe(true)
+		assert.False(t, ignored)
+		assert.Equal(t, healthStatusResult{count: 2, threshold: 3}, res)
+		assert.Equal(t, 0, lb.numUpsertedServers)
+
+		res, ignored = runActiveProbe(true)
+		assert.False(t, ignored)
+		assert.Equal(t, healthStatusResult{update: true, count: 3, threshold: 3}, res)
+		assert.Equal(t, 1, lb.numUpsertedServers)
+		assert.InDelta(t, float64(1), gauge.GaugeValue, delta)
+		assert.Equal(t, map[string]string{targetURL.String(): runtime.StatusUp}, serviceInfo.GetAllStatus())
+	})
+
+	t.Run("default passes=1 restores on first active success after passive removal", func(t *testing.T) {
+		t.Parallel()
+
+		targetURL := testhelpers.MustParseURL("http://127.0.0.1:8080")
+		lb := &testLoadBalancer{RWMutex: &sync.RWMutex{}}
+		gauge := &testhelpers.CollectingGauge{}
+		serviceInfo := &runtime.ServiceInfo{}
+
+		active := NewServiceHealthChecker(
+			t.Context(),
+			&MetricsMock{gauge},
+			&dynamic.ServerHealthCheck{
+				Path:     "/health",
+				Interval: ptypes.Duration(time.Second),
+				Timeout:  ptypes.Duration(time.Second),
+			},
+			lb,
+			serviceInfo,
+			http.DefaultTransport,
+			map[string]*url.URL{targetURL.String(): targetURL},
+			"foobar",
+		)
+		passive := NewPassiveHealthChecker("foobar", lb, 1, ptypes.Duration(50*time.Millisecond), active, &MetricsMock{gauge})
+
+		failingHandler := passive.WrapHandler(t.Context(), http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			rw.WriteHeader(http.StatusInternalServerError)
+		}), targetURL.String())
+
+		failingHandler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+		assert.Equal(t, 1, lb.numRemovedServers)
+		assert.Equal(t, 0, lb.numUpsertedServers)
+
+		tgt, gen, ok := active.startCheck(targetURL.String(), false)
+		require.True(t, ok)
+
+		res, ignored := active.handleHealthCheckResult(t.Context(), tgt, gen, true)
+		assert.False(t, ignored)
+		assert.Equal(t, healthStatusResult{update: true, count: 1, threshold: 1}, res)
+		assert.Equal(t, 1, lb.numUpsertedServers)
+		assert.InDelta(t, float64(1), gauge.GaugeValue, delta)
+		assert.Equal(t, map[string]string{targetURL.String(): runtime.StatusUp}, serviceInfo.GetAllStatus())
+	})
+
+	t.Run("passive-only restores after failure window without active health check", func(t *testing.T) {
+		t.Parallel()
+
+		targetURL := "http://127.0.0.1:8080"
+		lb := &testLoadBalancer{
+			RWMutex: &sync.RWMutex{},
+			eventCh: make(chan struct{}, 4),
+		}
+		gauge := &syncGauge{}
+		passive := NewPassiveHealthChecker("foobar", lb, 1, ptypes.Duration(30*time.Millisecond), nil, &MetricsMock{gauge})
+
+		failingHandler := passive.WrapHandler(t.Context(), http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			rw.WriteHeader(http.StatusInternalServerError)
+		}), targetURL)
+
+		failingHandler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+
+		select {
+		case <-lb.eventCh:
+		case <-time.After(time.Second):
+			t.Fatal("timeout waiting for passive removal")
+		}
+
+		select {
+		case <-lb.eventCh:
+		case <-time.After(time.Second):
+			t.Fatal("timeout waiting for passive recovery")
+		}
+
+		lb.RLock()
+		removed := lb.numRemovedServers
+		upserted := lb.numUpsertedServers
+		lb.RUnlock()
+
+		assert.Equal(t, 1, removed)
+		assert.Equal(t, 1, upserted)
+		require.Eventually(t, func() bool {
+			return gauge.Value() == 1
+		}, time.Second, 5*time.Millisecond)
+	})
+
+	t.Run("stale in-flight active probe does not restore backend removed by passive check", func(t *testing.T) {
+		t.Parallel()
+
+		targetURL := testhelpers.MustParseURL("http://127.0.0.1:8080")
+		lb := &testLoadBalancer{RWMutex: &sync.RWMutex{}}
+		gauge := &testhelpers.CollectingGauge{}
+		serviceInfo := &runtime.ServiceInfo{}
+
+		active := NewServiceHealthChecker(
+			t.Context(),
+			&MetricsMock{gauge},
+			&dynamic.ServerHealthCheck{
+				Path:     "/health",
+				Interval: ptypes.Duration(time.Second),
+				Timeout:  ptypes.Duration(time.Second),
+				Passes:   2,
+			},
+			lb,
+			serviceInfo,
+			http.DefaultTransport,
+			map[string]*url.URL{targetURL.String(): targetURL},
+			"foobar",
+		)
+		passive := NewPassiveHealthChecker("foobar", lb, 1, ptypes.Duration(50*time.Millisecond), active, &MetricsMock{gauge})
+
+		// Start an active probe while the target is still healthy.
+		staleTarget, staleGen, ok := active.startCheck(targetURL.String(), true)
+		require.True(t, ok)
+
+		// Passive health check removes the target while the active probe is in flight.
+		failingHandler := passive.WrapHandler(t.Context(), http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			rw.WriteHeader(http.StatusInternalServerError)
+		}), targetURL.String())
+		failingHandler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+
+		assert.Equal(t, 1, lb.numRemovedServers)
+		assert.Equal(t, 0, lb.numUpsertedServers)
+		assert.Equal(t, map[string]string{targetURL.String(): runtime.StatusDown}, serviceInfo.GetAllStatus())
+
+		// The stale probe completes successfully, but must be ignored.
+		_, ignored := active.handleHealthCheckResult(t.Context(), staleTarget, staleGen, true)
+		assert.True(t, ignored)
+		assert.Equal(t, 0, lb.numUpsertedServers)
+		assert.InDelta(t, float64(0), gauge.GaugeValue, delta)
+		assert.Equal(t, map[string]string{targetURL.String(): runtime.StatusDown}, serviceInfo.GetAllStatus())
+
+		// Fresh probes after passive removal still need full passes=2 consecutive successes.
+		tgt, gen, ok := active.startCheck(targetURL.String(), false)
+		require.True(t, ok)
+		res, ignored := active.handleHealthCheckResult(t.Context(), tgt, gen, true)
+		assert.False(t, ignored)
+		assert.Equal(t, healthStatusResult{count: 1, threshold: 2}, res)
+		assert.Equal(t, 0, lb.numUpsertedServers)
+
+		tgt, gen, ok = active.startCheck(targetURL.String(), false)
+		require.True(t, ok)
+		res, ignored = active.handleHealthCheckResult(t.Context(), tgt, gen, true)
+		assert.False(t, ignored)
+		assert.Equal(t, healthStatusResult{update: true, count: 2, threshold: 2}, res)
+		assert.Equal(t, 1, lb.numUpsertedServers)
+		assert.InDelta(t, float64(1), gauge.GaugeValue, delta)
+		assert.Equal(t, map[string]string{targetURL.String(): runtime.StatusUp}, serviceInfo.GetAllStatus())
+	})
+}
+
+func TestPassiveAndActiveHealthCheck_concurrent(t *testing.T) {
+	t.Parallel()
+
+	var healthy atomic.Bool
+	healthy.Store(true)
+
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		if healthy.Load() {
+			rw.WriteHeader(http.StatusOK)
+			return
+		}
+		rw.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(server.Close)
+
+	targetURL := testhelpers.MustParseURL(server.URL)
+	lb := &testLoadBalancer{RWMutex: &sync.RWMutex{}}
+	gauge := &testhelpers.CollectingGauge{}
+	serviceInfo := &runtime.ServiceInfo{}
+	serviceInfo.UpdateServerStatus(targetURL.String(), runtime.StatusUp)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	active := NewServiceHealthChecker(
+		ctx,
+		&MetricsMock{gauge},
+		&dynamic.ServerHealthCheck{
+			Path:              "/health",
+			Interval:          ptypes.Duration(10 * time.Millisecond),
+			UnhealthyInterval: new(ptypes.Duration(10 * time.Millisecond)),
+			Timeout:           ptypes.Duration(200 * time.Millisecond),
+			Fails:             2,
+			Passes:            3,
+		},
+		lb,
+		serviceInfo,
+		http.DefaultTransport,
+		map[string]*url.URL{targetURL.String(): targetURL},
+		"foobar",
+	)
+	passive := NewPassiveHealthChecker("foobar", lb, 1, ptypes.Duration(50*time.Millisecond), active, &MetricsMock{gauge})
+
+	failingHandler := passive.WrapHandler(ctx, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(http.StatusInternalServerError)
+	}), targetURL.String())
+
+	var activeWG sync.WaitGroup
+	activeWG.Go(func() {
+		active.Launch(ctx)
+	})
+
+	// Concurrently drive passive removals while active health checks run.
+	var passiveWG sync.WaitGroup
+	for range 4 {
+		passiveWG.Go(func() {
+			for range 10 {
+				failingHandler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+				time.Sleep(5 * time.Millisecond)
+			}
+		})
+	}
+	passiveWG.Wait()
+
+	// Once passive failures stop and the backend stays healthy, active probes must converge status to UP.
+	require.Eventually(t, func() bool {
+		return serviceInfo.GetAllStatus()[targetURL.String()] == runtime.StatusUp
+	}, 2*time.Second, 10*time.Millisecond)
+
+	cancel()
+	activeWG.Wait()
+
+	lb.RLock()
+	removed := lb.numRemovedServers
+	upserted := lb.numUpsertedServers
+	lb.RUnlock()
+
+	assert.Positive(t, removed)
+	assert.Positive(t, upserted)
+	assert.InDelta(t, float64(1), gauge.GaugeValue, delta)
 	assert.Equal(t, map[string]string{targetURL.String(): runtime.StatusUp}, serviceInfo.GetAllStatus())
 }
 

@@ -1,6 +1,7 @@
 package healthcheck
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -135,6 +137,45 @@ func TestNewServiceTCPHealthChecker(t *testing.T) {
 			assert.Equal(t, test.expectedPasses, healthChecker.passes)
 		})
 	}
+}
+
+func TestNewServiceTCPHealthChecker_thresholdLogging(t *testing.T) {
+	t.Parallel()
+
+	t.Run("zero values default quietly without error logs", func(t *testing.T) {
+		t.Parallel()
+
+		var logBuf bytes.Buffer
+		ctx := zerolog.New(&logBuf).WithContext(t.Context())
+
+		hc := NewServiceTCPHealthChecker(ctx, &dynamic.TCPServerHealthCheck{
+			Interval: dynamic.DefaultHealthCheckInterval,
+			Timeout:  dynamic.DefaultHealthCheckTimeout,
+		}, nil, nil, nil, "svc")
+
+		assert.Equal(t, 1, hc.fails)
+		assert.Equal(t, 1, hc.passes)
+		assert.Empty(t, logBuf.String())
+	})
+
+	t.Run("negative values log errors and fall back to one", func(t *testing.T) {
+		t.Parallel()
+
+		var logBuf bytes.Buffer
+		ctx := zerolog.New(&logBuf).WithContext(t.Context())
+
+		hc := NewServiceTCPHealthChecker(ctx, &dynamic.TCPServerHealthCheck{
+			Interval: dynamic.DefaultHealthCheckInterval,
+			Timeout:  dynamic.DefaultHealthCheckTimeout,
+			Fails:    -1,
+			Passes:   -2,
+		}, nil, nil, nil, "svc")
+
+		assert.Equal(t, 1, hc.fails)
+		assert.Equal(t, 1, hc.passes)
+		assert.Contains(t, logBuf.String(), "Health check fails smaller than one")
+		assert.Contains(t, logBuf.String(), "Health check passes smaller than one")
+	})
 }
 
 func TestServiceTCPHealthChecker_executeHealthCheck_connection(t *testing.T) {
