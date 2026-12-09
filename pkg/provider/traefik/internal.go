@@ -355,6 +355,10 @@ func (i *Provider) serverTransport(cfg *dynamic.Configuration) {
 		InsecureSkipVerify:  i.staticCfg.ServersTransport.InsecureSkipVerify,
 		RootCAs:             i.staticCfg.ServersTransport.RootCAs,
 		MaxIdleConnsPerHost: i.staticCfg.ServersTransport.MaxIdleConnsPerHost,
+		CipherSuites:        i.staticCfg.ServersTransport.CipherSuites,
+		MinVersion:          i.staticCfg.ServersTransport.MinVersion,
+		MaxVersion:          i.staticCfg.ServersTransport.MaxVersion,
+		CurvePreferences:    i.staticCfg.ServersTransport.CurvePreferences,
 	}
 
 	if i.staticCfg.ServersTransport.ForwardingTimeouts != nil {

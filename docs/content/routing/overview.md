@@ -330,6 +330,38 @@ serversTransport:
     The default value of `maxIdleConnsPerHost` is 2, and the zero value is the fallback to the default (2).
     If you want to disable connection reuse, set `maxIdleConnsPerHost` to -1.
 
+### `cipherSuites`, `minVersion`, `maxVersion` and `curvePreferences`
+
+_Optional_
+
+These options configure the TLS connections to the servers,
+as in the [servers transport](./services/index.md#serverstransport_1) of the dynamic configuration.
+
+The following configuration only connects to the servers that support TLS 1.3 and a post-quantum hybrid key exchange:
+
+```yaml tab="File (YAML)"
+## Static configuration
+serversTransport:
+  minVersion: VersionTLS13
+  curvePreferences:
+    - X25519MLKEM768
+    - SecP256r1MLKEM768
+    - SecP384r1MLKEM1024
+```
+
+```toml tab="File (TOML)"
+## Static configuration
+[serversTransport]
+  minVersion = "VersionTLS13"
+  curvePreferences = ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"]
+```
+
+```bash tab="CLI"
+## Static configuration
+--serversTransport.minVersion=VersionTLS13
+--serversTransport.curvePreferences=X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024
+```
+
 ### `forwardingTimeouts`
 
 `forwardingTimeouts` is about a number of timeouts relevant to when forwarding requests to the backend servers.

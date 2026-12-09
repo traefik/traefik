@@ -1845,6 +1845,12 @@ Register the `TLSStore` kind in the Kubernetes cluster before creating `TLSStore
         idleConnTimeout: 42s           # [9]
       peerCertURI: foobar              # [10]
       disableHTTP2: true               # [11]
+      curvePreferences:                # [12]
+        - X25519MLKEM768
+      cipherSuites:                    # [13]
+        - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+      minVersion: VersionTLS12         # [14]
+      maxVersion: VersionTLS13         # [15]
     ```
 
 | Ref  | Attribute               | Purpose                                                                                                                                                                 |
@@ -1860,6 +1866,10 @@ Register the `TLSStore` kind in the Kubernetes cluster before creating `TLSStore
 | [9]  | `idleConnTimeout`       | The maximum amount of time an idle (keep-alive) connection will remain idle before closing itself. If zero, no timeout exists.                                          |
 | [10] | `peerCertURI`           | URI used to match against SAN URIs during the server's certificate verification.                                                                                        |
 | [11] | `disableHTTP2`          | Disables HTTP/2 for connections with servers.                                                                                                                           |
+| [12] | `curvePreferences`      | Key exchanges to offer when contacting the servers, with the same values as the TLS options `curvePreferences`. The connections to a server that supports none of them fail. |
+| [13] | `cipherSuites`          | Cipher suites to use when contacting the servers, with the same values as the TLS options `cipherSuites`.                                                               |
+| [14] | `minVersion`            | Minimum TLS version to use when contacting the servers.                                                                                                                 |
+| [15] | `maxVersion`            | Maximum TLS version to use when contacting the servers.                                                                                                                 |
 
 !!! info "CA Secret"
 

@@ -51,12 +51,23 @@ func (r *RoundTripperManager) Update(newConfigs map[string]*dynamic.ServersTrans
 			continue
 		}
 
-		var err error
-		r.roundTrippers[configName], err = createRoundTripper(newConfig)
+		rt, err := createRoundTripper(newConfig)
 		if err != nil {
-			log.WithoutContext().Errorf("Could not configure HTTP Transport %s, fallback on default transport: %v", configName, err)
-			r.roundTrippers[configName] = http.DefaultTransport
+			// Without a round tripper, the routers using this servers transport are in error,
+			// instead of contacting the backends without the configured TLS settings.
+			log.WithoutContext().Errorf("Could not configure HTTP Transport %s: %v", configName, err)
+			delete(r.roundTrippers, configName)
+			continue
 		}
+
+		if !traefiktls.IsPostQuantumOnly(newConfig.MinVersion, newConfig.CurvePreferences) {
+			log.WithoutContext().Warnf("Servers transport %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", configName)
+		}
+
+		r.roundTrippers[configName] = rt
 	}
 
 	for newConfigName, newConfig := range newConfigs {
@@ -64,12 +75,20 @@ func (r *RoundTripperManager) Update(newConfigs map[string]*dynamic.ServersTrans
 			continue
 		}
 
-		var err error
-		r.roundTrippers[newConfigName], err = createRoundTripper(newConfig)
+		rt, err := createRoundTripper(newConfig)
 		if err != nil {
-			log.WithoutContext().Errorf("Could not configure HTTP Transport %s, fallback on default transport: %v", newConfigName, err)
-			r.roundTrippers[newConfigName] = http.DefaultTransport
+			log.WithoutContext().Errorf("Could not configure HTTP Transport %s: %v", newConfigName, err)
+			continue
 		}
+
+		if !traefiktls.IsPostQuantumOnly(newConfig.MinVersion, newConfig.CurvePreferences) {
+			log.WithoutContext().Warnf("Servers transport %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", newConfigName)
+		}
+
+		r.roundTrippers[newConfigName] = rt
 	}
 
 	r.configs = newConfigs
@@ -147,6 +166,48 @@ func createRoundTripper(cfg *dynamic.ServersTransport) (http.RoundTripper, error
 			transport.TLSClientConfig.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 				return traefiktls.VerifyPeerCertificate(cfg.PeerCertURI, transport.TLSClientConfig, rawCerts)
 			}
+		}
+	}
+
+	if len(cfg.CipherSuites) > 0 || cfg.MinVersion != "" || cfg.MaxVersion != "" || len(cfg.CurvePreferences) > 0 {
+		if transport.TLSClientConfig == nil {
+			transport.TLSClientConfig = &tls.Config{}
+		}
+
+		for _, cipher := range cfg.CipherSuites {
+			cipherID, exists := traefiktls.CipherSuites[cipher]
+			if !exists {
+				return nil, fmt.Errorf("invalid CipherSuite: %s", cipher)
+			}
+			transport.TLSClientConfig.CipherSuites = append(transport.TLSClientConfig.CipherSuites, cipherID)
+		}
+
+		if cfg.MinVersion != "" {
+			minVersion, exists := traefiktls.MinVersion[cfg.MinVersion]
+			if !exists {
+				return nil, fmt.Errorf("invalid TLS minimum version: %s", cfg.MinVersion)
+			}
+			transport.TLSClientConfig.MinVersion = minVersion
+		}
+
+		if cfg.MaxVersion != "" {
+			maxVersion, exists := traefiktls.MaxVersion[cfg.MaxVersion]
+			if !exists {
+				return nil, fmt.Errorf("invalid TLS maximum version: %s", cfg.MaxVersion)
+			}
+			transport.TLSClientConfig.MaxVersion = maxVersion
+		}
+
+		if cfg.MaxVersion != "" && transport.TLSClientConfig.MinVersion > transport.TLSClientConfig.MaxVersion {
+			return nil, fmt.Errorf("TLS minimum version %s is above the maximum version %s", cfg.MinVersion, cfg.MaxVersion)
+		}
+
+		for _, curve := range cfg.CurvePreferences {
+			curveID, exists := traefiktls.CurveIDs[curve]
+			if !exists {
+				return nil, fmt.Errorf("invalid CurveID in curvePreferences: %s", curve)
+			}
+			transport.TLSClientConfig.CurvePreferences = append(transport.TLSClientConfig.CurvePreferences, curveID)
 		}
 	}
 

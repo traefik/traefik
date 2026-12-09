@@ -15,6 +15,14 @@ serversTransport:
     dialTimeout: 42s
     responseHeaderTimeout: 42s
     idleConnTimeout: 42s
+  cipherSuites:
+    - foobar
+    - foobar
+  minVersion: foobar
+  maxVersion: foobar
+  curvePreferences:
+    - foobar
+    - foobar
 entryPoints:
   EntryPoint0:
     address: foobar

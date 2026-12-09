@@ -11,6 +11,10 @@
   insecureSkipVerify = true
   rootCAs = ["foobar", "foobar"]
   maxIdleConnsPerHost = 42
+  cipherSuites = ["foobar", "foobar"]
+  minVersion = "foobar"
+  maxVersion = "foobar"
+  curvePreferences = ["foobar", "foobar"]
   [serversTransport.forwardingTimeouts]
     dialTimeout = "42s"
     responseHeaderTimeout = "42s"
