@@ -128,6 +128,7 @@ spec:
     - SecP384r1MLKEM1024
 ```
 
+As it only allows TLS 1.3 and post-quantum key exchanges, this TLS option does not log the warning.
 To apply it to some routers only, give this TLS option another name, and reference it from these routers.
 
 ### Check and Roll Out

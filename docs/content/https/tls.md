@@ -462,6 +462,8 @@ spec:
     - SecP384r1MLKEM1024
 ```
 
+As it only allows TLS 1.3 and post-quantum key exchanges, this TLS option does not log the warning.
+
 ### Strict SNI Checking
 
 With strict SNI checking enabled, Traefik won't allow connections from clients that do not specify a server_name extension
