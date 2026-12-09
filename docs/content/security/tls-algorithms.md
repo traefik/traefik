@@ -169,8 +169,8 @@ or in the `tls` section of the [TCP servers transport](../reference/routing-conf
 replaces the default list, with the same values as the TLS options.
 The connections to a backend that supports none of the listed key exchanges fail.
 To only allow post-quantum key exchanges, also set `minVersion` to `VersionTLS13`.
-Otherwise, Traefik logs a warning for the HTTP servers transports, including the default one,
-which is configured in the [install configuration](../reference/install-configuration/configuration-options.md#opt-serverstransport-curvepreferences).
+Otherwise, Traefik logs a warning for the HTTP servers transports and the TCP servers transports with a `tls` section,
+including the default ones, which are configured in the [install configuration](../reference/install-configuration/configuration-options.md#opt-serverstransport-curvepreferences).
 The services that reference this servers transport are the only ones affected.
 
 The other options of the [HTTP servers transport](../reference/routing-configuration/http/load-balancing/serverstransport.md),

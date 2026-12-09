@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"reflect"
 	"sync"
 	"time"
 
@@ -125,6 +126,20 @@ func NewDialerManager(spiffeX509Source SpiffeX509Source) *DialerManager {
 func (d *DialerManager) Update(configs map[string]*dynamic.TCPServersTransport) {
 	d.serversTransportsMu.Lock()
 	defer d.serversTransportsMu.Unlock()
+
+	for name, config := range configs {
+		// Without a TLS configuration, the servers transport does not connect to the servers over TLS.
+		if config == nil || config.TLS == nil || reflect.DeepEqual(d.serversTransports[name], config) {
+			continue
+		}
+
+		if !traefiktls.IsPostQuantumOnly(config.TLS.MinVersion, config.TLS.CurvePreferences) {
+			log.Warn().Msgf("TCP servers transport %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", name)
+		}
+	}
 
 	d.serversTransports = configs
 }

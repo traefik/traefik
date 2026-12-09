@@ -248,6 +248,14 @@ func Test_createConfiguration(t *testing.T) {
 					MaxVersion:       "VersionTLS13",
 					CurvePreferences: []string{"X25519MLKEM768"},
 				},
+				TCPServersTransport: &static.TCPServersTransport{
+					TLS: &static.TLSClientConfig{
+						CipherSuites:     []string{"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"},
+						MinVersion:       "VersionTLS12",
+						MaxVersion:       "VersionTLS13",
+						CurvePreferences: []string{"X25519MLKEM768"},
+					},
+				},
 			},
 		},
 		{
