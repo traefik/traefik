@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -56,9 +57,6 @@ type Manager struct {
 	stores       map[string]*CertificateStore
 	configs      map[string]Options
 	certs        []*CertAndStores
-
-	// notPostQuantumOnly contains the names of the TLS options for which the post-quantum warning has been logged.
-	notPostQuantumOnly map[string]struct{}
 }
 
 // NewManager creates a new Manager.
@@ -81,20 +79,17 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	m.storesConfig = stores
 	m.certs = certs
 
-	notPostQuantumOnly := make(map[string]struct{})
 	for name, config := range configs {
-		if IsPostQuantumOnly(config.MinVersion, config.CurvePreferences) {
+		// The built-in default TLS options apply to every installation not defining its own,
+		// and warning about them on every configuration update would be too verbose.
+		if name == DefaultTLSConfigName && reflect.DeepEqual(config, DefaultTLSOptions) {
 			continue
 		}
 
-		notPostQuantumOnly[name] = struct{}{}
-
-		// As the default TLS options are concerned, logging on every configuration update would be too verbose.
-		if _, ok := m.notPostQuantumOnly[name]; !ok {
+		if !IsPostQuantumOnly(config.MinVersion, config.CurvePreferences) {
 			log.FromContext(ctx).Warnf("TLS options %q: "+PostQuantumWarning, name)
 		}
 	}
-	m.notPostQuantumOnly = notPostQuantumOnly
 
 	if m.storesConfig == nil {
 		m.storesConfig = make(map[string]Store)
