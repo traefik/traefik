@@ -106,6 +106,9 @@ ACME certificate resolvers have the following configuration options:
 | <a id="opt-acme-tlschallenge-delay" href="#opt-acme-tlschallenge-delay" title="#opt-acme-tlschallenge-delay">`acme.tlschallenge.delay`</a> | The delay between the creation of the challenge and the validation. A value lower than or equal to zero means no delay.                                                                                                                                                 | 0                                              | No       |
 | <a id="opt-acme-storage" href="#opt-acme-storage" title="#opt-acme-storage">`acme.storage`</a> | File path used for certificates storage. | "acme.json" | Yes |
 
+The `MLDSA44`, `MLDSA65`, and `MLDSA87` key types require an ACME server whose CA issues ML-DSA certificates, such as a private CA.
+Clients without ML-DSA support, including TLS 1.2 clients, cannot connect when served an ML-DSA certificate.
+
 ## Automatic Certificate Renewal
 
 Traefik automatically tracks the expiry date of certificates it generates. Certificates that are no longer used may still be renewed, as Traefik does not currently check if the certificate is being used before renewing.
