@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -74,12 +73,6 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	m.certs = certs
 
 	for name, config := range configs {
-		// The built-in default TLS options apply to every installation not defining its own,
-		// and warning about them on every configuration update would be too verbose.
-		if name == DefaultTLSConfigName && reflect.DeepEqual(config, DefaultTLSOptions) {
-			continue
-		}
-
 		if !IsPostQuantumOnly(config.MinVersion, config.CurvePreferences) {
 			log.FromContext(ctx).Warnf("TLS options %q: the connections can use a key exchange that is not post-quantum, "+
 				"and is exposed to \"harvest now, decrypt later\" attacks. "+
