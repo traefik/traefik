@@ -775,6 +775,87 @@ func TestTransferEncodingChunked(t *testing.T) {
 	assert.Equal(t, "chunk 0\nchunk 1\nchunk 2\n", string(body))
 }
 
+// TestChunkedResponseClientWriteError checks that a client going away during a chunked response body is not
+// recorded as a 500, and that the backend connection is released instead of being closed.
+func TestChunkedResponseClientWriteError(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		flusher, ok := rw.(http.Flusher)
+		if !ok {
+			return
+		}
+
+		_, _ = io.WriteString(rw, "first chunk")
+		flusher.Flush()
+
+		_, _ = io.WriteString(rw, "second chunk")
+		flusher.Flush()
+	}))
+	t.Cleanup(backend.Close)
+
+	pool := newConnPool(1, 0, 0, func() (net.Conn, error) {
+		return net.Dial("tcp", backend.Listener.Addr().String())
+	})
+	t.Cleanup(pool.Close)
+
+	proxy, err := NewReverseProxy(testhelpers.MustParseURL(backend.URL), nil, false, true, false, pool)
+	require.NoError(t, err)
+
+	rw := &clientGoneRecorder{ResponseRecorder: httptest.NewRecorder()}
+	req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+
+	proxy.ServeHTTP(rw, req)
+
+	assert.Equal(t, http.StatusOK, rw.status)
+	assert.Len(t, pool.idleConns, 1)
+}
+
+// TestChunkedResponseClientWriteErrorEndlessBody checks that an endless chunked response does not keep the proxy
+// waiting after the client goes away, while still not recording a 500.
+func TestChunkedResponseClientWriteErrorEndlessBody(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		flusher, ok := rw.(http.Flusher)
+		if !ok {
+			return
+		}
+
+		for {
+			select {
+			case <-req.Context().Done():
+				return
+			case <-time.After(time.Millisecond):
+				_, _ = io.WriteString(rw, "data")
+				flusher.Flush()
+			}
+		}
+	}))
+	t.Cleanup(backend.Close)
+
+	pool := newConnPool(1, 0, 0, func() (net.Conn, error) {
+		return net.Dial("tcp", backend.Listener.Addr().String())
+	})
+	t.Cleanup(pool.Close)
+
+	proxy, err := NewReverseProxy(testhelpers.MustParseURL(backend.URL), nil, false, true, false, pool)
+	require.NoError(t, err)
+
+	rw := &clientGoneRecorder{ResponseRecorder: httptest.NewRecorder()}
+	req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		proxy.ServeHTTP(rw, req)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("proxy blocked on the endless response body after the client went away")
+	}
+
+	assert.Equal(t, http.StatusOK, rw.status)
+}
+
 func TestConnectRequest(t *testing.T) {
 	var callCount int
 	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
@@ -986,6 +1067,22 @@ func TestReleaseConnPoolsOnContextWithoutConnPools(t *testing.T) {
 		ReleaseConnPoolsOnContext(t.Context())
 		ReleaseConnPoolsOnContext(AddConnPoolsOnContext(t.Context()))
 	})
+}
+
+// clientGoneRecorder records the last status written and fails every flush, like a closed HTTP/2 stream.
+type clientGoneRecorder struct {
+	*httptest.ResponseRecorder
+
+	status int
+}
+
+func (r *clientGoneRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseRecorder.WriteHeader(code)
+}
+
+func (r *clientGoneRecorder) FlushError() error {
+	return errors.New("http2: stream closed")
 }
 
 // closeNotifyingConn signals on closed once the connection is closed.
