@@ -60,6 +60,11 @@ type conn struct {
 	broken           atomic.Bool
 	upgraded         atomic.Bool
 
+	// closeAfterResponse marks a connection whose last response asked for the
+	// connection to be closed (RFC 9112 section 9.6): it cannot carry another
+	// request, so it is closed instead of being released to the pool.
+	closeAfterResponse atomic.Bool
+
 	closeMu  sync.Mutex
 	closed   bool
 	closeErr error
@@ -203,6 +208,15 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 		r.Upgrade(r.RW, res, c)
 		c.upgraded.Store(true) // As the connection has been upgraded, it cannot be added back to the pool.
 		return nil
+	}
+
+	// A response may end its connection: RFC 9112 section 9.6 forbids sending
+	// another request after a Connection: close response, and the backend closes
+	// the socket right after it. fasthttp exposes the directive as a flag rather
+	// than a header, and the header is not forwarded, so the connection has to be
+	// kept out of the pool here.
+	if res.Header.ConnectionClose() {
+		c.closeAfterResponse.Store(true)
 	}
 
 	removeConnectionHeaders(&res.Header)
@@ -401,6 +415,18 @@ func (c *connPool) ReleaseConn(co *conn) {
 	// An upgraded connection cannot be safely reused for another roundTrip,
 	// thus we are not putting it back to the pool.
 	if co.isUpgraded() {
+		return
+	}
+
+	// Neither can a connection whose last response asked for it to be closed:
+	// the backend is closing the socket, so reusing it would hand a dead
+	// connection to the next request.
+	if co.closeAfterResponse.Load() {
+		if err := co.Close(); err != nil {
+			log.Debug().
+				Err(err).
+				Msg("Unexpected error while closing the connection")
+		}
 		return
 	}
 
