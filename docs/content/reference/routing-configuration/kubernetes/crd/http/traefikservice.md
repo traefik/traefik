@@ -16,6 +16,11 @@ Services configure how to reach the actual endpoints that will eventually handle
 
 The WRR is able to load balance the requests between multiple services based on weights. The WRR `TraefikService` allows you to load balance the traffic between Kubernetes Services and other instances of `TraefikService` (another WRR service -, or a mirroring service).
 
+!!! info "HealthCheck Propagation"
+
+    A Weighted Round Robin `TraefikService` has no `healthCheck` option of its own. When every child is a Kubernetes `Service` of type `ExternalName` with its own [`healthCheck`](./service.md#configuration-options) configured, Traefik enables health tracking on the WRR service: it excludes an unhealthy child from the load-balancing decision, and reports the WRR service's own health to any parent it is nested under.
+    If at least one child is a `TraefikService`, or at least one Kubernetes `Service` child has no `healthCheck` configured, the Weighted service doesn't get this health tracking, and none of its children's health is taken into account at this level.
+
 ### Configuration Example
 
 ```yaml tab="IngressRoute"
