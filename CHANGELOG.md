@@ -1,3 +1,38 @@
+## [v3.8.2](https://github.com/traefik/traefik/tree/v3.8.2) (2026-12-10)
+[All Commits](https://github.com/traefik/traefik/compare/v3.8.1...v3.8.2)
+
+**Bug fixes:**
+- **[acme]** Bump github.com/go-acme/lego/v5 to v5.9.0 ([#14467](https://github.com/traefik/traefik/pull/14467) @ldez)
+- **[otel]** Use By unit for OpenTelemetry bytes metrics ([#14464](https://github.com/traefik/traefik/pull/14464) @rtribotte)
+- **[plugins]** Bump Go toolchain to go1.27.5 and yaegi/v2 to v2.0.2 ([#14496](https://github.com/traefik/traefik/pull/14496) @kevinpollet)
+- **[plugins]** Bump github.com/tetratelabs/wazero to v1.12.0 ([#14502](https://github.com/traefik/traefik/pull/14502) @ump45nose)
+- **[tls, service]** Add TLS options to servers transport ([#14468](https://github.com/traefik/traefik/pull/14468) @rtribotte)
+- **[tls, service]** Add TLS options to TCP servers transport ([#14504](https://github.com/traefik/traefik/pull/14504) @rtribotte)
+
+**Documentation:**
+- **[tls]** Document servers transport options affecting post-quantum key exchange ([#14462](https://github.com/traefik/traefik/pull/14462) @rtribotte)
+- Link the official Docker image in README ([#14480](https://github.com/traefik/traefik/pull/14480) @amazon7737)
+
+## [v3.7.22](https://github.com/traefik/traefik/tree/v3.7.22) (2026-12-10)
+[All Commits](https://github.com/traefik/traefik/compare/v3.7.21...v3.7.22)
+
+**Bug fixes:**
+- **[tls, service]** Add TLS options to TCP servers transport ([#14504](https://github.com/traefik/traefik/pull/14504) @rtribotte)
+- **[tls, service]** Add TLS options to servers transport ([#14468](https://github.com/traefik/traefik/pull/14468) @rtribotte)
+
+**Documentation:**
+- **[tls]** Document servers transport options affecting post-quantum key exchange ([#14462](https://github.com/traefik/traefik/pull/14462) @rtribotte)
+- Link the official Docker image in README ([#14480](https://github.com/traefik/traefik/pull/14480) @amazon7737)
+
+## [v2.11.66](https://github.com/traefik/traefik/tree/v2.11.66) (2026-12-10)
+[All Commits](https://github.com/traefik/traefik/compare/v2.11.65...v2.11.66)
+
+**Bug fixes:**
+- **[tls, service]** Add TLS options to servers transport ([#14468](https://github.com/traefik/traefik/pull/14468) @rtribotte)
+
+**Documentation:**
+- Link the official Docker image in README ([#14480](https://github.com/traefik/traefik/pull/14480) @amazon7737)
+
 ## [v3.8.1](https://github.com/traefik/traefik/tree/v3.8.1) (2026-12-04)
 [All Commits](https://github.com/traefik/traefik/compare/v3.8.0...v3.8.1)
 

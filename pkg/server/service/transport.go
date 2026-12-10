@@ -36,16 +36,19 @@ type TransportManager struct {
 	configs       map[string]*dynamic.ServersTransport
 	tlsConfigs    map[string]*tls.Config
 
-	spiffeX509Source SpiffeX509Source
+	spiffeX509Source           SpiffeX509Source
+	strictHTTPServersTransport bool
 }
 
 // NewTransportManager creates a new TransportManager.
-func NewTransportManager(spiffeX509Source SpiffeX509Source) *TransportManager {
+// When strictHTTPServersTransport is enabled, an invalid TLS configuration does not fall back on the default one.
+func NewTransportManager(spiffeX509Source SpiffeX509Source, strictHTTPServersTransport bool) *TransportManager {
 	return &TransportManager{
-		roundTrippers:    make(map[string]http.RoundTripper),
-		configs:          make(map[string]*dynamic.ServersTransport),
-		tlsConfigs:       make(map[string]*tls.Config),
-		spiffeX509Source: spiffeX509Source,
+		roundTrippers:              make(map[string]http.RoundTripper),
+		configs:                    make(map[string]*dynamic.ServersTransport),
+		tlsConfigs:                 make(map[string]*tls.Config),
+		spiffeX509Source:           spiffeX509Source,
+		strictHTTPServersTransport: strictHTTPServersTransport,
 	}
 }
 
@@ -54,53 +57,44 @@ func (t *TransportManager) Update(newConfigs map[string]*dynamic.ServersTranspor
 	t.rtLock.Lock()
 	defer t.rtLock.Unlock()
 
-	for configName, config := range t.configs {
-		newConfig, ok := newConfigs[configName]
-		if !ok {
-			delete(t.configs, configName)
+	for configName := range t.configs {
+		if _, ok := newConfigs[configName]; !ok {
 			delete(t.roundTrippers, configName)
 			delete(t.tlsConfigs, configName)
-			continue
-		}
-
-		if reflect.DeepEqual(newConfig, config) {
-			continue
-		}
-
-		var (
-			err       error
-			tlsConfig *tls.Config
-		)
-		if tlsConfig, err = t.createTLSConfig(newConfig); err != nil {
-			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, fallback on default TLS config", configName)
-		}
-		t.tlsConfigs[configName] = tlsConfig
-
-		t.roundTrippers[configName], err = t.createRoundTripper(newConfig, tlsConfig)
-		if err != nil {
-			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s, fallback on default transport", configName)
-			t.roundTrippers[configName] = http.DefaultTransport
 		}
 	}
 
-	for newConfigName, newConfig := range newConfigs {
-		if _, ok := t.configs[newConfigName]; ok {
+	for name, cfg := range newConfigs {
+		if config, ok := t.configs[name]; ok && reflect.DeepEqual(cfg, config) {
 			continue
 		}
 
-		var (
-			err       error
-			tlsConfig *tls.Config
-		)
-		if tlsConfig, err = t.createTLSConfig(newConfig); err != nil {
-			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, fallback on default TLS config", newConfigName)
-		}
-		t.tlsConfigs[newConfigName] = tlsConfig
-
-		t.roundTrippers[newConfigName], err = t.createRoundTripper(newConfig, tlsConfig)
+		tlsConfig, err := t.createTLSConfig(cfg)
 		if err != nil {
-			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s, fallback on default transport", newConfigName)
-			t.roundTrippers[newConfigName] = http.DefaultTransport
+			if t.strictHTTPServersTransport {
+				// Without a round tripper and a TLS configuration, the routers using this servers transport are in error,
+				// instead of contacting the backends without the configured TLS settings.
+				log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, the routers using it are in error", name)
+				delete(t.tlsConfigs, name)
+				delete(t.roundTrippers, name)
+				continue
+			}
+
+			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, fallback on default TLS config", name)
+			log.Warn().Msgf("Servers transport %q: the fallback on the default TLS configuration ignores all its TLS settings. "+
+				"Set core.strictHTTPServersTransport to true to put the routers using it in error instead.", name)
+		} else if !traefiktls.IsPostQuantumOnly(cfg.MinVersion, cfg.CurvePreferences) {
+			log.Warn().Msgf("Servers transport %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", name)
+		}
+		t.tlsConfigs[name] = tlsConfig
+
+		t.roundTrippers[name], err = t.createRoundTripper(cfg, tlsConfig)
+		if err != nil {
+			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s, fallback on default transport", name)
+			t.roundTrippers[name] = http.DefaultTransport
 		}
 	}
 
@@ -156,7 +150,74 @@ func (t *TransportManager) GetTLSConfig(name string) (*tls.Config, error) {
 }
 
 func (t *TransportManager) createTLSConfig(cfg *dynamic.ServersTransport) (*tls.Config, error) {
-	var config *tls.Config
+	// The identity options verify the backend and authenticate Traefik.
+	hasIdentityOptions := cfg.InsecureSkipVerify || len(cfg.RootCAs) > 0 || len(cfg.ServerName) > 0 || len(cfg.Certificates) > 0 || cfg.PeerCertURI != "" || len(cfg.PeerCertSANs) > 0
+	// The protocol options select the TLS versions and algorithms, with or without SPIFFE.
+	hasProtocolOptions := len(cfg.CipherSuites) > 0 || cfg.MinVersion != "" || cfg.MaxVersion != "" || len(cfg.CurvePreferences) > 0
+
+	if cfg.Spiffe == nil && !hasIdentityOptions && !hasProtocolOptions {
+		// Nothing to configure: the transport uses the Go defaults.
+		return nil, nil
+	}
+
+	if cfg.Spiffe != nil && hasIdentityOptions {
+		// SPIFFE already handles the identity of both peers.
+		return nil, errors.New("TLS and SPIFFE configuration cannot be defined at the same time")
+	}
+
+	// crypto/tls treats a nil CipherSuites as "use the defaults" but an
+	// empty non-nil slice as "offer no TLS 1.0–1.2 cipher", so this must
+	// stay nil until at least one valid cipher is appended. An invalid
+	// cipher is rejected outright (consistent with TLSOption handling in
+	// pkg/tls/tlsmanager.go) to avoid silently weakening the configured
+	// TLS policy.
+	var cipherSuites []uint16
+	for _, cipher := range cfg.CipherSuites {
+		cipherID, exists := traefiktls.CipherSuites[cipher]
+		if !exists {
+			return nil, fmt.Errorf("invalid CipherSuite: %s", cipher)
+		}
+		cipherSuites = append(cipherSuites, cipherID)
+	}
+
+	var minVersion uint16
+	if cfg.MinVersion != "" {
+		value, exists := traefiktls.MinVersion[cfg.MinVersion]
+		if !exists {
+			return nil, fmt.Errorf("invalid TLS minimum version: %s", cfg.MinVersion)
+		}
+		minVersion = value
+	}
+
+	var maxVersion uint16
+	if cfg.MaxVersion != "" {
+		value, exists := traefiktls.MaxVersion[cfg.MaxVersion]
+		if !exists {
+			return nil, fmt.Errorf("invalid TLS maximum version: %s", cfg.MaxVersion)
+		}
+		maxVersion = value
+	}
+
+	if maxVersion != 0 && minVersion > maxVersion {
+		return nil, fmt.Errorf("TLS minimum version %s is above the maximum version %s", cfg.MinVersion, cfg.MaxVersion)
+	}
+
+	var curvePreferences []tls.CurveID
+	for _, curve := range cfg.CurvePreferences {
+		curveID, exists := traefiktls.CurveIDs[curve]
+		if !exists {
+			return nil, fmt.Errorf("invalid CurveID in curvePreferences: %s", curve)
+		}
+		curvePreferences = append(curvePreferences, curveID)
+	}
+
+	config := &tls.Config{
+		CipherSuites:     cipherSuites,
+		MinVersion:       minVersion,
+		MaxVersion:       maxVersion,
+		CurvePreferences: curvePreferences,
+	}
+
 	if cfg.Spiffe != nil {
 		if t.spiffeX509Source == nil {
 			return nil, errors.New("SPIFFE is enabled for this transport, but not configured")
@@ -167,76 +228,30 @@ func (t *TransportManager) createTLSConfig(cfg *dynamic.ServersTransport) (*tls.
 			return nil, fmt.Errorf("unable to build SPIFFE authorizer: %w", err)
 		}
 
-		config = tlsconfig.MTLSClientConfig(t.spiffeX509Source, t.spiffeX509Source, spiffeAuthorizer)
+		tlsconfig.HookMTLSClientConfig(config, t.spiffeX509Source, t.spiffeX509Source, spiffeAuthorizer)
+
+		return config, nil
 	}
 
-	if cfg.InsecureSkipVerify || len(cfg.RootCAs) > 0 || len(cfg.ServerName) > 0 || len(cfg.Certificates) > 0 || cfg.PeerCertURI != "" || len(cfg.PeerCertSANs) > 0 || len(cfg.CipherSuites) > 0 || cfg.MaxVersion != "" || cfg.MinVersion != "" {
-		if config != nil {
-			return nil, errors.New("TLS and SPIFFE configuration cannot be defined at the same time")
-		}
+	config.ServerName = cfg.ServerName
+	config.InsecureSkipVerify = cfg.InsecureSkipVerify
+	config.RootCAs = createRootCACertPool(cfg.RootCAs)
+	config.Certificates = cfg.Certificates.GetCertificates()
 
-		// crypto/tls treats a nil CipherSuites as "use the defaults" but an
-		// empty non-nil slice as "offer no TLS 1.0–1.2 cipher", so this must
-		// stay nil until at least one valid cipher is appended. An invalid
-		// cipher is rejected outright (consistent with TLSOption handling in
-		// pkg/tls/tlsmanager.go) to avoid silently weakening the configured
-		// TLS policy.
-		var cipherSuites []uint16
-		for _, cipher := range cfg.CipherSuites {
-			cipherID, exists := traefiktls.CipherSuites[cipher]
-			if !exists {
-				return nil, fmt.Errorf("invalid CipherSuite: %s", cipher)
-			}
-			cipherSuites = append(cipherSuites, cipherID)
-		}
+	peerCertSANs := make([]traefiktls.SAN, len(cfg.PeerCertSANs))
+	copy(peerCertSANs, cfg.PeerCertSANs)
 
-		var minVersion uint16
-		if cfg.MinVersion != "" {
-			value, exists := traefiktls.MinVersion[cfg.MinVersion]
-			if !exists {
-				return nil, fmt.Errorf("invalid TLS minimum version: %s", cfg.MinVersion)
-			}
-			minVersion = value
-		}
+	if cfg.PeerCertURI != "" {
+		log.Warn().Msg("PeerCertURI option is deprecated, please use PeerCertSANs instead")
+		peerCertSANs = append(peerCertSANs, traefiktls.SAN{
+			Type:  traefiktls.SANURIType,
+			Value: cfg.PeerCertURI,
+		})
+	}
 
-		var maxVersion uint16
-		if cfg.MaxVersion != "" {
-			value, exists := traefiktls.MaxVersion[cfg.MaxVersion]
-			if !exists {
-				return nil, fmt.Errorf("invalid TLS maximum version: %s", cfg.MaxVersion)
-			}
-			maxVersion = value
-		}
-
-		if minVersion > maxVersion {
-			return nil, fmt.Errorf("TLS minimum version %s is above the maximum version %s", cfg.MinVersion, cfg.MaxVersion)
-		}
-
-		config = &tls.Config{
-			ServerName:         cfg.ServerName,
-			InsecureSkipVerify: cfg.InsecureSkipVerify,
-			RootCAs:            createRootCACertPool(cfg.RootCAs),
-			Certificates:       cfg.Certificates.GetCertificates(),
-			CipherSuites:       cipherSuites,
-			MinVersion:         minVersion,
-			MaxVersion:         maxVersion,
-		}
-
-		peerCertSANs := make([]traefiktls.SAN, len(cfg.PeerCertSANs))
-		copy(peerCertSANs, cfg.PeerCertSANs)
-
-		if cfg.PeerCertURI != "" {
-			log.Warn().Msg("PeerCertURI option is deprecated, please use PeerCertSANs instead")
-			peerCertSANs = append(peerCertSANs, traefiktls.SAN{
-				Type:  traefiktls.SANURIType,
-				Value: cfg.PeerCertURI,
-			})
-		}
-
-		if len(peerCertSANs) > 0 {
-			config.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-				return traefiktls.VerifyPeerCertificate(peerCertSANs, config.RootCAs, rawCerts)
-			}
+	if len(peerCertSANs) > 0 {
+		config.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			return traefiktls.VerifyPeerCertificate(peerCertSANs, config.RootCAs, rawCerts)
 		}
 	}
 

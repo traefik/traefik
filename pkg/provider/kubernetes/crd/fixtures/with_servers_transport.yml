@@ -181,6 +181,9 @@ spec:
     - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
   minVersion: VersionTLS11
   maxVersion: VersionTLS12
+  curvePreferences:
+    - X25519MLKEM768
+    - SecP384r1MLKEM1024
 
 ---
 apiVersion: traefik.io/v1alpha1

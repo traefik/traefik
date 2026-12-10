@@ -182,9 +182,9 @@ func RegisterOpenTelemetry(ctx context.Context, config *otypes.OTLP) Registry {
 		reg.entryPointReqDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, otelEntryPointReqDurationName,
 			"How long it took to process the request on an entrypoint, partitioned by status code, protocol, and method."), time.Second)
 		reg.entryPointReqsBytesCounter = newOTLPCounterFrom(meter, otelEntryPointReqsBytesTotalName,
-			"The total size of requests in bytes handled by an entrypoint, partitioned by status code, protocol, and method.", "1")
+			"The total size of requests in bytes handled by an entrypoint, partitioned by status code, protocol, and method.", "By")
 		reg.entryPointRespsBytesCounter = newOTLPCounterFrom(meter, otelEntryPointRespsBytesTotalName,
-			"The total size of responses in bytes handled by an entrypoint, partitioned by status code, protocol, and method.", "1")
+			"The total size of responses in bytes handled by an entrypoint, partitioned by status code, protocol, and method.", "By")
 	}
 
 	if config.AddRoutersLabels {
@@ -195,9 +195,9 @@ func RegisterOpenTelemetry(ctx context.Context, config *otypes.OTLP) Registry {
 		reg.routerReqDurationHistogram, _ = NewHistogramWithScale(newOTLPHistogramFrom(meter, otelRouterReqDurationName,
 			"How long it took to process the request on a router, partitioned by service, status code, protocol, and method."), time.Second)
 		reg.routerReqsBytesCounter = newOTLPCounterFrom(meter, otelRouterReqsBytesTotalName,
-			"The total size of requests in bytes handled by a router, partitioned by status code, protocol, and method.", "1")
+			"The total size of requests in bytes handled by a router, partitioned by status code, protocol, and method.", "By")
 		reg.routerRespsBytesCounter = newOTLPCounterFrom(meter, otelRouterRespsBytesTotalName,
-			"The total size of responses in bytes handled by a router, partitioned by status code, protocol, and method.", "1")
+			"The total size of responses in bytes handled by a router, partitioned by status code, protocol, and method.", "By")
 	}
 
 	if config.AddServicesLabels {
@@ -213,9 +213,9 @@ func RegisterOpenTelemetry(ctx context.Context, config *otypes.OTLP) Registry {
 			"service server is up, described by gauge value of 0 or 1.",
 			"1")
 		reg.serviceReqsBytesCounter = newOTLPCounterFrom(meter, otelServiceReqsBytesTotalName,
-			"The total size of requests in bytes received by a service, partitioned by status code, protocol, and method.", "1")
+			"The total size of requests in bytes received by a service, partitioned by status code, protocol, and method.", "By")
 		reg.serviceRespsBytesCounter = newOTLPCounterFrom(meter, otelServiceRespsBytesTotalName,
-			"The total size of responses in bytes returned by a service, partitioned by status code, protocol, and method.", "1")
+			"The total size of responses in bytes returned by a service, partitioned by status code, protocol, and method.", "By")
 	}
 
 	if config.EnableTCPRouterMetrics {

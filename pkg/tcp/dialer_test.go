@@ -229,6 +229,349 @@ func TestTLS(t *testing.T) {
 	assert.Equal(t, "PONG", buffer.String())
 }
 
+func TestTLSCurvePreferences(t *testing.T) {
+	testCases := []struct {
+		desc             string
+		curvePreferences []string
+		serverCurves     []tls.CurveID
+		expectedCurve    tls.CurveID
+		expectError      bool
+	}{
+		{
+			desc:          "no curve preferences fall back to a classical key exchange",
+			serverCurves:  []tls.CurveID{tls.X25519},
+			expectedCurve: tls.X25519,
+		},
+		{
+			desc:             "post-quantum key exchange supported by the backend",
+			curvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			serverCurves:     []tls.CurveID{tls.SecP256r1MLKEM768},
+			expectedCurve:    tls.SecP256r1MLKEM768,
+		},
+		{
+			desc:             "post-quantum key exchange not supported by the backend",
+			curvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			serverCurves:     []tls.CurveID{tls.X25519},
+			expectError:      true,
+		},
+	}
+
+	cert, err := tls.X509KeyPair(localhostCert, localhostKey)
+	require.NoError(t, err)
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			backendListener, err := net.Listen("tcp", ":0")
+			require.NoError(t, err)
+
+			tlsListener := tls.NewListener(backendListener, &tls.Config{
+				Certificates:     []tls.Certificate{cert},
+				CurvePreferences: test.serverCurves,
+			})
+			defer tlsListener.Close()
+
+			go func() {
+				conn, err := tlsListener.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+
+				// The handshake result is checked on the client side.
+				_ = conn.(*tls.Conn).Handshake()
+			}()
+
+			_, port, err := net.SplitHostPort(tlsListener.Addr().String())
+			require.NoError(t, err)
+
+			dialerManager := NewDialerManager(nil)
+			dialerManager.Update(map[string]*dynamic.TCPServersTransport{
+				"test": {
+					TLS: &dynamic.TLSClientConfig{
+						ServerName:       "example.com",
+						RootCAs:          []types.FileOrContent{types.FileOrContent(localhostCert)},
+						CurvePreferences: test.curvePreferences,
+					},
+				},
+			})
+
+			dialer, err := dialerManager.Build(&dynamic.TCPServersLoadBalancer{ServersTransport: "test"}, true)
+			require.NoError(t, err)
+
+			conn, err := dialer.Dial("tcp", ":"+port, nil)
+			if test.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			defer conn.Close()
+
+			assert.Equal(t, test.expectedCurve, conn.(*tls.Conn).ConnectionState().CurveID)
+		})
+	}
+}
+
+func TestTLSVersionsAndCipherSuites(t *testing.T) {
+	testCases := []struct {
+		desc            string
+		tlsConfig       *dynamic.TLSClientConfig
+		serverConfig    *tls.Config
+		expectedVersion uint16
+		expectedCipher  uint16
+		expectError     bool
+	}{
+		{
+			desc: "cipher suite and TLS 1.2 supported by the backend",
+			tlsConfig: &dynamic.TLSClientConfig{
+				CipherSuites: []string{"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"},
+				MinVersion:   "VersionTLS12",
+				MaxVersion:   "VersionTLS12",
+			},
+			serverConfig:    &tls.Config{MaxVersion: tls.VersionTLS12},
+			expectedVersion: tls.VersionTLS12,
+			expectedCipher:  tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+		},
+		{
+			desc: "cipher suite not supported by the backend",
+			tlsConfig: &dynamic.TLSClientConfig{
+				CipherSuites: []string{"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"},
+				MaxVersion:   "VersionTLS12",
+			},
+			serverConfig: &tls.Config{
+				MaxVersion:   tls.VersionTLS12,
+				CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
+			},
+			expectError: true,
+		},
+		{
+			desc: "minimum version only",
+			tlsConfig: &dynamic.TLSClientConfig{
+				MinVersion: "VersionTLS13",
+			},
+			serverConfig:    &tls.Config{},
+			expectedVersion: tls.VersionTLS13,
+			expectedCipher:  tls.TLS_AES_128_GCM_SHA256,
+		},
+		{
+			desc: "minimum version above the backend maximum version",
+			tlsConfig: &dynamic.TLSClientConfig{
+				MinVersion: "VersionTLS13",
+			},
+			serverConfig: &tls.Config{MaxVersion: tls.VersionTLS12},
+			expectError:  true,
+		},
+	}
+
+	cert, err := tls.X509KeyPair(localhostCert, localhostKey)
+	require.NoError(t, err)
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			backendListener, err := net.Listen("tcp", ":0")
+			require.NoError(t, err)
+
+			test.serverConfig.Certificates = []tls.Certificate{cert}
+			tlsListener := tls.NewListener(backendListener, test.serverConfig)
+			defer tlsListener.Close()
+
+			go func() {
+				conn, err := tlsListener.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+
+				// The handshake result is checked on the client side.
+				_ = conn.(*tls.Conn).Handshake()
+			}()
+
+			_, port, err := net.SplitHostPort(tlsListener.Addr().String())
+			require.NoError(t, err)
+
+			test.tlsConfig.ServerName = "example.com"
+			test.tlsConfig.RootCAs = []types.FileOrContent{types.FileOrContent(localhostCert)}
+
+			dialerManager := NewDialerManager(nil)
+			dialerManager.Update(map[string]*dynamic.TCPServersTransport{
+				"test": {TLS: test.tlsConfig},
+			})
+
+			dialer, err := dialerManager.Build(&dynamic.TCPServersLoadBalancer{ServersTransport: "test"}, true)
+			require.NoError(t, err)
+
+			conn, err := dialer.Dial("tcp", ":"+port, nil)
+			if test.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			defer conn.Close()
+
+			state := conn.(*tls.Conn).ConnectionState()
+			assert.Equal(t, test.expectedVersion, state.Version)
+			assert.Equal(t, test.expectedCipher, state.CipherSuite)
+		})
+	}
+}
+
+func TestSpiffeMTLSWithTLSOptions(t *testing.T) {
+	trustDomain := spiffeid.RequireTrustDomainFromString("spiffe://traefik.test")
+	pki := newFakeSpiffePKI(t, trustDomain)
+
+	serverSource := fakeSpiffeSource{
+		svid:   pki.genSVID(t, spiffeid.RequireFromPath(trustDomain, "/server")),
+		bundle: pki.bundle,
+	}
+	serverCert, err := tlsconfig.GetCertificate(&serverSource)(nil)
+	require.NoError(t, err)
+
+	clientSource := fakeSpiffeSource{
+		svid:   pki.genSVID(t, spiffeid.RequireFromPath(trustDomain, "/client")),
+		bundle: pki.bundle,
+	}
+
+	testCases := []struct {
+		desc            string
+		tlsConfig       *dynamic.TLSClientConfig
+		expectedVersion uint16
+		expectedCurve   tls.CurveID
+		expectError     bool
+	}{
+		{
+			desc: "maximum version",
+			tlsConfig: &dynamic.TLSClientConfig{
+				MaxVersion: "VersionTLS12",
+			},
+			expectedVersion: tls.VersionTLS12,
+			expectedCurve:   tls.X25519,
+		},
+		{
+			desc: "curve preferences supported by the backend",
+			tlsConfig: &dynamic.TLSClientConfig{
+				CurvePreferences: []string{"X25519"},
+			},
+			expectedVersion: tls.VersionTLS13,
+			expectedCurve:   tls.X25519,
+		},
+		{
+			desc: "curve preferences not supported by the backend",
+			tlsConfig: &dynamic.TLSClientConfig{
+				CurvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			},
+			expectError: true,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			backendListener, err := net.Listen("tcp", ":0")
+			require.NoError(t, err)
+
+			// The backend requires a SPIFFE client certificate, so a successful handshake proves SPIFFE mTLS is still in use.
+			serverConfig := tlsconfig.MTLSWebServerConfig(serverCert, &serverSource, tlsconfig.AuthorizeAny())
+			serverConfig.CurvePreferences = []tls.CurveID{tls.X25519}
+
+			tlsListener := tls.NewListener(backendListener, serverConfig)
+			defer tlsListener.Close()
+
+			go func() {
+				conn, err := tlsListener.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+
+				// The handshake result is checked on the client side.
+				_ = conn.(*tls.Conn).Handshake()
+			}()
+
+			_, port, err := net.SplitHostPort(tlsListener.Addr().String())
+			require.NoError(t, err)
+
+			test.tlsConfig.Spiffe = &dynamic.Spiffe{}
+
+			dialerManager := NewDialerManager(&clientSource)
+			dialerManager.Update(map[string]*dynamic.TCPServersTransport{
+				"test": {TLS: test.tlsConfig},
+			})
+
+			dialer, err := dialerManager.Build(&dynamic.TCPServersLoadBalancer{ServersTransport: "test"}, true)
+			require.NoError(t, err)
+
+			conn, err := dialer.Dial("tcp", ":"+port, nil)
+			if test.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			defer conn.Close()
+
+			state := conn.(*tls.Conn).ConnectionState()
+			assert.Equal(t, test.expectedVersion, state.Version)
+			assert.Equal(t, test.expectedCurve, state.CurveID)
+		})
+	}
+}
+
+func TestTLSInvalidConfig(t *testing.T) {
+	testCases := []struct {
+		desc      string
+		tlsConfig *dynamic.TLSClientConfig
+	}{
+		{
+			desc: "invalid CipherSuite name",
+			tlsConfig: &dynamic.TLSClientConfig{
+				CipherSuites: []string{"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA385"},
+			},
+		},
+		{
+			desc: "invalid MinVersion",
+			tlsConfig: &dynamic.TLSClientConfig{
+				MinVersion: "VersionTLS09",
+			},
+		},
+		{
+			desc: "invalid MaxVersion",
+			tlsConfig: &dynamic.TLSClientConfig{
+				MaxVersion: "VersionTLS16",
+			},
+		},
+		{
+			desc: "MinVersion above MaxVersion",
+			tlsConfig: &dynamic.TLSClientConfig{
+				MinVersion: "VersionTLS13",
+				MaxVersion: "VersionTLS12",
+			},
+		},
+		{
+			desc: "invalid CurvePreferences",
+			tlsConfig: &dynamic.TLSClientConfig{
+				CurvePreferences: []string{"X25519MLKEM768", "X448"},
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			dialerManager := NewDialerManager(nil)
+			dialerManager.Update(map[string]*dynamic.TCPServersTransport{
+				"test": {TLS: test.tlsConfig},
+			})
+
+			_, err := dialerManager.Build(&dynamic.TCPServersLoadBalancer{ServersTransport: "test"}, true)
+			require.Error(t, err)
+		})
+	}
+}
+
 func TestTLSWithInsecureSkipVerify(t *testing.T) {
 	cert, err := tls.X509KeyPair(localhostCert, localhostKey)
 	require.NoError(t, err)

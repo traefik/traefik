@@ -106,11 +106,11 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	m.certs = certs
 
 	for name, config := range configs {
-		if len(config.CurvePreferences) > 0 && !hasPostQuantumCurve(config.CurvePreferences) {
-			log.Ctx(ctx).Warn().Msgf("TLS options %q: curvePreferences contains no post-quantum key exchange, "+
-				"connections using these options are exposed to \"harvest now, decrypt later\" attacks. "+
-				"Add X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 to curvePreferences, "+
-				"or remove curvePreferences to use the Go defaults, which include post-quantum hybrid key exchanges.", name)
+		if !IsPostQuantumOnly(config.MinVersion, config.CurvePreferences) {
+			log.Ctx(ctx).Warn().Msgf("TLS options %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", name)
 		}
 	}
 
@@ -213,14 +213,19 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	}
 }
 
-// hasPostQuantumCurve reports whether the given curve names contain a post-quantum hybrid key exchange.
-func hasPostQuantumCurve(curves []string) bool {
-	return slices.ContainsFunc(curves, func(curve string) bool {
+// IsPostQuantumOnly reports whether the given minimum TLS version and curve names only allow post-quantum key exchanges.
+// They require TLS 1.3, and the Go default curves also include classical ones.
+func IsPostQuantumOnly(minVersion string, curves []string) bool {
+	if MinVersion[minVersion] != tls.VersionTLS13 || len(curves) == 0 {
+		return false
+	}
+
+	return !slices.ContainsFunc(curves, func(curve string) bool {
 		switch CurveIDs[curve] {
 		case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024:
-			return true
-		default:
 			return false
+		default:
+			return true
 		}
 	})
 }
