@@ -379,7 +379,7 @@ echo $(kubectl get svc -n traefik traefik -o go-template='{{ $ing := index .stat
         ```yaml
         # traefik-values.yaml
         providers:
-          kubernetesIngressNginx:
+          kubernetesIngressNGINX:
             enabled: true
             publishService:
               enabled: false  # Disable to prevent status updates

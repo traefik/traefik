@@ -150,17 +150,15 @@ providers:
 
 ```yaml tab="Helm Chart Values"
 providers:
-  kubernetesIngressNginx:
+  kubernetesIngressNGINX:
     # -- Enable Kubernetes Ingress NGINX provider
     enabled: true
 
     # Namespace discovery
     # -- Namespace the controller watches for updates to Kubernetes objects
-    # When using rbac.namespaced, it will watch helm release namespace and namespaces listed in this array
-    namespaces:
-      - default
-    # OR use namespace selector (mutually exclusive with namespaces)
-    # namespaceSelector: "environment=production"
+    watchNamespace: "default"
+    # OR use namespace selector (mutually exclusive with watchNamespace)
+    # watchNamespaceSelector: "environment=production"
 
     # IngressClass configuration
     # -- Name of the ingress class this controller satisfies
