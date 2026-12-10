@@ -1770,7 +1770,7 @@ func TestStickyBackendTransportReleasedWithClientConnection(t *testing.T) {
 			backendURL, err := url.Parse(backend.URL)
 			require.NoError(t, err)
 
-			transportManager := service.NewTransportManager(nil)
+			transportManager := service.NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {MaxIdleConnsPerHost: 1}})
 
 			// The proxies keep the Authorization header of the received request, so the backend connection is stuck

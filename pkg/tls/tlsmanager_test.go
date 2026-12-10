@@ -486,43 +486,60 @@ func TestManager_Get_DefaultValues(t *testing.T) {
 	}, config.CipherSuites)
 }
 
-func TestHasPostQuantumCurve(t *testing.T) {
+func TestIsPostQuantumOnly(t *testing.T) {
 	testCases := []struct {
-		desc   string
-		curves []string
-		want   bool
+		desc       string
+		minVersion string
+		curves     []string
+		want       bool
 	}{
 		{
-			desc:   "classical curves only",
-			curves: []string{"CurveP521", "CurveP384", "X25519"},
+			desc: "defaults",
 		},
 		{
-			desc:   "RFC names only",
-			curves: []string{"secp256r1", "x25519"},
+			desc:       "TLS 1.3 without curves",
+			minVersion: "VersionTLS13",
 		},
 		{
-			desc:   "unknown curve",
-			curves: []string{"foobar"},
+			desc:       "TLS 1.3 with classical curves",
+			minVersion: "VersionTLS13",
+			curves:     []string{"CurveP521", "x25519"},
 		},
 		{
-			desc:   "X25519MLKEM768",
-			curves: []string{"X25519", "X25519MLKEM768"},
-			want:   true,
+			desc:       "TLS 1.3 with post-quantum and classical curves",
+			minVersion: "VersionTLS13",
+			curves:     []string{"X25519MLKEM768", "X25519"},
 		},
 		{
-			desc:   "SecP256r1MLKEM768 RFC name",
-			curves: []string{"secp256r1mlkem768"},
-			want:   true,
+			desc:       "TLS 1.3 with an unknown curve",
+			minVersion: "VersionTLS13",
+			curves:     []string{"X25519MLKEM768", "foobar"},
 		},
 		{
-			desc:   "SecP384r1MLKEM1024",
-			curves: []string{"CurveP384", "SecP384r1MLKEM1024"},
-			want:   true,
+			desc:   "post-quantum curves without minimum version",
+			curves: []string{"X25519MLKEM768"},
 		},
 		{
-			desc:   "MLKEM1024",
-			curves: []string{"MLKEM1024"},
-			want:   true,
+			desc:       "post-quantum curves with TLS 1.2",
+			minVersion: "VersionTLS12",
+			curves:     []string{"X25519MLKEM768"},
+		},
+		{
+			desc:       "post-quantum curves with an unknown minimum version",
+			minVersion: "foobar",
+			curves:     []string{"X25519MLKEM768"},
+		},
+		{
+			desc:       "TLS 1.3 with all the post-quantum curves",
+			minVersion: "VersionTLS13",
+			curves:     []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", "MLKEM1024"},
+			want:       true,
+		},
+		{
+			desc:       "TLS 1.3 with a post-quantum curve RFC name",
+			minVersion: "VersionTLS13",
+			curves:     []string{"secp256r1mlkem768"},
+			want:       true,
 		},
 	}
 
@@ -530,7 +547,7 @@ func TestHasPostQuantumCurve(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, test.want, hasPostQuantumCurve(test.curves))
+			assert.Equal(t, test.want, IsPostQuantumOnly(test.minVersion, test.curves))
 		})
 	}
 }

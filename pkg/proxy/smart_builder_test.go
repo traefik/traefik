@@ -95,7 +95,7 @@ func TestSmartBuilder_Build(t *testing.T) {
 				"test": &test.serversTransport,
 			}
 
-			transportManager := service.NewTransportManager(nil)
+			transportManager := service.NewTransportManager(nil, false)
 			transportManager.Update(serversTransports)
 
 			httpProxyBuilder := httputil.NewProxyBuilder(transportManager, nil)
