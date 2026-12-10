@@ -7,12 +7,14 @@ import (
 	"io"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	certificatesv1 "k8s.io/api/certificates/v1"
+	corev1 "k8s.io/api/core/v1"
 	kerror "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -21,6 +23,42 @@ import (
 	"k8s.io/client-go/tools/cache"
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
 )
+
+func TestClientIgnoresHelmOwnedConfigMaps(t *testing.T) {
+	const namespace = "default"
+	ca := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "ca"}}
+	otherCA := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "other-ca", Labels: map[string]string{"owner": "other"}}}
+	release := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "sh.helm.release.v1.example.v1", Labels: map[string]string{"owner": "helm"}}}
+	service := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "backend", Labels: map[string]string{"owner": "helm"}}}
+	kubeClient := kubefake.NewClientset(ca, otherCA, release, service)
+	client := NewClient(&Provider{}, kubeClient, newGatewaySimpleClientSet(t))
+
+	_, err := client.WatchAll(t.Context(), nil, t.Context().Done())
+	require.NoError(t, err)
+
+	for _, name := range []string{ca.Name, otherCA.Name} {
+		_, err := client.GetConfigMap(namespace, name)
+		assert.NoError(t, err)
+	}
+	_, err = client.GetConfigMap(namespace, release.Name)
+	assert.True(t, kerror.IsNotFound(err), "expected %s to be absent, got %v", release.Name, err)
+
+	_, err = client.GetService(namespace, service.Name)
+	assert.NoError(t, err)
+
+	var watchSelectors []string
+	require.Eventually(t, func() bool {
+		for _, action := range kubeClient.Actions() {
+			if action.Matches("watch", "configmaps") {
+				watchSelectors = append(watchSelectors, action.(ktesting.WatchAction).GetWatchRestrictions().Labels.String())
+			}
+		}
+		return len(watchSelectors) > 0
+	}, time.Second, 10*time.Millisecond)
+	for _, selector := range watchSelectors {
+		assert.Equal(t, "owner!=helm", selector)
+	}
+}
 
 func TestWatchAll_clusterTrustBundleChecksError(t *testing.T) {
 	forbiddenErr := kerror.NewForbidden(authorizationv1.Resource(""), "", errors.New("RBAC denied"))
