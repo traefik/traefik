@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -319,6 +320,65 @@ func (m *Manager) Get(storeName, configName string) (*tls.Config, error) {
 	}
 
 	return tlsConfig, err
+}
+
+// SameOptions reports whether the TLS options with the given names define the
+// same effective TLS configuration.
+func (m *Manager) SameOptions(configName1, configName2 string) bool {
+	if configName1 == configName2 {
+		return true
+	}
+
+	m.lock.RLock()
+	defer m.lock.RUnlock()
+
+	options1, ok := m.configs[configName1]
+	if !ok {
+		return false
+	}
+
+	options2, ok := m.configs[configName2]
+	if !ok {
+		return false
+	}
+
+	return sameOptions(options1, options2)
+}
+
+// sameOptions compares the TLS options after normalizing the values that have
+// the same effect on the generated TLS configuration.
+func sameOptions(options1, options2 Options) bool {
+	// An empty MinVersion means the crypto/tls default, which is TLS 1.2.
+	if options1.MinVersion == "" {
+		options1.MinVersion = "VersionTLS12"
+	}
+	if options2.MinVersion == "" {
+		options2.MinVersion = "VersionTLS12"
+	}
+
+	// PreferServerCipherSuites is deprecated and has no effect on the TLS configuration.
+	options1.PreferServerCipherSuites = nil
+	options2.PreferServerCipherSuites = nil
+
+	// A nil slice and an empty slice both leave the corresponding setting to crypto/tls.
+	options1.CipherSuites = nonEmpty(options1.CipherSuites)
+	options2.CipherSuites = nonEmpty(options2.CipherSuites)
+	options1.CurvePreferences = nonEmpty(options1.CurvePreferences)
+	options2.CurvePreferences = nonEmpty(options2.CurvePreferences)
+	options1.ALPNProtocols = nonEmpty(options1.ALPNProtocols)
+	options2.ALPNProtocols = nonEmpty(options2.ALPNProtocols)
+	options1.ClientAuth.CAFiles = nonEmpty(options1.ClientAuth.CAFiles)
+	options2.ClientAuth.CAFiles = nonEmpty(options2.ClientAuth.CAFiles)
+
+	return reflect.DeepEqual(options1, options2)
+}
+
+func nonEmpty[T any](values []T) []T {
+	if len(values) == 0 {
+		return nil
+	}
+
+	return values
 }
 
 // GetServerCertificates returns all certificates from the default store,
