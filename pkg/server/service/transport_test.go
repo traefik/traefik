@@ -321,7 +321,7 @@ func TestInvalidTLSConfig(t *testing.T) {
 	}
 }
 
-func TestStrictServersTransports(t *testing.T) {
+func TestStrictHTTPServersTransport(t *testing.T) {
 	testCases := []struct {
 		desc   string
 		strict bool

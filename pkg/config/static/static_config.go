@@ -119,7 +119,7 @@ type Core struct {
 
 	StrictTLSOptions bool `description:"Disables the unsafe fallback to the default TLS options for the routers with conflicting TLS options." json:"strictTLSOptions,omitempty" toml:"strictTLSOptions,omitempty" yaml:"strictTLSOptions,omitempty" export:"true"`
 
-	StrictServersTransports bool `description:"Disables the unsafe fallback to the default TLS configuration for the invalid servers transports, whose routers are in error instead." json:"strictServersTransports,omitempty" toml:"strictServersTransports,omitempty" yaml:"strictServersTransports,omitempty" export:"true"`
+	StrictHTTPServersTransport bool `description:"Disables the unsafe fallback to the default TLS configuration for the invalid HTTP servers transports, whose routers are in error instead." json:"strictHTTPServersTransport,omitempty" toml:"strictHTTPServersTransport,omitempty" yaml:"strictHTTPServersTransport,omitempty" export:"true"`
 }
 
 // SetDefaults sets the default values.

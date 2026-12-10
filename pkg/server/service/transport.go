@@ -36,19 +36,19 @@ type TransportManager struct {
 	configs       map[string]*dynamic.ServersTransport
 	tlsConfigs    map[string]*tls.Config
 
-	spiffeX509Source        SpiffeX509Source
-	strictServersTransports bool
+	spiffeX509Source           SpiffeX509Source
+	strictHTTPServersTransport bool
 }
 
 // NewTransportManager creates a new TransportManager.
-// When strictServersTransports is enabled, an invalid TLS configuration does not fall back on the default one.
-func NewTransportManager(spiffeX509Source SpiffeX509Source, strictServersTransports bool) *TransportManager {
+// When strictHTTPServersTransport is enabled, an invalid TLS configuration does not fall back on the default one.
+func NewTransportManager(spiffeX509Source SpiffeX509Source, strictHTTPServersTransport bool) *TransportManager {
 	return &TransportManager{
-		roundTrippers:           make(map[string]http.RoundTripper),
-		configs:                 make(map[string]*dynamic.ServersTransport),
-		tlsConfigs:              make(map[string]*tls.Config),
-		spiffeX509Source:        spiffeX509Source,
-		strictServersTransports: strictServersTransports,
+		roundTrippers:              make(map[string]http.RoundTripper),
+		configs:                    make(map[string]*dynamic.ServersTransport),
+		tlsConfigs:                 make(map[string]*tls.Config),
+		spiffeX509Source:           spiffeX509Source,
+		strictHTTPServersTransport: strictHTTPServersTransport,
 	}
 }
 
@@ -71,7 +71,7 @@ func (t *TransportManager) Update(newConfigs map[string]*dynamic.ServersTranspor
 
 		tlsConfig, err := t.createTLSConfig(cfg)
 		if err != nil {
-			if t.strictServersTransports {
+			if t.strictHTTPServersTransport {
 				// Without a round tripper and a TLS configuration, the routers using this servers transport are in error,
 				// instead of contacting the backends without the configured TLS settings.
 				log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, the routers using it are in error", name)
@@ -82,7 +82,7 @@ func (t *TransportManager) Update(newConfigs map[string]*dynamic.ServersTranspor
 
 			log.Error().Err(err).Msgf("Could not configure HTTP Transport %s TLS configuration, fallback on default TLS config", name)
 			log.Warn().Msgf("Servers transport %q: the fallback on the default TLS configuration ignores all its TLS settings. "+
-				"Set core.strictServersTransports to true to put the routers using it in error instead.", name)
+				"Set core.strictHTTPServersTransport to true to put the routers using it in error instead.", name)
 		} else if !traefiktls.IsPostQuantumOnly(cfg.MinVersion, cfg.CurvePreferences) {
 			log.Warn().Msgf("Servers transport %q: the connections can use a key exchange that is not post-quantum, "+
 				"and is exposed to \"harvest now, decrypt later\" attacks. "+

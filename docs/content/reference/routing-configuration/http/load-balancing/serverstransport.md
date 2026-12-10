@@ -129,22 +129,22 @@ labels:
 By default, when the TLS options of a servers transport are invalid, for instance an unknown cipher suite or key exchange,
 Traefik logs an error and uses the default TLS configuration for this servers transport, which ignores all its TLS options.
 
-The [`core.strictServersTransports`](../../../install-configuration/configuration-options.md#opt-core-strictserverstransports) install configuration option disables this fallback:
+The [`core.strictHTTPServersTransport`](../../../install-configuration/configuration-options.md#opt-core-stricthttpserverstransport) install configuration option disables this fallback:
 the routers using a service that references the invalid servers transport are in error, and are not built.
 
 ```yaml tab="File (YAML)"
 ## Install configuration
 core:
-  strictServersTransports: true
+  strictHTTPServersTransport: true
 ```
 
 ```toml tab="File (TOML)"
 ## Install configuration
 [core]
-  strictServersTransports = true
+  strictHTTPServersTransport = true
 ```
 
 ```bash tab="CLI"
 ## Install configuration
---core.strictServersTransports=true
+--core.strictHTTPServersTransport=true
 ```
