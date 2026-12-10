@@ -396,8 +396,8 @@ github.com/go-acme/huaweicloudv3dns v0.1.225 h1:gQyu91dPjvr4ne157r/wjkCPUqv3lGzF
 github.com/go-acme/huaweicloudv3dns v0.1.225/go.mod h1:M/27Xnum1m5TS2Xoyxi6DwmgjTa/begpso41orUqcDI=
 github.com/go-acme/jdcloud-sdk-go v1.64.0 h1:AW9j5khk8tRYbpBJPxKmqdwIqgLs2Fz3HUK3hn2YXjs=
 github.com/go-acme/jdcloud-sdk-go v1.64.0/go.mod h1:qc/m8HNX1Zgd7GAv2DSEinup8fwy3Ted3/VVx7LB5bU=
-github.com/go-acme/lego/v5 v5.9.0 h1:lcUQQWIDf5FB5oEJ8bVkJX1hL3QNyrwQh7houyMNyBY=
-github.com/go-acme/lego/v5 v5.9.0/go.mod h1:Nz/bDbY88oklGQItSMqQjtd0pRwTPZozGE6WRLDPYAo=
+github.com/go-acme/lego/v5 v5.10.0 h1:gHiAfdLcWlC2c5vFPwm3JbMDDkSN3OXcFoeGVImlMY8=
+github.com/go-acme/lego/v5 v5.10.0/go.mod h1:1UYgeJQ9XE6dnP8v2RDrkA5OgSv3AfWSd137JhfLwUY=
 github.com/go-acme/tencentclouddnspod v1.3.131 h1:0Bd/OKGdf29c8w7CHwmZVmy+n/XEtOOv4AFhLXzm6Fw=
 github.com/go-acme/tencentclouddnspod v1.3.131/go.mod h1:k16hkO9WcDw+4U2oCjdJdTQ7/MpYeA1HrnDmW9lIzdY=
 github.com/go-acme/tencentedgdeone v1.3.186 h1:/vgNw6yTmtSdf4oNr5SZSgqy3syeuXsB6WcWC1FkrG8=
