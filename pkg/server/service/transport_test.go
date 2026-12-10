@@ -137,7 +137,7 @@ func TestKeepConnectionWhenSameConfiguration(t *testing.T) {
 	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
 	srv.StartTLS()
 
-	transportManager := NewTransportManager(nil)
+	transportManager := NewTransportManager(nil, false)
 
 	dynamicConf := map[string]*dynamic.ServersTransport{
 		"test": {
@@ -200,7 +200,7 @@ func TestValidCipherSuites(t *testing.T) {
 	}
 	srv.StartTLS()
 
-	transportManager := NewTransportManager(nil)
+	transportManager := NewTransportManager(nil, false)
 
 	dynamicConf := map[string]*dynamic.ServersTransport{
 		"test": {
@@ -239,7 +239,7 @@ func TestValidTLSVersions(t *testing.T) {
 	}
 	srv.StartTLS()
 
-	transportManager := NewTransportManager(nil)
+	transportManager := NewTransportManager(nil, false)
 
 	dynamicConf := map[string]*dynamic.ServersTransport{
 		"test": {
@@ -312,11 +312,63 @@ func TestInvalidTLSConfig(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
-			transportManager := NewTransportManager(nil)
+			transportManager := NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{"test": test.transport})
 
 			// A nil TLSConfig means the configuration was invalid and the transport manager correctly ignored it.
 			assert.Nil(t, transportManager.tlsConfigs["test"])
+		})
+	}
+}
+
+func TestStrictHTTPServersTransport(t *testing.T) {
+	testCases := []struct {
+		desc   string
+		strict bool
+	}{
+		{
+			desc: "falls back on the default TLS configuration",
+		},
+		{
+			desc:   "strict servers transports disable the fallback",
+			strict: true,
+		},
+	}
+
+	invalid := &dynamic.ServersTransport{CurvePreferences: []string{"X25519MLKEM768", "X448"}}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			transportManager := NewTransportManager(nil, test.strict)
+
+			assertInvalid := func() {
+				_, rtErr := transportManager.GetRoundTripper("test")
+				tlsConfig, tlsErr := transportManager.GetTLSConfig("test")
+
+				if test.strict {
+					require.Error(t, rtErr)
+					require.Error(t, tlsErr)
+					return
+				}
+
+				require.NoError(t, rtErr)
+				require.NoError(t, tlsErr)
+				assert.Nil(t, tlsConfig)
+			}
+
+			transportManager.Update(map[string]*dynamic.ServersTransport{"test": invalid})
+			assertInvalid()
+
+			transportManager.Update(map[string]*dynamic.ServersTransport{"test": {CurvePreferences: []string{"X25519MLKEM768"}}})
+			tlsConfig, err := transportManager.GetTLSConfig("test")
+			require.NoError(t, err)
+			require.NotNil(t, tlsConfig)
+
+			// A valid servers transport becoming invalid must not keep its previous configuration.
+			transportManager.Update(map[string]*dynamic.ServersTransport{"test": invalid})
+			assertInvalid()
 		})
 	}
 }
@@ -336,7 +388,7 @@ func TestMinVersionOnly(t *testing.T) {
 	srv.StartTLS()
 	defer srv.Close()
 
-	transportManager := NewTransportManager(nil)
+	transportManager := NewTransportManager(nil, false)
 	transportManager.Update(map[string]*dynamic.ServersTransport{
 		"test": {
 			ServerName: "example.com",
@@ -412,7 +464,7 @@ func TestCurvePreferences(t *testing.T) {
 			srv.StartTLS()
 			defer srv.Close()
 
-			transportManager := NewTransportManager(nil)
+			transportManager := NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{
 				"test": {
 					ServerName:       "example.com",
@@ -436,6 +488,125 @@ func TestCurvePreferences(t *testing.T) {
 			assert.Equal(t, test.expectedCurve, tls.CurveID(negotiatedCurve.Load()))
 		})
 	}
+}
+
+func TestSpiffeMTLSWithTLSOptions(t *testing.T) {
+	trustDomain := spiffeid.RequireTrustDomainFromString("spiffe://traefik.test")
+
+	pki, err := newFakeSpiffePKI(trustDomain)
+	require.NoError(t, err)
+
+	serverSVID, err := pki.genSVID(spiffeid.RequireFromPath(trustDomain, "/server"))
+	require.NoError(t, err)
+
+	clientSVID, err := pki.genSVID(spiffeid.RequireFromPath(trustDomain, "/client"))
+	require.NoError(t, err)
+
+	serverSource := fakeSpiffeSource{svid: serverSVID, bundle: pki.bundle}
+	clientSource := fakeSpiffeSource{svid: clientSVID, bundle: pki.bundle}
+
+	serverCert, err := tlsconfig.GetCertificate(&serverSource)(nil)
+	require.NoError(t, err)
+
+	testCases := []struct {
+		desc            string
+		transport       *dynamic.ServersTransport
+		expectedVersion uint16
+		expectedCurve   tls.CurveID
+		expectError     bool
+	}{
+		{
+			desc: "maximum version",
+			transport: &dynamic.ServersTransport{
+				MaxVersion: "VersionTLS12",
+			},
+			expectedVersion: tls.VersionTLS12,
+			expectedCurve:   tls.X25519,
+		},
+		{
+			desc: "curve preferences supported by the backend",
+			transport: &dynamic.ServersTransport{
+				CurvePreferences: []string{"X25519"},
+			},
+			expectedVersion: tls.VersionTLS13,
+			expectedCurve:   tls.X25519,
+		},
+		{
+			desc: "curve preferences not supported by the backend",
+			transport: &dynamic.ServersTransport{
+				CurvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			},
+			expectError: true,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var negotiatedVersion, negotiatedCurve atomic.Uint32
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				negotiatedVersion.Store(uint32(req.TLS.Version))
+				negotiatedCurve.Store(uint32(req.TLS.CurveID))
+				rw.WriteHeader(http.StatusOK)
+			}))
+
+			// The backend requires a SPIFFE client certificate, so a successful request proves SPIFFE mTLS is still in use.
+			srv.TLS = tlsconfig.MTLSWebServerConfig(serverCert, &serverSource, tlsconfig.AuthorizeAny())
+			srv.TLS.CurvePreferences = []tls.CurveID{tls.X25519}
+			srv.StartTLS()
+			defer srv.Close()
+
+			test.transport.Spiffe = &dynamic.Spiffe{}
+
+			transportManager := NewTransportManager(&clientSource, false)
+			transportManager.Update(map[string]*dynamic.ServersTransport{"test": test.transport})
+
+			tlsConfig, err := transportManager.GetTLSConfig("test")
+			require.NoError(t, err)
+			require.NotNil(t, tlsConfig)
+
+			tr, err := transportManager.GetRoundTripper("test")
+			require.NoError(t, err)
+
+			client := http.Client{Transport: tr}
+			resp, err := client.Get(srv.URL)
+			if test.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, test.expectedVersion, uint16(negotiatedVersion.Load()))
+			assert.Equal(t, test.expectedCurve, tls.CurveID(negotiatedCurve.Load()))
+		})
+	}
+}
+
+func TestSpiffeWithIdentityOptions(t *testing.T) {
+	transportManager := NewTransportManager(&fakeSpiffeSource{}, false)
+
+	_, err := transportManager.createTLSConfig(&dynamic.ServersTransport{
+		ServerName: "example.com",
+		Spiffe:     &dynamic.Spiffe{},
+	})
+	require.Error(t, err)
+}
+
+func TestCurvePreferencesOnly(t *testing.T) {
+	transportManager := NewTransportManager(nil, false)
+	transportManager.Update(map[string]*dynamic.ServersTransport{
+		"test": {
+			CurvePreferences: []string{"X25519MLKEM768", "secp384r1mlkem1024"},
+		},
+	})
+
+	tlsConfig, err := transportManager.GetTLSConfig("test")
+	require.NoError(t, err)
+	require.NotNil(t, tlsConfig)
+
+	assert.Equal(t, []tls.CurveID{tls.X25519MLKEM768, tls.SecP384r1MLKEM1024}, tlsConfig.CurvePreferences)
 }
 
 func TestNoCipherSuitesUsesDefaults(t *testing.T) {
@@ -482,7 +653,7 @@ func TestNoCipherSuitesUsesDefaults(t *testing.T) {
 			srv.StartTLS()
 			defer srv.Close()
 
-			transportManager := NewTransportManager(nil)
+			transportManager := NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{"test": test.transport})
 
 			tr, err := transportManager.GetRoundTripper("test")
@@ -508,7 +679,7 @@ func TestUnreadableRootCA(t *testing.T) {
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 
-	transportManager := NewTransportManager(nil)
+	transportManager := NewTransportManager(nil, false)
 
 	transportManager.Update(map[string]*dynamic.ServersTransport{
 		"test": {
@@ -549,7 +720,7 @@ func TestMTLS(t *testing.T) {
 	}
 	srv.StartTLS()
 
-	transportManager := NewTransportManager(nil)
+	transportManager := NewTransportManager(nil, false)
 
 	dynamicConf := map[string]*dynamic.ServersTransport{
 		"test": {
@@ -688,7 +859,7 @@ func TestSpiffeMTLS(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
-			transportManager := NewTransportManager(test.clientSource)
+			transportManager := NewTransportManager(test.clientSource, false)
 
 			dynamicConf := map[string]*dynamic.ServersTransport{
 				"test": {
@@ -762,7 +933,7 @@ func TestDisableHTTP2(t *testing.T) {
 			srv.EnableHTTP2 = test.serverHTTP2
 			srv.StartTLS()
 
-			transportManager := NewTransportManager(nil)
+			transportManager := NewTransportManager(nil, false)
 
 			dynamicConf := map[string]*dynamic.ServersTransport{
 				"test": {
@@ -910,7 +1081,7 @@ func TestKerberosRoundTripperDoesNotLeakAcrossServersTransports(t *testing.T) {
 	}))
 	t.Cleanup(untrustedSrv.Close)
 
-	transportManager := NewTransportManager(nil)
+	transportManager := NewTransportManager(nil, false)
 	transportManager.Update(map[string]*dynamic.ServersTransport{
 		"insecure": {InsecureSkipVerify: true},
 		"pinned": {
@@ -989,7 +1160,7 @@ func TestReleaseTransportOnContext(t *testing.T) {
 			backend.Start()
 			t.Cleanup(backend.Close)
 
-			transportManager := NewTransportManager(nil)
+			transportManager := NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {DisableHTTP2: test.disableHTTP2}})
 
 			roundTripper, err := transportManager.GetRoundTripper("default@internal")

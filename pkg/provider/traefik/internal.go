@@ -444,6 +444,10 @@ func (i *Provider) serverTransportTCP(cfg *dynamic.Configuration) {
 		st.TLS = &dynamic.TLSClientConfig{
 			InsecureSkipVerify: i.staticCfg.TCPServersTransport.TLS.InsecureSkipVerify,
 			RootCAs:            i.staticCfg.TCPServersTransport.TLS.RootCAs,
+			CipherSuites:       i.staticCfg.TCPServersTransport.TLS.CipherSuites,
+			MinVersion:         i.staticCfg.TCPServersTransport.TLS.MinVersion,
+			MaxVersion:         i.staticCfg.TCPServersTransport.TLS.MaxVersion,
+			CurvePreferences:   i.staticCfg.TCPServersTransport.TLS.CurvePreferences,
 		}
 
 		if i.staticCfg.TCPServersTransport.TLS.Spiffe != nil {

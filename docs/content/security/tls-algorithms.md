@@ -164,14 +164,17 @@ By default, Traefik connects to the backends over TLS with the Go defaults for t
 It offers the post-quantum hybrid key exchanges to the backends that support TLS 1.3,
 and falls back to a classical elliptic curve for the other backends, without any error.
 
-Setting [`curvePreferences`](../reference/routing-configuration/http/load-balancing/serverstransport.md#opt-curvePreferences) in the HTTP servers transport replaces the default list, with the same values as the TLS options.
+Setting `curvePreferences` in the [HTTP servers transport](../reference/routing-configuration/http/load-balancing/serverstransport.md#opt-curvePreferences),
+or in the `tls` section of the [TCP servers transport](../reference/routing-configuration/tcp/serverstransport.md#opt-serverstransport-tls-curvePreferences),
+replaces the default list, with the same values as the TLS options.
 The connections to a backend that supports none of the listed key exchanges fail.
 To only allow post-quantum key exchanges, also set `minVersion` to `VersionTLS13`.
-Otherwise, Traefik logs a warning, including for the default servers transport,
-which is configured in the [install configuration](../reference/install-configuration/configuration-options.md#opt-serverstransport-curvepreferences).
+Otherwise, Traefik logs a warning for the HTTP servers transports and the TCP servers transports with a `tls` section,
+including the default ones, which are configured in the [install configuration](../reference/install-configuration/configuration-options.md#opt-serverstransport-curvepreferences).
 The services that reference this servers transport are the only ones affected.
 
-The other [HTTP servers transport](../reference/routing-configuration/http/load-balancing/serverstransport.md) options still change the protection of these connections:
+The other options of the [HTTP servers transport](../reference/routing-configuration/http/load-balancing/serverstransport.md),
+and of the `tls` section of the [TCP servers transport](../reference/routing-configuration/tcp/serverstransport.md), still change the protection of these connections:
 
 - [`maxVersion`](../reference/routing-configuration/http/load-balancing/serverstransport.md#opt-maxVersion) set to `VersionTLS12` removes the post-quantum key exchange,
   and the connections to the backends use a classical key exchange.
