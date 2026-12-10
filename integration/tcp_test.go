@@ -4,12 +4,15 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +92,126 @@ func (s *TCPSuite) TestMixed() {
 	require.NoError(s.T(), err)
 	err = try.GetRequest("http://127.0.0.1:8093/not-found", 500*time.Millisecond, try.StatusCodeIs(http.StatusNotFound))
 	require.NoError(s.T(), err)
+}
+
+func (s *TCPSuite) TestAccessLog() {
+	accessLogFile := filepath.Join(s.T().TempDir(), "tcp-access.log")
+
+	whoamiAddr := s.getComposeServiceIP("whoami") + ":80"
+	whoamiAAddr := s.getComposeServiceIP("whoami-a") + ":8080"
+	whoamiNoCertAddr := s.getComposeServiceIP("whoami-no-cert") + ":8080"
+
+	// The backends are reached once, without retry, as each connection is a TCP access log line,
+	// so they have to be reachable before the test starts.
+	for _, addr := range []string{whoamiAddr, whoamiAAddr, whoamiNoCertAddr} {
+		require.Eventually(s.T(), func() bool {
+			conn, err := net.DialTimeout("tcp", addr, time.Second)
+			if err != nil {
+				return false
+			}
+
+			_ = conn.Close()
+			return true
+		}, 10*time.Second, 100*time.Millisecond)
+	}
+
+	file := s.adaptFile("fixtures/tcp/access-log.toml", struct {
+		AccessLogFile string
+		Whoami        string
+		WhoamiA       string
+		WhoamiNoCert  string
+	}{
+		AccessLogFile: accessLogFile,
+		Whoami:        "http://" + whoamiAddr,
+		WhoamiA:       whoamiAAddr,
+		WhoamiNoCert:  whoamiNoCertAddr,
+	})
+
+	s.traefikCmd(withConfigFile(file))
+
+	err := try.GetRequest("http://127.0.0.1:8080/api/rawdata", 5*time.Second, try.StatusCodeIs(http.StatusOK), try.BodyContains("HostSNI(`whoami-c.test`)"))
+	require.NoError(s.T(), err)
+
+	// The served HTTP connections are only logged in the HTTP access logs.
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	resp, err := client.Get("http://127.0.0.1:8093/test")
+	require.NoError(s.T(), err)
+	require.NoError(s.T(), resp.Body.Close())
+	assert.Equal(s.T(), http.StatusOK, resp.StatusCode)
+
+	out, err := guessWhoTLSPassthrough("127.0.0.1:8093", "whoami-a.test")
+	require.NoError(s.T(), err)
+	assert.Contains(s.T(), out, "whoami-a")
+
+	out, err = guessWho("127.0.0.1:8093", "whoami-c.test", true)
+	require.NoError(s.T(), err)
+	assert.Contains(s.T(), out, "whoami-no-cert")
+
+	conn, err := net.Dial("tcp", "127.0.0.1:8093")
+	require.NoError(s.T(), err)
+	_, err = conn.Write([]byte("not an HTTP request\r\n\r\n"))
+	require.NoError(s.T(), err)
+	_, _ = io.Copy(io.Discard, conn)
+	require.NoError(s.T(), conn.Close())
+
+	// The connections are logged once closed, which happens asynchronously on the Traefik side.
+	var entries []map[string]any
+	require.Eventually(s.T(), func() bool {
+		entries = readTCPAccessLog(s.T(), accessLogFile)
+		return len(entries) >= 3
+	}, 5*time.Second, 50*time.Millisecond)
+	require.Len(s.T(), entries, 3)
+
+	byKind := make(map[string]map[string]any)
+	for _, entry := range entries {
+		assert.Equal(s.T(), "tcp", entry["traefik.entrypoint.name"])
+		assert.Equal(s.T(), "127.0.0.1", entry["client.address"])
+		assert.Contains(s.T(), entry, "traefik.connection.duration")
+
+		if errorType, ok := entry["error.type"].(string); ok {
+			byKind[errorType] = entry
+			continue
+		}
+		byKind[entry["traefik.tls.mode"].(string)] = entry
+	}
+
+	passthrough := byKind["passthrough"]
+	require.NotNil(s.T(), passthrough)
+	assert.Equal(s.T(), "to-whoami-a@file", passthrough["traefik.router.name"])
+	assert.Equal(s.T(), "whoami-a@file", passthrough["traefik.service.name"])
+	assert.Equal(s.T(), "whoami-a.test", passthrough["server.address"])
+	assert.Positive(s.T(), passthrough["traefik.connection.received_bytes"])
+	assert.Positive(s.T(), passthrough["traefik.connection.sent_bytes"])
+
+	terminated := byKind["terminated"]
+	require.NotNil(s.T(), terminated)
+	assert.Equal(s.T(), "to-whoami-no-cert@file", terminated["traefik.router.name"])
+	assert.Equal(s.T(), "whoami-c.test", terminated["server.address"])
+	assert.Contains(s.T(), terminated, "tls.protocol.version")
+
+	unserved := byKind["no_http_request"]
+	require.NotNil(s.T(), unserved)
+	assert.NotContains(s.T(), unserved, "traefik.router.name")
+}
+
+func readTCPAccessLog(t *testing.T, path string) []map[string]any {
+	t.Helper()
+
+	content, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	require.NoError(t, err)
+
+	var entries []map[string]any
+	for line := range strings.Lines(string(content)) {
+		entry := make(map[string]any)
+		require.NoError(t, json.Unmarshal([]byte(line), &entry))
+
+		entries = append(entries, entry)
+	}
+
+	return entries
 }
 
 func (s *TCPSuite) TestTLSOptions() {
