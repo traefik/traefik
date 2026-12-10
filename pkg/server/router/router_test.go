@@ -1206,6 +1206,16 @@ func TestManager_ComputeMultiLayerRouting(t *testing.T) {
 			},
 		},
 		{
+			desc: "Non-root router overriding EntryPoint middlewares",
+			routers: map[string]*dynamic.Router{
+				"A": {},
+				"B": {ParentRefs: []string{"A"}, Service: "B-service", OverrideEntryPointMiddlewares: true},
+			},
+			expectedStatuses:  map[string]string{"A": runtime.StatusEnabled, "B": runtime.StatusDisabled},
+			expectedChildRefs: map[string][]string{"A": {"B"}, "B": nil},
+			expectedErrors:    map[string][]string{"B": {"non-root router cannot override entryPoint middlewares"}},
+		},
+		{
 			desc: "Non-root router with RespondingTimeouts config",
 			routers: map[string]*dynamic.Router{
 				"A": {},
