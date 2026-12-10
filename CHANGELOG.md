@@ -1,3 +1,12 @@
+## [v2.11.66](https://github.com/traefik/traefik/tree/v2.11.66) (2026-12-10)
+[All Commits](https://github.com/traefik/traefik/compare/v2.11.65...v2.11.66)
+
+**Bug fixes:**
+- **[tls, service]** Add TLS options to servers transport ([#14468](https://github.com/traefik/traefik/pull/14468) @rtribotte)
+
+**Documentation:**
+- Link the official Docker image in README ([#14480](https://github.com/traefik/traefik/pull/14480) @amazon7737)
+
 ## [v2.11.65](https://github.com/traefik/traefik/tree/v2.11.65) (2026-12-04)
 [All Commits](https://github.com/traefik/traefik/compare/v2.11.64...v2.11.65)
 
