@@ -93,15 +93,23 @@ func TestHasTCPEntryPoint(t *testing.T) {
 
 func TestHasDeniedEncodedCharacters(t *testing.T) {
 	allowAll := &EncodedCharacters{}
-	allowAll.SetDefaults()
 
-	denySlash := &EncodedCharacters{}
-	denySlash.SetDefaults()
-	denySlash.AllowEncodedSlash = false
+	denySlash := &EncodedCharacters{AllowEncodedSlash: new(false)}
 
-	denyHash := &EncodedCharacters{}
-	denyHash.SetDefaults()
-	denyHash.AllowEncodedHash = false
+	denyHash := &EncodedCharacters{AllowEncodedHash: new(false)}
+
+	denyByDefault := &EncodedCharacters{DenyByDefault: true, AllowEncodedSlash: new(true)}
+
+	denyByDefaultAllowAll := &EncodedCharacters{
+		DenyByDefault:             true,
+		AllowEncodedSlash:         new(true),
+		AllowEncodedBackSlash:     new(true),
+		AllowEncodedNullCharacter: new(true),
+		AllowEncodedSemicolon:     new(true),
+		AllowEncodedPercent:       new(true),
+		AllowEncodedQuestionMark:  new(true),
+		AllowEncodedHash:          new(true),
+	}
 
 	tests := []struct {
 		desc        string
@@ -119,6 +127,26 @@ func TestHasDeniedEncodedCharacters(t *testing.T) {
 				"web": {
 					Address: ":80/tcp",
 					HTTP:    HTTPConfig{EncodedCharacters: allowAll},
+				},
+			},
+			want: false,
+		},
+		{
+			desc: "TCP entryPoint denying encoded characters by default",
+			entryPoints: map[string]*EntryPoint{
+				"web": {
+					Address: ":80/tcp",
+					HTTP:    HTTPConfig{EncodedCharacters: denyByDefault},
+				},
+			},
+			want: true,
+		},
+		{
+			desc: "TCP entryPoint denying encoded characters by default, all of them allowed",
+			entryPoints: map[string]*EntryPoint{
+				"web": {
+					Address: ":80/tcp",
+					HTTP:    HTTPConfig{EncodedCharacters: denyByDefaultAllowAll},
 				},
 			},
 			want: false,

@@ -65,3 +65,54 @@ func TestEntryPointProtocol(t *testing.T) {
 		})
 	}
 }
+
+func TestEncodedCharacters_Allows(t *testing.T) {
+	testCases := []struct {
+		desc          string
+		denyByDefault bool
+		option        *bool
+		expected      bool
+	}{
+		{
+			desc:     "option not set",
+			expected: true,
+		},
+		{
+			desc:     "option set to true",
+			option:   new(true),
+			expected: true,
+		},
+		{
+			desc:     "option set to false",
+			option:   new(false),
+			expected: false,
+		},
+		{
+			desc:          "deny by default, option not set",
+			denyByDefault: true,
+			expected:      false,
+		},
+		{
+			desc:          "deny by default, option set to true",
+			denyByDefault: true,
+			option:        new(true),
+			expected:      true,
+		},
+		{
+			desc:          "deny by default, option set to false",
+			denyByDefault: true,
+			option:        new(false),
+			expected:      false,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			encodedCharacters := &EncodedCharacters{DenyByDefault: test.denyByDefault}
+
+			require.Equal(t, test.expected, encodedCharacters.Allows(test.option))
+		})
+	}
+}

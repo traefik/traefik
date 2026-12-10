@@ -618,13 +618,13 @@ func (c *Configuration) HasDeniedEncodedCharacters() bool {
 			continue
 		}
 
-		if !encodedCharacters.AllowEncodedSlash ||
-			!encodedCharacters.AllowEncodedBackSlash ||
-			!encodedCharacters.AllowEncodedNullCharacter ||
-			!encodedCharacters.AllowEncodedSemicolon ||
-			!encodedCharacters.AllowEncodedPercent ||
-			!encodedCharacters.AllowEncodedQuestionMark ||
-			!encodedCharacters.AllowEncodedHash {
+		if !encodedCharacters.Allows(encodedCharacters.AllowEncodedSlash) ||
+			!encodedCharacters.Allows(encodedCharacters.AllowEncodedBackSlash) ||
+			!encodedCharacters.Allows(encodedCharacters.AllowEncodedNullCharacter) ||
+			!encodedCharacters.Allows(encodedCharacters.AllowEncodedSemicolon) ||
+			!encodedCharacters.Allows(encodedCharacters.AllowEncodedPercent) ||
+			!encodedCharacters.Allows(encodedCharacters.AllowEncodedQuestionMark) ||
+			!encodedCharacters.Allows(encodedCharacters.AllowEncodedHash) {
 			return true
 		}
 	}
