@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v3"
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/zip"
-	"gopkg.in/yaml.v3"
 )
 
 const (

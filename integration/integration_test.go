@@ -34,7 +34,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/network"
 	"github.com/traefik/traefik/v2/integration/try"
 	"github.com/traefik/traefik/v2/pkg/log"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 var showLog = flag.Bool("tlog", false, "always show Traefik logs")
