@@ -57,7 +57,9 @@ func (f *FileLoader) Load(args []string, cmd *cli.Command) (bool, error) {
 	content, _ := os.ReadFile(configFile)
 	log.Debug().Str("configFile", configFile).Bytes("content", content).Send()
 
-	return true, nil
+	// Do not report the chain as done: the flag and environment loaders run
+	// afterwards so their values can complete or override the file.
+	return false, nil
 }
 
 // loadConfigFiles tries to decode the given configuration file and all default locations for the configuration file.
