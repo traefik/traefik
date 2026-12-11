@@ -322,7 +322,7 @@ func TestRouterManager_Get(t *testing.T) {
 				},
 			})
 
-			transportManager := service.NewTransportManager(nil)
+			transportManager := service.NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {}})
 
 			serviceManager := service.NewManager(rtConf.Services, nil, nil, transportManager, proxyBuilderMock{})
@@ -740,7 +740,7 @@ func TestRuntimeConfiguration(t *testing.T) {
 				},
 			})
 
-			transportManager := service.NewTransportManager(nil)
+			transportManager := service.NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {}})
 
 			serviceManager := service.NewManager(rtConf.Services, nil, nil, transportManager, proxyBuilderMock{})
@@ -822,7 +822,7 @@ func TestProviderOnMiddlewares(t *testing.T) {
 		},
 	})
 
-	transportManager := service.NewTransportManager(nil)
+	transportManager := service.NewTransportManager(nil, false)
 	transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {}})
 
 	serviceManager := service.NewManager(rtConf.Services, nil, nil, transportManager, nil)
@@ -1062,7 +1062,7 @@ func TestProvidersPrecedence(t *testing.T) {
 				},
 			})
 
-			transportManager := service.NewTransportManager(nil)
+			transportManager := service.NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {}})
 
 			serviceManager := service.NewManager(rtConf.Services, nil, nil, transportManager, labellingProxyBuilder{})

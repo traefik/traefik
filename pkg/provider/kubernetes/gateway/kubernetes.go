@@ -88,7 +88,7 @@ type Provider struct {
 	ExperimentalChannel     bool                `description:"Toggles Experimental Channel resources support (TCPRoute, TLSRoute...). Requires the Experimental Channel CRDs." json:"experimentalChannel,omitempty" toml:"experimentalChannel,omitempty" yaml:"experimentalChannel,omitempty" export:"true"`
 	StatusAddress           *StatusAddress      `description:"Defines the Kubernetes Gateway status address." json:"statusAddress,omitempty" toml:"statusAddress,omitempty" yaml:"statusAddress,omitempty" export:"true"`
 	NativeLBByDefault       bool                `description:"Defines whether to use Native Kubernetes load-balancing by default." json:"nativeLBByDefault,omitempty" toml:"nativeLBByDefault,omitempty" yaml:"nativeLBByDefault,omitempty" export:"true"`
-	CrossProviderNamespaces []string            `description:"List of namespaces from which Gateway API routes are allowed to declare TraefikService backendRef references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
+	CrossProviderNamespaces *[]string           `description:"List of namespaces from which Gateway API routes are allowed to declare TraefikService backendRef references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
 
 	EntryPoints map[string]Entrypoint `json:"-" toml:"-" yaml:"-" label:"-" file:"-"`
 
@@ -210,7 +210,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 	ctxLog := logger.WithContext(context.Background())
 
 	if p.CrossProviderNamespaces != nil {
-		logger.Warn().Msgf("Cross-provider references are restricted to namespaces %v (see CrossProviderNamespaces option)", p.CrossProviderNamespaces)
+		logger.Warn().Msgf("Cross-provider references are restricted to namespaces %v (see CrossProviderNamespaces option)", *p.CrossProviderNamespaces)
 	}
 
 	pool.GoCtx(func(ctxPool context.Context) {
@@ -1492,13 +1492,15 @@ func isInternalService(ref gatev1.BackendRef) bool {
 	return isTraefikService(ref) && strings.HasSuffix(string(ref.Name), "@internal")
 }
 
-// isCrossProviderNamespaceAllowed reports whether the given namespace is allowed to use cross-provider references.
-func isCrossProviderNamespaceAllowed(allowList []string, namespace string) bool {
+// isCrossProviderNamespaceAllowed reports whether the given namespace is allowed to declare cross-provider references.
+// A nil allowList means the option is not set: every namespace is allowed.
+// A non-nil allowList pointing to an empty (or nil) slice means the option is set to an empty list: every namespace is rejected.
+func isCrossProviderNamespaceAllowed(allowList *[]string, namespace string) bool {
 	if allowList == nil {
 		return true
 	}
 
-	return slices.Contains(allowList, namespace)
+	return slices.Contains(*allowList, namespace)
 }
 
 // makeListenerKey joins protocol, hostname, and port of a listener into a string key.

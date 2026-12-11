@@ -1,0 +1,36 @@
+name: Check Go Toolchain
+
+# A changelog update is a release being prepared:
+# its toolchain directive must be the latest Go patch, which is the one the release is built with.
+# It runs on every pull request, without a paths filter, so that it can be a required check:
+# a workflow skipped by a paths filter leaves a required check pending forever.
+on:
+  pull_request:
+    branches:
+      - '*'
+
+permissions:
+  contents: read
+
+jobs:
+
+  toolchain:
+    name: toolchain is the latest Go patch
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          persist-credentials: false
+          # The pull request merge commit and its first parent, the base branch.
+          fetch-depth: 2
+
+      - name: Check toolchain
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- CHANGELOG.md .github/workflows/check_go_toolchain.yaml script/check-go-toolchain.sh; then
+            echo "CHANGELOG.md is unchanged, no release is being prepared."
+            exit 0
+          fi
+
+          make check-go-toolchain

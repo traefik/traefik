@@ -105,6 +105,15 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	m.storesConfig = stores
 	m.certs = certs
 
+	for name, config := range configs {
+		if !IsPostQuantumOnly(config.MinVersion, config.CurvePreferences) {
+			log.Ctx(ctx).Warn().Msgf("TLS options %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", name)
+		}
+	}
+
 	if m.storesConfig == nil {
 		m.storesConfig = make(map[string]Store)
 	}
@@ -202,6 +211,23 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	if m.ocspStapler != nil {
 		m.ocspStapler.ForceStapleUpdates()
 	}
+}
+
+// IsPostQuantumOnly reports whether the given minimum TLS version and curve names only allow post-quantum key exchanges.
+// They require TLS 1.3, and the Go default curves also include classical ones.
+func IsPostQuantumOnly(minVersion string, curves []string) bool {
+	if MinVersion[minVersion] != tls.VersionTLS13 || len(curves) == 0 {
+		return false
+	}
+
+	return !slices.ContainsFunc(curves, func(curve string) bool {
+		switch CurveIDs[curve] {
+		case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024:
+			return false
+		default:
+			return true
+		}
+	})
 }
 
 // sanitizeDomains sanitizes the domain definition Main and SANS,
