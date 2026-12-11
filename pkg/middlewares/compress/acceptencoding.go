@@ -84,8 +84,7 @@ func parseAcceptableEncodings(acceptEncoding []string, supportedEncodings map[st
 			// Whitespace around "=" is tolerated, so that a weight such as "gzip;q = 0" is still honored.
 			// The "q" parameter name is case-insensitive.
 			if key, value, ok := strings.Cut(params, "="); ok && strings.EqualFold(strings.TrimSpace(key), "q") {
-				// An invalid weight makes the encoding not acceptable.
-				weight, _ = parseQValue(strings.TrimSpace(value))
+				weight = parseQValue(strings.TrimSpace(value))
 			}
 
 			// If the weight is 0, the encoding is not acceptable.
@@ -117,26 +116,27 @@ func parseAcceptableEncodings(acceptEncoding []string, supportedEncodings map[st
 //
 //	qvalue = ( "0" [ "." 0*3DIGIT ] ) / ( "1" [ "." 0*3("0") ] )
 //
+// It returns 0 on an invalid value, which makes the encoding not acceptable.
 // The syntax is checked before calling strconv.ParseFloat,
 // which allocates an error on invalid input.
 // https://www.rfc-editor.org/rfc/rfc9110.html#name-quality-values
-func parseQValue(s string) (float64, bool) {
+func parseQValue(s string) float64 {
 	intPart, decimals, _ := strings.Cut(s, ".")
 
 	if intPart != "0" && intPart != "1" {
-		return 0, false
+		return 0
 	}
 
 	if len(decimals) > 3 || strings.ContainsFunc(decimals, isNotDigit) {
-		return 0, false
+		return 0
 	}
 
 	w, err := strconv.ParseFloat(s, 64)
 	if err != nil || w > 1 {
-		return 0, false
+		return 0
 	}
 
-	return w, true
+	return w
 }
 
 func isNotDigit(r rune) bool {
