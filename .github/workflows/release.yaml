@@ -42,7 +42,9 @@ jobs:
           ImageOS: ${{ matrix.os }}
         with:
           go-version-file: '.go-version'
-          check-latest: true
+          # The actions/go-versions manifest used by check-latest lags behind Go releases by hours,
+          # resolving the latest patch from go.dev ensures a release never ships the previous one.
+          go-download-base-url: 'https://go.dev/dl'
           cache: false
 
       - name: Artifact webui
@@ -65,7 +67,7 @@ jobs:
           echo "GORELEASER_CONFIG_FILE_PATH=$GORELEASER_CONFIG_FILE_PATH" >> $GITHUB_ENV
 
       - name: Build with goreleaser
-        uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
+        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
         with:
           distribution: goreleaser
           # 'latest', 'nightly', or a semver

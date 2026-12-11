@@ -1,4 +1,5 @@
-FROM alpine:3.24
+# syntax=docker/dockerfile:1
+FROM alpine:3.25
 
 ENV PATH="${PATH}:/venv/bin"
 

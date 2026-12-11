@@ -27,7 +27,7 @@ The table below lists all the available matchers:
 
     To set the value of a rule, use [backticks](https://en.wiktionary.org/wiki/backtick) ``` ` ``` or escaped double-quotes `\"`.
 
-    Single quotes `'` are not accepted since the values are [Go's String Literals](https://golang.org/ref/spec#String_literals).
+    Single quotes `'` are not accepted since the values are [Go's String Literals](https://go.dev/ref/spec#String_literals).
 
 ### Expressing Complex Rules Using Operators and Parenthesis
 
@@ -47,7 +47,7 @@ HostSNI(`example.com`) || (HostSNI(`example.org`) && !ALPN(`h2`))
 
 ### HostSNI and HostSNIRegexp
 
-`HostSNI` and `HostSNIRegexp` matchers allow to match connections targeted to a given domain.
+`HostSNI` and `HostSNIRegexp` matchers allow matching connections targeted to a given domain.
 
 These matchers do not support non-ASCII characters, use punycode encoded values ([rfc 3492](https://tools.ietf.org/html/rfc3492)) to match such domains.
 

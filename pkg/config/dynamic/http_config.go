@@ -66,6 +66,10 @@ type Service struct {
 	Weighted            *WeightedRoundRobin  `json:"weighted,omitempty" toml:"weighted,omitempty" yaml:"weighted,omitempty" label:"-" export:"true"`
 	Mirroring           *Mirroring           `json:"mirroring,omitempty" toml:"mirroring,omitempty" yaml:"mirroring,omitempty" label:"-" export:"true"`
 	Failover            *Failover            `json:"failover,omitempty" toml:"failover,omitempty" yaml:"failover,omitempty" label:"-" export:"true"`
+	// Observability carries provider-populated metadata surfaced per request
+	// in access logs and future metric labels. Mirrors the Router.Observability
+	// shape. Not user-configurable.
+	Observability *ServiceObservabilityConfig `json:"observability,omitempty" toml:"-" yaml:"-" label:"-" file:"-" kv:"-"`
 }
 
 // Merge merges another Service into this one.
@@ -181,21 +185,56 @@ func (r *RouterObservabilityConfig) SetDefaults() {
 	r.TraceVerbosity = otypes.MinimalVerbosity
 }
 
-// +k8s:deepcopy-gen=true
-
-// ObservabilityMetadata holds the observability metadata configuration.
-type ObservabilityMetadata struct {
-	Ingress *KubernetesIngressMetadata `json:"ingress,omitempty" toml:"-" yaml:"-" label:"-" file:"-" kv:"-"`
+// IsMetadataOnly returns whether the observability configuration only holds metadata,
+// without any access logs, metrics or tracing settings.
+func (r *RouterObservabilityConfig) IsMetadataOnly() bool {
+	return r.Metadata != nil &&
+		r.AccessLogs == nil &&
+		r.Metrics == nil &&
+		r.Tracing == nil &&
+		r.TraceVerbosity == ""
 }
 
 // +k8s:deepcopy-gen=true
 
-// KubernetesIngressMetadata holds the Kubernetes Ingress metadata.
-type KubernetesIngressMetadata struct {
-	Namespace   string `json:"namespace,omitempty"`
-	IngressName string `json:"ingressName,omitempty"`
-	ServiceName string `json:"serviceName,omitempty"`
-	ServicePort string `json:"servicePort,omitempty"`
+// ObservabilityMetadata holds the observability metadata configuration.
+type ObservabilityMetadata struct {
+	Ingress *KubernetesMetadata `json:"ingress,omitempty" toml:"-" yaml:"-" label:"-" file:"-" kv:"-"`
+}
+
+// +k8s:deepcopy-gen=true
+
+// KubernetesMetadata holds the Kubernetes Ingress metadata.
+type KubernetesMetadata struct {
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+}
+
+// +k8s:deepcopy-gen=true
+
+// ServiceObservabilityConfig holds the observability configuration of a service.
+type ServiceObservabilityConfig struct {
+	// Metadata carries provider-populated identity for the leaf service.
+	Metadata *ServiceObservabilityMetadata `json:"metadata,omitempty" toml:"-" yaml:"-" label:"-" file:"-" kv:"-"`
+}
+
+// +k8s:deepcopy-gen=true
+
+// ServiceObservabilityMetadata carries provider-populated identity for a leaf service.
+type ServiceObservabilityMetadata struct {
+	Kubernetes *KubernetesServiceMetadata `json:"kubernetes,omitempty"`
+}
+
+// +k8s:deepcopy-gen=true
+
+// KubernetesServiceMetadata holds the Kubernetes Service identity backing a
+// leaf load balancer (name, namespace and port after cross-namespace resolution).
+// Populated by Kubernetes providers.
+type KubernetesServiceMetadata struct {
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Port      string `json:"port,omitempty"`
 }
 
 // +k8s:deepcopy-gen=true
@@ -358,6 +397,11 @@ type Cookie struct {
 	// Expires defines the number of seconds to add to the current time to calculate the expiration date of the cookie.
 	// This option is exposed only for the Ingress NGINX provider.
 	Expires int `json:"-" toml:"-" yaml:"-" label:"-" file:"-" kv:"-" export:"true"`
+
+	// PreserveLeadingDot defines whether a leading dot in the Domain attribute is written as-is in the Set-Cookie header,
+	// instead of being stripped as mandated by RFC 6265.
+	// This option is exposed only for the Ingress NGINX provider.
+	PreserveLeadingDot bool `json:"-" toml:"-" yaml:"-" label:"-" file:"-" kv:"-" export:"true"`
 }
 
 // SetDefaults set the default values for a Cookie.
@@ -535,6 +579,7 @@ type ServersTransport struct {
 	CipherSuites        []string                `description:"Defines the cipher suites to use when contacting backend servers." json:"cipherSuites,omitempty" toml:"cipherSuites,omitempty" yaml:"cipherSuites,omitempty" export:"true"`
 	MinVersion          string                  `description:"Defines the minimum TLS version to use when contacting backend servers." json:"minVersion,omitempty" toml:"minVersion,omitempty" yaml:"minVersion,omitempty" export:"true"`
 	MaxVersion          string                  `description:"Defines the maximum TLS version to use when contacting backend servers." json:"maxVersion,omitempty" toml:"maxVersion,omitempty" yaml:"maxVersion,omitempty" export:"true"`
+	CurvePreferences    []string                `description:"Defines the key exchanges to offer when contacting backend servers." json:"curvePreferences,omitempty" toml:"curvePreferences,omitempty" yaml:"curvePreferences,omitempty" export:"true"`
 	MaxIdleConnsPerHost int                     `description:"If non-zero, controls the maximum idle (keep-alive) to keep per-host. If zero, DefaultMaxIdleConnsPerHost is used. If negative, disables connection reuse." json:"maxIdleConnsPerHost,omitempty" toml:"maxIdleConnsPerHost,omitempty" yaml:"maxIdleConnsPerHost,omitempty" export:"true"`
 	ForwardingTimeouts  *ForwardingTimeouts     `description:"Defines the timeouts for requests forwarded to the backend servers." json:"forwardingTimeouts,omitempty" toml:"forwardingTimeouts,omitempty" yaml:"forwardingTimeouts,omitempty" export:"true"`
 	DisableHTTP2        bool                    `description:"Disables HTTP/2 for connections with backend servers." json:"disableHTTP2,omitempty" toml:"disableHTTP2,omitempty" yaml:"disableHTTP2,omitempty" export:"true"`

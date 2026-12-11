@@ -51,7 +51,7 @@ type Provider struct {
 	ThrottleDuration          ptypes.Duration     `description:"Ingress refresh throttle duration" json:"throttleDuration,omitempty" toml:"throttleDuration,omitempty" yaml:"throttleDuration,omitempty" export:"true"`
 	AllowEmptyServices        bool                `description:"Allow creation of services without endpoints." json:"allowEmptyServices,omitempty" toml:"allowEmptyServices,omitempty" yaml:"allowEmptyServices,omitempty" export:"true"`
 	AllowExternalNameServices bool                `description:"Allow ExternalName services." json:"allowExternalNameServices,omitempty" toml:"allowExternalNameServices,omitempty" yaml:"allowExternalNameServices,omitempty" export:"true"`
-	CrossProviderNamespaces   []string            `description:"List of namespaces from which Ingresses or Services are allowed to declare Middlewares, TLSOptions, or ServersTransport references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
+	CrossProviderNamespaces   *[]string           `description:"List of namespaces from which Ingresses or Services are allowed to declare Middlewares, TLSOptions, or ServersTransport references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
 	// Deprecated: please use DisableClusterScopeResources.
 	DisableIngressClassLookup    bool `description:"Disables the lookup of IngressClasses (Deprecated, please use DisableClusterScopeResources)." json:"disableIngressClassLookup,omitempty" toml:"disableIngressClassLookup,omitempty" yaml:"disableIngressClassLookup,omitempty" export:"true"`
 	DisableClusterScopeResources bool `description:"Disables the lookup of cluster scope resources (incompatible with IngressClasses and NodePortLB enabled services)." json:"disableClusterScopeResources,omitempty" toml:"disableClusterScopeResources,omitempty" yaml:"disableClusterScopeResources,omitempty" export:"true"`
@@ -94,7 +94,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 	}
 
 	if p.CrossProviderNamespaces != nil {
-		logger.Warn().Msgf("Cross-provider Middleware, TLSOption and ServersTransport references are restricted to namespaces %v (see CrossProviderNamespaces option)", p.CrossProviderNamespaces)
+		logger.Warn().Msgf("Cross-provider Middleware, TLSOption and ServersTransport references are restricted to namespaces %v (see CrossProviderNamespaces option)", *p.CrossProviderNamespaces)
 	}
 
 	pool.GoCtx(func(ctxPool context.Context) {
@@ -266,7 +266,7 @@ func (p *Provider) loadConfigurationFromIngresses(ctx context.Context, client Cl
 		}
 
 		// Middlewares and TLS options always contain cross-provider references.
-		if rtConfig != nil && rtConfig.Router != nil && p.CrossProviderNamespaces != nil && !slices.Contains(p.CrossProviderNamespaces, ingress.Namespace) {
+		if rtConfig != nil && rtConfig.Router != nil && !p.isCrossProviderNamespaceAllowed(ingress.Namespace) {
 			if len(rtConfig.Router.Middlewares) > 0 {
 				logger.Error().Msgf("Skipping Ingress: cross-provider middleware reference is not allowed from namespace %q", ingress.Namespace)
 				continue
@@ -326,11 +326,10 @@ func (p *Provider) loadConfigurationFromIngresses(ctx context.Context, client Cl
 				Service:    "default-backend",
 				Observability: &dynamic.RouterObservabilityConfig{
 					Metadata: &dynamic.ObservabilityMetadata{
-						Ingress: &dynamic.KubernetesIngressMetadata{
-							Namespace:   ingress.Namespace,
-							IngressName: ingress.Name,
-							ServiceName: ingress.Spec.DefaultBackend.Service.Name,
-							ServicePort: portString(ingress.Spec.DefaultBackend.Service.Port),
+						Ingress: &dynamic.KubernetesMetadata{
+							Kind:      "Ingress",
+							Namespace: ingress.Namespace,
+							Name:      ingress.Name,
 						},
 					},
 				},
@@ -589,7 +588,18 @@ func (p *Provider) loadService(client Client, namespace string, backend netv1.In
 	lb := &dynamic.ServersLoadBalancer{}
 	lb.SetDefaults()
 
-	svc := &dynamic.Service{LoadBalancer: lb}
+	svc := &dynamic.Service{
+		LoadBalancer: lb,
+		Observability: &dynamic.ServiceObservabilityConfig{
+			Metadata: &dynamic.ServiceObservabilityMetadata{
+				Kubernetes: &dynamic.KubernetesServiceMetadata{
+					Namespace: namespace,
+					Name:      backend.Service.Name,
+					Port:      portString(backend.Service.Port),
+				},
+			},
+		},
+	}
 
 	svcConfig, err := parseServiceConfig(service.Annotations)
 	if err != nil {
@@ -602,7 +612,7 @@ func (p *Provider) loadService(client Client, namespace string, backend netv1.In
 		svc.LoadBalancer.Sticky = svcConfig.Service.Sticky
 
 		if len(svcConfig.Service.Middlewares) > 0 {
-			if p.CrossProviderNamespaces != nil && !slices.Contains(p.CrossProviderNamespaces, namespace) {
+			if !p.isCrossProviderNamespaceAllowed(namespace) {
 				return nil, fmt.Errorf("cross-provider middleware reference is not allowed from namespace %q", namespace)
 			}
 
@@ -614,7 +624,7 @@ func (p *Provider) loadService(client Client, namespace string, backend netv1.In
 		}
 
 		if svcConfig.Service.ServersTransport != "" {
-			if p.CrossProviderNamespaces != nil && !slices.Contains(p.CrossProviderNamespaces, namespace) {
+			if !p.isCrossProviderNamespaceAllowed(namespace) {
 				return nil, fmt.Errorf("cross-provider serversTransport reference is not allowed from namespace %q", namespace)
 			}
 
@@ -740,11 +750,10 @@ func (p *Provider) loadRouter(ingress *netv1.Ingress, rule netv1.IngressRule, pa
 		Service: serviceName,
 		Observability: &dynamic.RouterObservabilityConfig{
 			Metadata: &dynamic.ObservabilityMetadata{
-				Ingress: &dynamic.KubernetesIngressMetadata{
-					Namespace:   ingress.Namespace,
-					IngressName: ingress.Name,
-					ServiceName: pa.Backend.Service.Name,
-					ServicePort: portString(pa.Backend.Service.Port),
+				Ingress: &dynamic.KubernetesMetadata{
+					Kind:      "Ingress",
+					Namespace: ingress.Namespace,
+					Name:      ingress.Name,
 				},
 			},
 		},
@@ -830,10 +839,8 @@ func getCertificates(ctx context.Context, ingress *netv1.Ingress, k8sClient Clie
 			}
 
 			tlsConfigs[configKey] = &tls.CertAndStores{
-				Certificate: tls.Certificate{
-					CertFile: types.FileOrContent(cert),
-					KeyFile:  types.FileOrContent(key),
-				},
+				CertFile: types.FileOrContent(cert),
+				KeyFile:  types.FileOrContent(key),
 			}
 		}
 	}
@@ -1002,4 +1009,15 @@ func portString(port netv1.ServiceBackendPort) string {
 		return strconv.Itoa(int(port.Number))
 	}
 	return port.Name
+}
+
+// isCrossProviderNamespaceAllowed reports whether the given namespace is allowed to declare cross-provider references.
+// A nil CrossProviderNamespaces means the option is not set: every namespace is allowed.
+// A non-nil CrossProviderNamespaces pointing to an empty (or nil) slice means the option is set to an empty list: every namespace is rejected.
+func (p *Provider) isCrossProviderNamespaceAllowed(namespace string) bool {
+	if p.CrossProviderNamespaces == nil {
+		return true
+	}
+
+	return slices.Contains(*p.CrossProviderNamespaces, namespace)
 }
