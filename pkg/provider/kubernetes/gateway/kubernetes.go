@@ -1819,6 +1819,13 @@ func (p *Provider) getBackendAddresses(namespace string, ref gatev1.BackendRef) 
 				Port:     *ref.Port,
 				Protocol: corev1.ProtocolTCP, // Kubernetes default protocol for a Service port.
 			}
+
+			// The port is not declared in the Service, so the Service spec is the origin of the port.
+			metadata = k8s.NewServiceMetadata(
+				dynamic.MakeKubernetesRef(service, "/metadata/annotations"),
+				dynamic.MakeKubernetesRef(service, "/spec"),
+			)
+			metadata.Kubernetes.ServicePort = strconv.Itoa(int(svcPort.Port))
 		}
 
 		return []backendAddress{{
