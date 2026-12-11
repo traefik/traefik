@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +13,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"regexp"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1885,4 +1889,143 @@ func TestConnectionTracker_openConnectionsGauge(t *testing.T) {
 
 	tracker.RemoveConnection(connB)
 	assert.InDelta(t, 0, gauge.Value(), 0)
+}
+
+func TestTCPEntryPoint_temporaryAcceptErrors(t *testing.T) {
+	// EMFILE is what accept returns once the process has run out of file descriptors.
+	errTemporary := &net.OpError{Op: "accept", Net: "tcp", Err: os.NewSyscallError("accept4", syscall.EMFILE)}
+
+	testCases := []struct {
+		desc string
+		// acceptErrs scripts the results of the successive Accept calls, a nil error being a successful accept.
+		acceptErrs []error
+		wantDelays []time.Duration
+	}{
+		{
+			desc:       "consecutive errors double the retry delay up to one second",
+			acceptErrs: []error{errTemporary, errTemporary, errTemporary, errTemporary, errTemporary, errTemporary, errTemporary, errTemporary, errTemporary},
+			wantDelays: []time.Duration{
+				5 * time.Millisecond, 10 * time.Millisecond, 20 * time.Millisecond, 40 * time.Millisecond, 80 * time.Millisecond,
+				160 * time.Millisecond, 320 * time.Millisecond, 640 * time.Millisecond, time.Second,
+			},
+		},
+		{
+			desc:       "successful accept resets the retry delay",
+			acceptErrs: []error{errTemporary, errTemporary, errTemporary, nil, errTemporary, errTemporary},
+			wantDelays: []time.Duration{5 * time.Millisecond, 10 * time.Millisecond, 20 * time.Millisecond, 5 * time.Millisecond, 10 * time.Millisecond},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			epConfig := &static.EntryPointsTransport{}
+			epConfig.SetDefaults()
+
+			entryPoint, err := NewTCPEntryPoint(t.Context(), "", &static.EntryPoint{
+				Address:          "127.0.0.1:0",
+				Transport:        epConfig,
+				ForwardedHeaders: &static.ForwardedHeaders{},
+				HTTP2:            &static.HTTP2Config{},
+			}, nil, nil)
+			require.NoError(t, err)
+
+			router, err := tcprouter.NewRouter(nil)
+			require.NoError(t, err)
+			entryPoint.SwitchRouter(router)
+
+			// Each scripted successful accept takes a connection queued in the listen backlog.
+			for _, acceptErr := range test.acceptErrs {
+				if acceptErr == nil {
+					conn, err := net.Dial("tcp", entryPoint.listener.Addr().String())
+					require.NoError(t, err)
+					require.NoError(t, conn.Close())
+				}
+			}
+
+			listener := &scriptedListener{Listener: entryPoint.listener, acceptErrs: test.acceptErrs, scriptDone: make(chan struct{})}
+			entryPoint.listener = listener
+
+			var logs bytes.Buffer
+			startDone := make(chan struct{})
+			go func() {
+				entryPoint.Start(zerolog.New(&logs).WithContext(t.Context()))
+				close(startDone)
+			}()
+
+			select {
+			case <-listener.scriptDone:
+			case <-time.After(10 * time.Second):
+				t.Fatal("Timeout while waiting for the scripted accepts")
+			}
+
+			entryPoint.Shutdown(t.Context())
+
+			select {
+			case <-startDone:
+			case <-time.After(10 * time.Second):
+				t.Fatal("Timeout while waiting for the entry point to stop")
+			}
+
+			retryDelay := regexp.MustCompile(`retrying in (\S+)$`)
+
+			var delays []time.Duration
+			for line := range strings.Lines(logs.String()) {
+				var entry struct {
+					Error   string `json:"error"`
+					Message string `json:"message"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(line), &entry))
+
+				if entry.Error != errTemporary.Error() {
+					continue
+				}
+
+				require.Regexp(t, retryDelay, entry.Message)
+
+				delay, err := time.ParseDuration(retryDelay.FindStringSubmatch(entry.Message)[1])
+				require.NoError(t, err)
+
+				delays = append(delays, delay)
+			}
+
+			assert.Equal(t, test.wantDelays, delays)
+
+			var failures int
+			for call, acceptErr := range test.acceptErrs {
+				if acceptErr == nil {
+					continue
+				}
+
+				assert.GreaterOrEqual(t, listener.acceptCalls[call+1].Sub(listener.acceptCalls[call]), test.wantDelays[failures])
+				failures++
+			}
+		})
+	}
+}
+
+// scriptedListener returns the scripted errors from Accept,
+// and accepts from the wrapped listener for the nil ones and once the script is over.
+type scriptedListener struct {
+	net.Listener
+
+	acceptErrs  []error
+	acceptCalls []time.Time
+	scriptDone  chan struct{}
+}
+
+func (l *scriptedListener) Accept() (net.Conn, error) {
+	call := len(l.acceptCalls)
+	l.acceptCalls = append(l.acceptCalls, time.Now())
+
+	if call == len(l.acceptErrs) {
+		close(l.scriptDone)
+	}
+
+	if call < len(l.acceptErrs) && l.acceptErrs[call] != nil {
+		return nil, l.acceptErrs[call]
+	}
+
+	return l.Listener.Accept()
 }
