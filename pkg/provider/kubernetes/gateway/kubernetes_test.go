@@ -222,15 +222,16 @@ func TestGatewayScoping(t *testing.T) {
 
 func TestLoadHTTPRoutes(t *testing.T) {
 	testCases := []struct {
-		desc                     string
-		ingressClass             string
-		paths                    []string
-		expected                 *dynamic.Configuration
-		entryPoints              map[string]Entrypoint
-		nativeLB                 bool
-		retryMaxRequestBodyBytes int64
-		clusterTrustBundleAPI    bool
-		clusterTrustBundleRBAC   bool
+		desc                      string
+		ingressClass              string
+		paths                     []string
+		expected                  *dynamic.Configuration
+		entryPoints               map[string]Entrypoint
+		nativeLB                  bool
+		allowExternalNameServices bool
+		retryMaxRequestBodyBytes  int64
+		clusterTrustBundleAPI     bool
+		clusterTrustBundleRBAC    bool
 	}{
 		{
 			desc: "Empty",
@@ -8456,6 +8457,567 @@ func TestLoadHTTPRoutes(t *testing.T) {
 				},
 			},
 		},
+		{
+			desc:  "HTTPRoute with ExternalName backend, flag off",
+			paths: []string{"services.yml", "httproute/with_external_name_http.yml"},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
+							Service: "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
+							Rule:    "Host(\"foo.com\") && Path(\"/bar\")",
+							ParentRefs: []string{
+								"listener-web-http-5b3226d4ebd42b7200f1",
+							},
+							RuleSyntax: "default",
+							Priority:   100008,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/matches/0"},
+									},
+								},
+							},
+						},
+						"listener-web-http-5b3226d4ebd42b7200f1": {
+							EntryPoints: []string{
+								"web",
+							},
+							Rule: "Host(\"*\")",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-external-svc-with-http-0",
+										Weight: new(1),
+										Status: new(500),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Services:          map[string]*dynamic.TCPService{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+		{
+			desc:  "HTTPRoute with ExternalName backend, flag off, port 443",
+			paths: []string{"services.yml", "httproute/with_external_name_https.yml"},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
+							Service: "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
+							Rule:    "Host(\"foo.com\") && Path(\"/bar\")",
+							ParentRefs: []string{
+								"listener-web-http-5b3226d4ebd42b7200f1",
+							},
+							RuleSyntax: "default",
+							Priority:   100008,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/matches/0"},
+									},
+								},
+							},
+						},
+						"listener-web-http-5b3226d4ebd42b7200f1": {
+							EntryPoints: []string{
+								"web",
+							},
+							Rule: "Host(\"*\")",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-external-svc-with-https-0",
+										Weight: new(1),
+										Status: new(500),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Services:          map[string]*dynamic.TCPService{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+		{
+			desc:  "HTTPRoute with ExternalName backend, flag on, port 80",
+			paths: []string{"services.yml", "httproute/with_external_name_http.yml"},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			allowExternalNameServices: true,
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
+							Service: "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
+							Rule:    "Host(\"foo.com\") && Path(\"/bar\")",
+							ParentRefs: []string{
+								"listener-web-http-5b3226d4ebd42b7200f1",
+							},
+							RuleSyntax: "default",
+							Priority:   100008,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/matches/0"},
+									},
+								},
+							},
+						},
+						"listener-web-http-5b3226d4ebd42b7200f1": {
+							EntryPoints: []string{
+								"web",
+							},
+							Rule: "Host(\"*\")",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-external-svc-with-http-0": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Servers: []dynamic.Server{
+									{
+										URL: "http://external.domain:80",
+									},
+								},
+								Strategy:       dynamic.BalancerStrategy("wrr"),
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: ptypes.Duration(100 * time.Millisecond),
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc-with-http"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc-with-http", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc-with-http", Path: "/spec/ports/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "80",
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-external-svc-with-http-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Services:          map[string]*dynamic.TCPService{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+		{
+			desc:  "HTTPRoute with ExternalName backend, flag on, port 443",
+			paths: []string{"services.yml", "httproute/with_external_name_https.yml"},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			allowExternalNameServices: true,
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
+							Service: "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
+							Rule:    "Host(\"foo.com\") && Path(\"/bar\")",
+							ParentRefs: []string{
+								"listener-web-http-5b3226d4ebd42b7200f1",
+							},
+							RuleSyntax: "default",
+							Priority:   100008,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/matches/0"},
+									},
+								},
+							},
+						},
+						"listener-web-http-5b3226d4ebd42b7200f1": {
+							EntryPoints: []string{
+								"web",
+							},
+							Rule: "Host(\"*\")",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-external-svc-with-https-0": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Servers: []dynamic.Server{
+									{
+										URL: "http://external.domain:443",
+									},
+								},
+								Strategy:       dynamic.BalancerStrategy("wrr"),
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: ptypes.Duration(100 * time.Millisecond),
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc-with-https"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc-with-https", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc-with-https", Path: "/spec/ports/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "443",
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-external-svc-with-https-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Services:          map[string]*dynamic.TCPService{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+		{
+			desc:  "HTTPRoute with ExternalName backend without ports, flag off",
+			paths: []string{"services.yml", "httproute/with_external_name_without_ports.yml"},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
+							Service: "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
+							Rule:    "Host(\"foo.com\") && Path(\"/bar\")",
+							ParentRefs: []string{
+								"listener-web-http-5b3226d4ebd42b7200f1",
+							},
+							RuleSyntax: "default",
+							Priority:   100008,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/matches/0"},
+									},
+								},
+							},
+						},
+						"listener-web-http-5b3226d4ebd42b7200f1": {
+							EntryPoints: []string{
+								"web",
+							},
+							Rule: "Host(\"*\")",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-external-svc-0",
+										Weight: new(1),
+										Status: new(500),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Services:          map[string]*dynamic.TCPService{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+		{
+			desc:  "HTTPRoute with ExternalName backend without ports, flag on",
+			paths: []string{"services.yml", "httproute/with_external_name_without_ports.yml"},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			allowExternalNameServices: true,
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
+							Service: "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
+							Rule:    "Host(\"foo.com\") && Path(\"/bar\")",
+							ParentRefs: []string{
+								"listener-web-http-5b3226d4ebd42b7200f1",
+							},
+							RuleSyntax: "default",
+							Priority:   100008,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/matches/0"},
+									},
+								},
+							},
+						},
+						"listener-web-http-5b3226d4ebd42b7200f1": {
+							EntryPoints: []string{
+								"web",
+							},
+							Rule: "Host(\"*\")",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-external-svc-0": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Servers: []dynamic.Server{
+									{
+										URL: "http://external.domain:8080",
+									},
+								},
+								Strategy:       dynamic.BalancerStrategy("wrr"),
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: ptypes.Duration(100 * time.Millisecond),
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc", Path: "/spec"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "8080",
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-external-svc-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Services:          map[string]*dynamic.TCPService{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
 	}
 
 	for _, test := range testCases {
@@ -8495,10 +9057,11 @@ func TestLoadHTTPRoutes(t *testing.T) {
 			}
 
 			p := Provider{
-				EntryPoints:              test.entryPoints,
-				NativeLBByDefault:        test.nativeLB,
-				RetryMaxRequestBodyBytes: test.retryMaxRequestBodyBytes,
-				k8sClient:                client,
+				EntryPoints:               test.entryPoints,
+				NativeLBByDefault:         test.nativeLB,
+				AllowExternalNameServices: test.allowExternalNameServices,
+				RetryMaxRequestBodyBytes:  test.retryMaxRequestBodyBytes,
+				k8sClient:                 client,
 			}
 
 			conf, _, err := p.BuildConfiguration(t.Context())
@@ -11953,14 +12516,237 @@ func TestLoadGRPCRoutes_filterExtensionRef(t *testing.T) {
 	}
 }
 
+func TestLoadGRPCRoutes_externalName(t *testing.T) {
+	testCases := []struct {
+		desc                      string
+		allowExternalNameServices bool
+		expected                  *dynamic.Configuration
+	}{
+		{
+			desc: "GRPCRoute with ExternalName backend without ports, flag off",
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296": {
+							Service: "grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-wrr",
+							Rule:    "Host(\"foo.com\") && PathPrefix(\"/\")",
+							ParentRefs: []string{
+								"listener-web-http-5b3226d4ebd42b7200f1",
+							},
+							RuleSyntax: "default",
+							Priority:   22,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1", Path: "/spec/rules/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+						"listener-web-http-5b3226d4ebd42b7200f1": {
+							EntryPoints: []string{
+								"web",
+							},
+							Rule: "Host(\"*\")",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-svc-default-external-svc-0",
+										Weight: new(1),
+										GRPCStatus: &dynamic.GRPCStatus{
+											Code: codes.Unavailable,
+											Msg:  "Service Unavailable",
+										},
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Services:          map[string]*dynamic.TCPService{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+		{
+			desc:                      "GRPCRoute with ExternalName backend without ports, flag on",
+			allowExternalNameServices: true,
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296": {
+							Service: "grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-wrr",
+							Rule:    "Host(\"foo.com\") && PathPrefix(\"/\")",
+							ParentRefs: []string{
+								"listener-web-http-5b3226d4ebd42b7200f1",
+							},
+							RuleSyntax: "default",
+							Priority:   22,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1", Path: "/spec/rules/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+						"listener-web-http-5b3226d4ebd42b7200f1": {
+							EntryPoints: []string{
+								"web",
+							},
+							Rule: "Host(\"*\")",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-svc-default-external-svc-0": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Servers: []dynamic.Server{
+									{
+										URL: "h2c://external.domain:80",
+									},
+								},
+								Strategy:       dynamic.BalancerStrategy("wrr"),
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: ptypes.Duration(100 * time.Millisecond),
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc", Path: "/spec"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "80",
+								},
+							},
+						},
+						"grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-svc-default-external-svc-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Services:          map[string]*dynamic.TCPService{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			k8sObjects, gwObjects := readResources(t, []string{"services.yml", "grpcroute/with_external_name.yml"})
+
+			kubeClient := kubefake.NewClientset(k8sObjects...)
+			gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+
+			client := NewClient(&Provider{}, kubeClient, gwClient)
+
+			eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+			require.NoError(t, err)
+
+			if len(k8sObjects) > 0 || len(gwObjects) > 0 {
+				<-eventCh
+			}
+
+			p := Provider{
+				EntryPoints:               map[string]Entrypoint{"web": {Address: ":80"}},
+				AllowExternalNameServices: test.allowExternalNameServices,
+				k8sClient:                 client,
+			}
+
+			conf, _, err := p.BuildConfiguration(t.Context())
+			require.NoError(t, err)
+
+			assert.Equal(t, test.expected, conf)
+		})
+	}
+}
+
 func TestLoadTCPRoutes(t *testing.T) {
 	testCases := []struct {
-		desc         string
-		ingressClass string
-		paths        []string
-		expected     *dynamic.Configuration
-		entryPoints  map[string]Entrypoint
-		nativeLB     bool
+		desc                      string
+		ingressClass              string
+		paths                     []string
+		expected                  *dynamic.Configuration
+		entryPoints               map[string]Entrypoint
+		nativeLB                  bool
+		allowExternalNameServices bool
 	}{
 		{
 			desc: "Empty",
@@ -13580,6 +14366,172 @@ func TestLoadTCPRoutes(t *testing.T) {
 				},
 			},
 		},
+		{
+			desc:  "TCPRoute with ExternalName backend without ports, flag off",
+			paths: []string{"services.yml", "tcproute/with_external_name.yml"},
+			entryPoints: map[string]Entrypoint{
+				"tcp": {Address: ":9000"},
+			},
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Services:          map[string]*dynamic.Service{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers: map[string]*dynamic.TCPRouter{
+						"tcproute-default-tcp-app-1-gw-default-my-tcp-gateway-ep-tcp-0-b0953a7f472d14e31cbf": {
+							EntryPoints: []string{
+								"tcp",
+							},
+							Service:    "tcproute-default-tcp-app-1-gw-default-my-tcp-gateway-ep-tcp-0-b0953a7f472d14e31cbf-wrr",
+							Rule:       "HostSNI(\"*\")",
+							RuleSyntax: "default",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-tcp-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1", Path: "/spec/rules/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.TCPService{
+						"tcproute-default-tcp-app-1-gw-default-my-tcp-gateway-ep-tcp-0-b0953a7f472d14e31cbf-err-lb": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{
+								Servers: []dynamic.TCPServer{},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+						"tcproute-default-tcp-app-1-gw-default-my-tcp-gateway-ep-tcp-0-b0953a7f472d14e31cbf-wrr": {
+							Weighted: &dynamic.TCPWeightedRoundRobin{
+								Services: []dynamic.TCPWRRService{
+									{
+										Name:   "tcproute-default-tcp-app-1-gw-default-my-tcp-gateway-ep-tcp-0-b0953a7f472d14e31cbf-err-lb",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+		{
+			desc:  "TCPRoute with ExternalName backend without ports, flag on",
+			paths: []string{"services.yml", "tcproute/with_external_name.yml"},
+			entryPoints: map[string]Entrypoint{
+				"tcp": {Address: ":9000"},
+			},
+			allowExternalNameServices: true,
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Services:          map[string]*dynamic.Service{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers: map[string]*dynamic.TCPRouter{
+						"tcproute-default-tcp-app-1-gw-default-my-tcp-gateway-ep-tcp-0-b0953a7f472d14e31cbf": {
+							EntryPoints: []string{
+								"tcp",
+							},
+							Service:    "tcproute-default-tcp-app-1-gw-default-my-tcp-gateway-ep-tcp-0-b0953a7f472d14e31cbf-wrr",
+							Rule:       "HostSNI(\"*\")",
+							RuleSyntax: "default",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-tcp-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1", Path: "/spec/rules/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.TCPService{
+						"tcproute-default-tcp-app-1-gw-default-my-tcp-gateway-ep-tcp-0-b0953a7f472d14e31cbf-svc-default-external-svc-0": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{
+								Servers: []dynamic.TCPServer{
+									{
+										Address: "external.domain:9000",
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc", Path: "/spec"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "9000",
+								},
+							},
+						},
+						"tcproute-default-tcp-app-1-gw-default-my-tcp-gateway-ep-tcp-0-b0953a7f472d14e31cbf-wrr": {
+							Weighted: &dynamic.TCPWeightedRoundRobin{
+								Services: []dynamic.TCPWRRService{
+									{
+										Name:   "tcproute-default-tcp-app-1-gw-default-my-tcp-gateway-ep-tcp-0-b0953a7f472d14e31cbf-svc-default-external-svc-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TCPRoute", Namespace: "default", Name: "tcp-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
 	}
 
 	for _, test := range testCases {
@@ -13606,9 +14558,10 @@ func TestLoadTCPRoutes(t *testing.T) {
 			}
 
 			p := Provider{
-				EntryPoints:       test.entryPoints,
-				NativeLBByDefault: test.nativeLB,
-				k8sClient:         client,
+				EntryPoints:               test.entryPoints,
+				NativeLBByDefault:         test.nativeLB,
+				AllowExternalNameServices: test.allowExternalNameServices,
+				k8sClient:                 client,
 			}
 
 			conf, _, err := p.BuildConfiguration(t.Context())
@@ -13621,14 +14574,15 @@ func TestLoadTCPRoutes(t *testing.T) {
 
 func TestLoadTLSRoutes(t *testing.T) {
 	testCases := []struct {
-		desc                   string
-		ingressClass           string
-		paths                  []string
-		entryPoints            map[string]Entrypoint
-		nativeLB               bool
-		clusterTrustBundleAPI  bool
-		clusterTrustBundleRBAC bool
-		expected               *dynamic.Configuration
+		desc                      string
+		ingressClass              string
+		paths                     []string
+		entryPoints               map[string]Entrypoint
+		nativeLB                  bool
+		allowExternalNameServices bool
+		clusterTrustBundleAPI     bool
+		clusterTrustBundleRBAC    bool
+		expected                  *dynamic.Configuration
 	}{
 		{
 			desc: "Empty",
@@ -16585,6 +17539,198 @@ func TestLoadTLSRoutes(t *testing.T) {
 				},
 			},
 		},
+		{
+			desc:  "TLSRoute with ExternalName backend without ports, flag off",
+			paths: []string{"services.yml", "tlsroute/with_external_name.yml"},
+			entryPoints: map[string]Entrypoint{
+				"tcp": {Address: ":9000"},
+			},
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Services:          map[string]*dynamic.Service{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers: map[string]*dynamic.TCPRouter{
+						"deny-unknown-host": {
+							Service:  "deny-unknown-host",
+							Rule:     "HostSNI(`*`) && !ALPN(`h2`) && !ALPN(`http/1.1`)",
+							Priority: 1,
+							TLS:      &dynamic.RouterTCPTLSConfig{},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-tls-gateway-ep-tcp-0-d01849ae1c96d9ffe0ef": {
+							EntryPoints: []string{
+								"tcp",
+							},
+							Service:    "tlsroute-default-tls-app-1-gw-default-my-tls-gateway-ep-tcp-0-d01849ae1c96d9ffe0ef-wrr",
+							Rule:       "HostSNI(\"foo.example.com\")",
+							RuleSyntax: "default",
+							Priority:   15,
+							TLS: &dynamic.RouterTCPTLSConfig{
+								Passthrough: true,
+							},
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-tls-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.TCPService{
+						"deny-unknown-host": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-tls-gateway-ep-tcp-0-d01849ae1c96d9ffe0ef-err-lb": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{
+								Servers: []dynamic.TCPServer{},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-tls-gateway-ep-tcp-0-d01849ae1c96d9ffe0ef-wrr": {
+							Weighted: &dynamic.TCPWeightedRoundRobin{
+								Services: []dynamic.TCPWRRService{
+									{
+										Name:   "tlsroute-default-tls-app-1-gw-default-my-tls-gateway-ep-tcp-0-d01849ae1c96d9ffe0ef-err-lb",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+		{
+			desc:  "TLSRoute with ExternalName backend without ports, flag on",
+			paths: []string{"services.yml", "tlsroute/with_external_name.yml"},
+			entryPoints: map[string]Entrypoint{
+				"tcp": {Address: ":9000"},
+			},
+			allowExternalNameServices: true,
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Services:          map[string]*dynamic.Service{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers: map[string]*dynamic.TCPRouter{
+						"deny-unknown-host": {
+							Service:  "deny-unknown-host",
+							Rule:     "HostSNI(`*`) && !ALPN(`h2`) && !ALPN(`http/1.1`)",
+							Priority: 1,
+							TLS:      &dynamic.RouterTCPTLSConfig{},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-tls-gateway-ep-tcp-0-d01849ae1c96d9ffe0ef": {
+							EntryPoints: []string{
+								"tcp",
+							},
+							Service:    "tlsroute-default-tls-app-1-gw-default-my-tls-gateway-ep-tcp-0-d01849ae1c96d9ffe0ef-wrr",
+							Rule:       "HostSNI(\"foo.example.com\")",
+							RuleSyntax: "default",
+							Priority:   15,
+							TLS: &dynamic.RouterTCPTLSConfig{
+								Passthrough: true,
+							},
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-tls-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.TCPService{
+						"deny-unknown-host": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-tls-gateway-ep-tcp-0-d01849ae1c96d9ffe0ef-svc-default-external-svc-0": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{
+								Servers: []dynamic.TCPServer{
+									{
+										Address: "external.domain:9000",
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "external-svc", Path: "/spec"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "9000",
+								},
+							},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-tls-gateway-ep-tcp-0-d01849ae1c96d9ffe0ef-wrr": {
+							Weighted: &dynamic.TCPWeightedRoundRobin{
+								Services: []dynamic.TCPWRRService{
+									{
+										Name:   "tlsroute-default-tls-app-1-gw-default-my-tls-gateway-ep-tcp-0-d01849ae1c96d9ffe0ef-svc-default-external-svc-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
 	}
 
 	for _, test := range testCases {
@@ -16624,9 +17770,10 @@ func TestLoadTLSRoutes(t *testing.T) {
 			}
 
 			p := Provider{
-				EntryPoints:       test.entryPoints,
-				NativeLBByDefault: test.nativeLB,
-				k8sClient:         client,
+				EntryPoints:               test.entryPoints,
+				NativeLBByDefault:         test.nativeLB,
+				AllowExternalNameServices: test.allowExternalNameServices,
+				k8sClient:                 client,
 			}
 
 			conf, _, err := p.BuildConfiguration(t.Context())
