@@ -260,6 +260,8 @@ func (e *TCPEntryPoint) Start(ctx context.Context) {
 		go func() { _ = e.http3Server.Start() }()
 	}
 
+	var acceptRetryDelay time.Duration
+
 	for {
 		conn, err := e.listener.Accept()
 		// As the Shutdown method has been called, an error is expected.
@@ -268,21 +270,30 @@ func (e *TCPEntryPoint) Start(ctx context.Context) {
 			return
 		}
 		if err != nil {
+			if isTemporaryAcceptError(err) {
+				// Retrying at once spins and logs in a tight loop as long as the error lasts,
+				// e.g. for as long as the process has no file descriptor left.
+				if acceptRetryDelay == 0 {
+					acceptRetryDelay = minAcceptRetryDelay
+				} else {
+					acceptRetryDelay = min(2*acceptRetryDelay, maxAcceptRetryDelay)
+				}
+
+				logger.Error().Err(err).Msgf("Accept error, retrying in %s", acceptRetryDelay)
+				time.Sleep(acceptRetryDelay)
+
+				continue
+			}
+
 			logger.Error().Err(err).Send()
-
-			if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr.Temporary() {
-				continue
-			}
-
-			if urlErr, ok := errors.AsType[*url.Error](err); ok && urlErr.Temporary() {
-				continue
-			}
 
 			e.httpServer.Forwarder.errChan <- err
 			e.httpsServer.Forwarder.errChan <- err
 
 			return
 		}
+
+		acceptRetryDelay = 0
 
 		writeCloser, err := writeCloser(conn)
 		if err != nil {
@@ -310,6 +321,21 @@ func (e *TCPEntryPoint) Start(ctx context.Context) {
 			e.switcher.ServeTCP(newTrackedConnection(writeCloser, e.tracker))
 		})
 	}
+}
+
+// The delays between the retries of an Accept call failing with a temporary error, as in net/http.Server.Serve.
+const (
+	minAcceptRetryDelay = 5 * time.Millisecond
+	maxAcceptRetryDelay = time.Second
+)
+
+func isTemporaryAcceptError(err error) bool {
+	if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr.Temporary() {
+		return true
+	}
+
+	urlErr, ok := errors.AsType[*url.Error](err)
+	return ok && urlErr.Temporary()
 }
 
 // Shutdown stops the TCP connections.
