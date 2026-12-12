@@ -147,7 +147,7 @@ func Test_mergeConfiguration_tlsCertificates(t *testing.T) {
 		{
 			desc: "Allows tlsalpn provider to give certificates",
 			given: dynamic.Configurations{
-				"tlsalpn.acme": &dynamic.Configuration{
+				"tlsalpn.internal": &dynamic.Configuration{
 					TLS: &dynamic.TLSConfiguration{
 						Certificates: []*tls.CertAndStores{{
 							CertFile: "foo",
@@ -162,6 +162,19 @@ func Test_mergeConfiguration_tlsCertificates(t *testing.T) {
 				KeyFile:  "bar",
 				Stores:   []string{tlsalpn01.ACMETLS1Protocol},
 			}},
+		},
+		{
+			desc: "Skip temp certificates from a certificate resolver named tlsalpn",
+			given: dynamic.Configurations{
+				"tlsalpn.acme": &dynamic.Configuration{
+					TLS: &dynamic.TLSConfiguration{
+						Certificates: []*tls.CertAndStores{
+							{Certificate: tls.Certificate{}, Stores: []string{tlsalpn01.ACMETLS1Protocol}},
+						},
+					},
+				},
+			},
+			expected: nil,
 		},
 	}
 
