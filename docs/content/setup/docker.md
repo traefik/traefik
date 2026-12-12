@@ -42,7 +42,7 @@ htpasswd -n admin | sed -e 's/\$/\$\$/g'
 ```
 
 Provide your password at the prompt and copy the full output (e.g., admin:$$apr1$$…) — we'll need this for the middleware configuration.
-The sed command escapes the result for YAML. Avoid providing your password directly in the htpasswd command: special characters may not escape properly inside
+The sed command escapes the result so Docker Compose doesn't interpret the `$` characters in the hash as variable references. Avoid providing your password directly in the htpasswd command: special characters may not escape properly inside
 the command, and it's a good idea to not have your passwords hanging around in your command history.
 
 ## Create a docker-compose.yaml
