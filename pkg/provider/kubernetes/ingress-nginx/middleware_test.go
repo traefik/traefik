@@ -175,3 +175,61 @@ func TestBuildCORS(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildIPAllowList(t *testing.T) {
+	testCases := []struct {
+		desc          string
+		sourceRange   string
+		expected      []string
+		expectedError bool
+	}{
+		{
+			desc:        "IPs and CIDRs",
+			sourceRange: "192.168.1.0/24, 10.0.0.1, 2001:db8::/32",
+			expected:    []string{"192.168.1.0/24", "10.0.0.1", "2001:db8::/32"},
+		},
+		{
+			desc:          "invalid CIDR prefix length",
+			sourceRange:   "10.0.0.0/33",
+			expectedError: true,
+		},
+		{
+			desc:          "hostname",
+			sourceRange:   "10.0.0.0/8, example.com",
+			expectedError: true,
+		},
+		{
+			desc:          "space-separated ranges",
+			sourceRange:   "10.0.0.0/8 192.168.0.0/16",
+			expectedError: true,
+		},
+		{
+			desc:          "trailing comma",
+			sourceRange:   "10.0.0.0/8,",
+			expectedError: true,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var ing netv1.Ingress
+			ing.SetAnnotations(map[string]string{"nginx.ingress.kubernetes.io/allowlist-source-range": test.sourceRange})
+
+			loc := &location{Config: parseIngressConfig(&ing)}
+
+			var p Provider
+			p.buildIPAllowList(t.Context(), loc)
+
+			assert.Equal(t, test.expectedError, loc.Error)
+			if test.expectedError {
+				assert.Nil(t, loc.IPAllowList)
+				return
+			}
+
+			require.NotNil(t, loc.IPAllowList)
+			assert.Equal(t, test.expected, loc.IPAllowList.SourceRange)
+		})
+	}
+}
