@@ -38,7 +38,7 @@ The `certs` folder now holds `local.crt` and `local.key`, which will be mounted 
 In production, it is advisable to have some form of authentication/security for the Traefik dashboard. Traefik can be secured with the [basic‑auth middleware](../reference/routing-configuration/http/middlewares/basicauth.md). To do this, generate a hashed username / password pair that Traefik’s middleware will validate:
 
 ```bash
-htpasswd -nb admin | sed -e 's/\$/\$\$/g'
+htpasswd -n admin | sed -e 's/\$/\$\$/g'
 ```
 
 Provide your password at the prompt and copy the full output (e.g., admin:$$apr1$$…) — we'll need this for the middleware configuration.
