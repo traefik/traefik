@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"slices"
 	"testing"
 
 	"github.com/go-acme/lego/v5/challenge/tlsalpn01"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
@@ -391,6 +393,68 @@ func Test_mergeConfiguration_tlsOptions(t *testing.T) {
 
 			actual := mergeConfiguration(test.given, []string{"defaultEP"})
 			assert.Equal(t, test.expected, actual.TLS.Options)
+		})
+	}
+}
+
+func TestAggregate_PostQuantumWarning(t *testing.T) {
+	explicitDefault := func(options tls.Options) dynamic.Configurations {
+		return dynamic.Configurations{
+			"file": &dynamic.Configuration{
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{"default": options},
+				},
+			},
+		}
+	}
+
+	testCases := []struct {
+		desc           string
+		configurations dynamic.Configurations
+		wantWarning    bool
+	}{
+		{
+			// The internal provider does not define TLS options, so the aggregator
+			// adds the built-in default. This transient configuration must not warn,
+			// as another provider may still provide the explicitly configured default.
+			desc: "implicit default from the internal provider",
+			configurations: dynamic.Configurations{
+				"internal": &dynamic.Configuration{
+					TLS: &dynamic.TLSConfiguration{
+						Options: map[string]tls.Options{},
+					},
+				},
+			},
+		},
+		{
+			desc:           "explicit non post-quantum default",
+			configurations: explicitDefault(tls.Options{MinVersion: "VersionTLS12"}),
+			wantWarning:    true,
+		},
+		{
+			desc:           "explicit post-quantum default",
+			configurations: explicitDefault(tls.Options{MinVersion: "VersionTLS13", CurvePreferences: []string{"X25519MLKEM768"}}),
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			conf := Aggregate(test.configurations, nil, false)
+			require.Contains(t, conf.TLS.Options, tls.DefaultTLSConfigName)
+
+			var buf bytes.Buffer
+			ctx := zerolog.New(&buf).Level(zerolog.WarnLevel).WithContext(t.Context())
+
+			tlsManager := tls.NewManager(nil)
+			tlsManager.UpdateConfigs(ctx, conf.TLS.Stores, conf.TLS.Options, conf.TLS.Certificates)
+
+			if test.wantWarning {
+				assert.Contains(t, buf.String(), "not post-quantum")
+			} else {
+				assert.NotContains(t, buf.String(), "not post-quantum")
+			}
 		})
 	}
 }
