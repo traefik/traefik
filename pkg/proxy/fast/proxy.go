@@ -254,6 +254,13 @@ func (p *ReverseProxy) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	}
 
 	if err := p.roundTrip(rw, req, outReq, reqUpType); err != nil {
+		// The response headers have already been written, an error page cannot replace the response anymore.
+		// Abort the response so the client can detect the truncation instead of receiving the error text as body.
+		var responseStartedErr responseStartedError
+		if errors.As(err, &responseStartedErr) {
+			panic(http.ErrAbortHandler)
+		}
+
 		proxyhttputil.ErrorHandler(rw, req, err)
 	}
 }

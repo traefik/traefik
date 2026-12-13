@@ -31,6 +31,20 @@ type rwWithUpgrade struct {
 	ResponseHeaderTimer *time.Timer
 }
 
+// responseStartedError reports an error that happened after the response headers were written to the client.
+// At that point an error page cannot be sent anymore, and the response must be aborted instead.
+type responseStartedError struct {
+	err error
+}
+
+func (e responseStartedError) Error() string {
+	return e.err.Error()
+}
+
+func (e responseStartedError) Unwrap() error {
+	return e.err
+}
+
 // conn is an enriched net.Conn.
 type conn struct {
 	net.Conn
@@ -248,13 +262,13 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 		defer c.bufferPool.Put(b)
 
 		if _, err := io.CopyBuffer(&writeFlusher{r.RW}, cbr, b); err != nil {
-			return err
+			return responseStartedError{err}
 		}
 
 		res.Header.Reset()
 		res.Header.SetNoDefaultContentType(true)
 		if err := res.Header.ReadTrailer(c.br); err != nil {
-			return err
+			return responseStartedError{err}
 		}
 
 		if res.Header.Len() > 0 {
@@ -288,7 +302,7 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 		defer c.bufferPool.Put(b)
 
 		if _, err := io.CopyBuffer(r.RW, c.br, b); err != nil {
-			return err
+			return responseStartedError{err}
 		}
 
 		return nil
@@ -311,7 +325,7 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 	defer c.bufferPool.Put(b)
 
 	if _, err := io.CopyBuffer(r.RW, brl, b); err != nil {
-		return err
+		return responseStartedError{err}
 	}
 
 	return nil
