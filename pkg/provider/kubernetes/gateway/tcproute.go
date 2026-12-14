@@ -157,6 +157,7 @@ func (p *Provider) loadTCPRoute(gatewayName, gatewayNamespace string, listener g
 		if listener.Protocol == gatev1.TLSProtocolType && listener.TLS != nil {
 			router.TLS = &dynamic.RouterTCPTLSConfig{
 				Passthrough: listener.TLS.Mode != nil && *listener.TLS.Mode == gatev1.TLSModePassthrough,
+				Options:     listener.TLSOptionsName,
 			}
 		}
 
