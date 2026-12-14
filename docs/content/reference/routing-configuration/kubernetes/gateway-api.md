@@ -888,4 +888,45 @@ spec:
 
 ```
 
+## Backend TLS Options
+
+The TLS settings of the connections to a backend can be configured with the `options` of its `BackendTLSPolicy`.
+
+| Option                             | Description                                                    |
+|------------------------------------|----------------------------------------------------------------|
+| <a id="opt-traefik-iotls-min-version" href="#opt-traefik-iotls-min-version" title="#opt-traefik-iotls-min-version">`traefik.io/tls-min-version`</a> | Minimum TLS version to use when contacting the backend.        |
+| <a id="opt-traefik-iotls-max-version" href="#opt-traefik-iotls-max-version" title="#opt-traefik-iotls-max-version">`traefik.io/tls-max-version`</a> | Maximum TLS version to use when contacting the backend.        |
+| <a id="opt-traefik-iotls-cipher-suites" href="#opt-traefik-iotls-cipher-suites" title="#opt-traefik-iotls-cipher-suites">`traefik.io/tls-cipher-suites`</a> | Comma-separated list of the cipher suites to use.              |
+| <a id="opt-traefik-iotls-curve-preferences" href="#opt-traefik-iotls-curve-preferences" title="#opt-traefik-iotls-curve-preferences">`traefik.io/tls-curve-preferences`</a> | Comma-separated list of the key exchanges to offer.            |
+
+The values are the same as the ones of the [ServersTransport](../http/load-balancing/serverstransport.md) options `minVersion`, `maxVersion`, `cipherSuites`, and `curvePreferences`.
+
+A `BackendTLSPolicy` with an invalid value, or with any other `traefik.io/` option, is not accepted, and the routes to its backend are not served.
+The options of the other implementations are ignored.
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: myservice
+  namespace: default
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: myservice
+  validation:
+    hostname: myservice.example.com
+    wellKnownCACertificates: System
+  options:
+    traefik.io/tls-min-version: VersionTLS13
+    traefik.io/tls-curve-preferences: X25519MLKEM768
+```
+
+!!! info "Post-Quantum Warning"
+
+    Traefik logs a [warning](../../../migrate/v3.md#post-quantum-warning) for the backends of a `BackendTLSPolicy` that does not only allow TLS 1.3 and post-quantum key exchanges.
+    To remove it, set `traefik.io/tls-min-version` to `VersionTLS13`, and only list post-quantum key exchanges in `traefik.io/tls-curve-preferences`, as in the example above.
+    The backends that do not support them are then refused.
+
 {% include-markdown "includes/traefik-for-business-applications.md" %}
