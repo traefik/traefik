@@ -197,3 +197,43 @@ func TestTrustedIPsStrategy_GetIP(t *testing.T) {
 		})
 	}
 }
+
+func TestStrategies_MultipleXForwardedForHeaders(t *testing.T) {
+	t.Run("DepthStrategy non-positive depth does not panic", func(t *testing.T) {
+		t.Parallel()
+
+		for _, depth := range []int{0, -1} {
+			strategy := DepthStrategy{Depth: depth}
+			req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1", nil)
+			req.Header.Set(xForwardedFor, "10.0.0.1")
+			assert.Equal(t, "", strategy.GetIP(req))
+		}
+	})
+
+	t.Run("DepthStrategy across multiple X-Forwarded-For headers", func(t *testing.T) {
+		t.Parallel()
+
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1", nil)
+		req.Header.Add(xForwardedFor, "198.51.100.1")
+		req.Header.Add(xForwardedFor, "203.0.113.5, 10.0.0.1")
+
+		assert.Equal(t, "10.0.0.1", (&DepthStrategy{Depth: 1}).GetIP(req))
+		assert.Equal(t, "203.0.113.5", (&DepthStrategy{Depth: 2}).GetIP(req))
+		assert.Equal(t, "198.51.100.1", (&DepthStrategy{Depth: 3}).GetIP(req))
+	})
+
+	t.Run("PoolStrategy across multiple X-Forwarded-For headers", func(t *testing.T) {
+		t.Parallel()
+
+		checker, err := NewChecker([]string{"10.0.0.0/8"})
+		require.NoError(t, err)
+
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1", nil)
+		// Spoofed first header followed by proxy-appended header.
+		req.Header.Add(xForwardedFor, "127.0.0.1")
+		req.Header.Add(xForwardedFor, "203.0.113.5, 10.0.0.1")
+
+		strategy := PoolStrategy{Checker: checker}
+		assert.Equal(t, "203.0.113.5", strategy.GetIP(req))
+	})
+}
