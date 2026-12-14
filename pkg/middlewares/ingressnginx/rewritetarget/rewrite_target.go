@@ -11,6 +11,7 @@ import (
 
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/middlewares"
+	"github.com/traefik/traefik/v3/pkg/middlewares/ingressnginx"
 	"github.com/traefik/traefik/v3/pkg/middlewares/observability"
 )
 
@@ -85,6 +86,8 @@ func (rt *rewriteTarget) GetTracingInformation() (string, string) {
 
 func (rt *rewriteTarget) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	logger := middlewares.GetLogger(req.Context(), rt.name, typeName)
+
+	req = ingressnginx.WithOriginalRequestURI(req, req.URL.RequestURI())
 
 	currentPath := req.URL.RawPath
 	if currentPath == "" {

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	"github.com/traefik/traefik/v3/pkg/middlewares/ingressnginx/rewritetarget"
 	"github.com/traefik/traefik/v3/pkg/middlewares/ingressnginx/upstreamvhost"
 	"github.com/traefik/traefik/v3/pkg/server/service/kerberos"
 	"github.com/traefik/traefik/v3/pkg/testhelpers"
@@ -2264,4 +2265,65 @@ func TestSnippetUpstreamVhost(t *testing.T) {
 			assert.Equal(t, test.expectedBackendHost, backendHost)
 		})
 	}
+}
+
+func TestSnippetRequestURIPreservedByRewriteTarget(t *testing.T) {
+	var gotPath, gotQuery string
+	var gotOriginalURI, gotEscapedURI string
+	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		gotPath = req.URL.Path
+		gotQuery = req.URL.RawQuery
+		gotOriginalURI = req.Header.Get("X-Original-Uri")
+		gotEscapedURI = req.Header.Get("X-Escaped-Uri")
+		rw.WriteHeader(http.StatusOK)
+	})
+
+	snippetHandler, err := New(t.Context(), next, &dynamic.Snippet{
+		ConfigurationSnippet: `
+more_set_input_headers "X-Original-Uri: $request_uri";
+more_set_input_headers "X-Escaped-Uri: $escaped_request_uri";
+`,
+	}, "test-snippet")
+	require.NoError(t, err)
+
+	rewriteHandler, err := rewritetarget.New(t.Context(), snippetHandler, dynamic.RewriteTarget{
+		Regex:       `^/prefix/(.*)`,
+		Replacement: "/$1",
+	}, "test-rewrite-target")
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/prefix/v1/resource?a=1", nil)
+	recorder := httptest.NewRecorder()
+	rewriteHandler.ServeHTTP(recorder, req)
+
+	assert.Equal(t, http.StatusOK, recorder.Code)
+	assert.Equal(t, "/v1/resource", gotPath)
+	assert.Equal(t, "a=1", gotQuery)
+	assert.Equal(t, "/prefix/v1/resource?a=1", gotOriginalURI)
+	assert.Equal(t, "%2Fprefix%2Fv1%2Fresource%3Fa%3D1", gotEscapedURI)
+}
+
+func TestSnippetRewritePreservesRequestURI(t *testing.T) {
+	var gotPath, gotOriginalURI string
+	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		gotPath = req.URL.Path
+		gotOriginalURI = req.Header.Get("X-Original-Uri")
+		rw.WriteHeader(http.StatusOK)
+	})
+
+	handler, err := New(t.Context(), next, &dynamic.Snippet{
+		ConfigurationSnippet: `
+more_set_input_headers "X-Original-Uri: $request_uri";
+rewrite ^/old/(.*)$ /new/$1 last;
+`,
+	}, "test-snippet")
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/old/resource?a=1", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+
+	assert.Equal(t, http.StatusOK, recorder.Code)
+	assert.Equal(t, "/new/resource", gotPath)
+	assert.Equal(t, "/old/resource?a=1", gotOriginalURI)
 }

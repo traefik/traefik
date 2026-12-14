@@ -160,6 +160,8 @@ func (s *Snippet) GetTracingInformation() (string, string) {
 }
 
 func (s *Snippet) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
+	req = ingressnginx.WithOriginalRequestURI(req, req.URL.RequestURI())
+
 	ctx := &actionContext{
 		vars: make(map[string]string),
 		req:  req,
