@@ -70,6 +70,12 @@ const (
 	schemeHTTPS = "https"
 	schemeH2C   = "h2c"
 
+	// TLS settings supported in the options of a BackendTLSPolicy.
+	tlsOptionMinVersion       = annotationsPrefix + "tls-min-version"
+	tlsOptionMaxVersion       = annotationsPrefix + "tls-max-version"
+	tlsOptionCipherSuites     = annotationsPrefix + "tls-cipher-suites"
+	tlsOptionCurvePreferences = annotationsPrefix + "tls-curve-preferences"
+
 	// routeReasonHostnameConflict is raised when an HTTP and a GRPC route are
 	// attached to the same listener with intersecting hostnames.
 	routeReasonHostnameConflict gatev1.RouteConditionReason = "HostnameConflict"
