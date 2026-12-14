@@ -942,6 +942,28 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 					continue
 				}
 
+				// The TLS options are checked before the frontend validation is claimed,
+				// so that a rejected listener does not hold the frontend validation of the port.
+				tlsOptions, err := parseListenerTLSOptions(listener.TLS.Options)
+				if err != nil {
+					gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions, metav1.Condition{
+						Type:               string(gatev1.ListenerConditionAccepted),
+						Status:             metav1.ConditionFalse,
+						ObservedGeneration: generation,
+						LastTransitionTime: metav1.Now(),
+						Reason:             "InvalidTLSConfiguration", // TODO check the spec if a proper reason is introduced at some point
+						Message:            err.Error(),
+					})
+					continue
+				}
+
+				// HTTPS listeners of different Gateways with overlapping hostnames must declare the same TLS options, the oldest Gateway wins.
+				if listener.Protocol == gatev1.HTTPSProtocolType && claims.listenerTLSOptionsConflict(listener.Port, gatewayKey, hostname, tlsOptions) {
+					gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions,
+						makeListenerConflictConditions(generation, listenerReasonTLSOptionsConflict, "An older Gateway already declares different TLS options for an overlapping hostname on this port")...)
+					continue
+				}
+
 				// Frontend validation only applies to HTTPS listeners.
 				if listener.Protocol == gatev1.HTTPSProtocolType {
 					frontendValidation := defaultFrontendValidation
@@ -980,26 +1002,6 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 					}
 
 					claims.frontendValidations[listener.Port] = frontendValidation.clientAuth
-				}
-
-				tlsOptions, err := parseListenerTLSOptions(listener.TLS.Options)
-				if err != nil {
-					gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions, metav1.Condition{
-						Type:               string(gatev1.ListenerConditionAccepted),
-						Status:             metav1.ConditionFalse,
-						ObservedGeneration: generation,
-						LastTransitionTime: metav1.Now(),
-						Reason:             "InvalidTLSConfiguration", // TODO check the spec if a proper reason is introduced at some point
-						Message:            err.Error(),
-					})
-					continue
-				}
-
-				// HTTPS listeners of different Gateways with overlapping hostnames must declare the same TLS options, the oldest Gateway wins.
-				if listener.Protocol == gatev1.HTTPSProtocolType && claims.listenerTLSOptionsConflict(listener.Port, gatewayKey, hostname, tlsOptions) {
-					gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions,
-						makeListenerConflictConditions(generation, listenerReasonTLSOptionsConflict, "An older Gateway already declares different TLS options for an overlapping hostname on this port")...)
-					continue
 				}
 
 				gatewayListeners[i].TLSOptions = tlsOptions

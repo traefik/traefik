@@ -276,8 +276,11 @@ The TLS settings of an HTTPS or TLS listener in `Terminate` mode can be configur
 | <a id="opt-traefik-iotls-sni-strict" href="#opt-traefik-iotls-sni-strict" title="#opt-traefik-iotls-sni-strict">`traefik.io/tls-sni-strict`</a> | When `true`, rejects the connections with no certificate matching the server name. |
 
 The values are the same as the ones of the [TLS options](../http/tls/tls-options.md) `minVersion`, `maxVersion`, `cipherSuites`, `curvePreferences`, and `sniStrict`.
+The settings that the listener does not set keep the Traefik defaults,
+the `default` TLS options are not applied to it.
 
-A listener with an invalid value, or with any other `traefik.io/` option, is not accepted.
+A listener with an invalid value, or with any other `traefik.io/` option, is not accepted:
+its `Accepted` condition is `False` with the `InvalidTLSConfiguration` reason, and a message naming the faulty option.
 The options of the other implementations are ignored.
 
 ```yaml

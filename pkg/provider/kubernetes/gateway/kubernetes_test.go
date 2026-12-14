@@ -22744,6 +22744,7 @@ func Test_loadGatewayListeners_tlsOptions(t *testing.T) {
 
 			if test.expectedReason != "" {
 				assert.False(t, youngerListeners[0].Attached)
+				assert.Len(t, httpListeners[443], 1)
 
 				accepted := meta.FindStatusCondition(youngerListeners[0].Status.Conditions, string(gatev1.ListenerConditionAccepted))
 				require.NotNil(t, accepted)
@@ -22765,6 +22766,59 @@ func Test_loadGatewayListeners_tlsOptions(t *testing.T) {
 			assert.Equal(t, test.expectedTLSConf, conf.TLS.Options)
 		})
 	}
+}
+
+func Test_loadGatewayListeners_tlsOptions_rejectedListenerClaims(t *testing.T) {
+	k8sObjects, gwObjects := readResources(t, []string{"frontend_validation_ca_refs.yml"})
+
+	kubeClient := kubefake.NewClientset(k8sObjects...)
+	gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+
+	client := NewClient(&Provider{}, kubeClient, gwClient)
+
+	eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+	require.NoError(t, err)
+	<-eventCh
+
+	p := Provider{
+		EntryPoints: map[string]Entrypoint{"websecure": {Address: ":443"}},
+		k8sClient:   client,
+	}
+
+	gateway := &gatev1.Gateway{
+		Name:       "gateway",
+		Namespace:  "default",
+		Generation: 1,
+		Spec: gatev1.GatewaySpec{
+			Listeners: []gatev1.Listener{
+				{
+					Name:     "listener",
+					Protocol: gatev1.HTTPSProtocolType,
+					Port:     443,
+					TLS: &gatev1.ListenerTLSConfig{
+						CertificateRefs: []gatev1.SecretObjectReference{
+							{Kind: new(gatev1.Kind("Secret")), Group: new(gatev1.Group("")), Name: "tls-secret"},
+						},
+						Options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-min-version": "foo"},
+					},
+				},
+			},
+		},
+	}
+
+	frontendValidations := map[gatev1.PortNumber]*tls.ClientAuth{}
+	httpListeners := map[gatev1.PortNumber][]httpListenerClaim{}
+	conf := &dynamic.Configuration{
+		HTTP: &dynamic.HTTPConfiguration{Routers: map[string]*dynamic.Router{}},
+		TLS:  &dynamic.TLSConfiguration{Options: map[string]tls.Options{}},
+	}
+
+	listeners := p.loadGatewayListeners(t.Context(), gateway, nil, newListenerClaims(frontendValidations, httpListeners), conf)
+	require.Len(t, listeners, 1)
+
+	assert.False(t, listeners[0].Attached)
+	assert.Empty(t, frontendValidations)
+	assert.Empty(t, httpListeners)
 }
 
 func TestLoadHTTPRoutes_listenerFilters(t *testing.T) {
