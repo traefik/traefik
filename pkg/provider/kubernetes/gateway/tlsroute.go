@@ -167,6 +167,7 @@ func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener g
 			EntryPoints: []string{listener.EPName},
 			TLS: &dynamic.RouterTCPTLSConfig{
 				Passthrough: listener.TLS != nil && listener.TLS.Mode != nil && *listener.TLS.Mode == gatev1.TLSModePassthrough,
+				Options:     listener.TLSOptionsName,
 			},
 			Metadata: k8s.NewMetadata(
 				routeParentRef,
