@@ -894,10 +894,10 @@ The TLS settings of the connections to a backend can be configured with the `opt
 
 | Option                             | Description                                                    |
 |------------------------------------|----------------------------------------------------------------|
-| `traefik.io/tls-min-version`       | Minimum TLS version to use when contacting the backend.        |
-| `traefik.io/tls-max-version`       | Maximum TLS version to use when contacting the backend.        |
-| `traefik.io/tls-cipher-suites`     | Comma-separated list of the cipher suites to use.              |
-| `traefik.io/tls-curve-preferences` | Comma-separated list of the key exchanges to offer.            |
+| <a id="opt-traefik-iotls-min-version" href="#opt-traefik-iotls-min-version" title="#opt-traefik-iotls-min-version">`traefik.io/tls-min-version`</a> | Minimum TLS version to use when contacting the backend.        |
+| <a id="opt-traefik-iotls-max-version" href="#opt-traefik-iotls-max-version" title="#opt-traefik-iotls-max-version">`traefik.io/tls-max-version`</a> | Maximum TLS version to use when contacting the backend.        |
+| <a id="opt-traefik-iotls-cipher-suites" href="#opt-traefik-iotls-cipher-suites" title="#opt-traefik-iotls-cipher-suites">`traefik.io/tls-cipher-suites`</a> | Comma-separated list of the cipher suites to use.              |
+| <a id="opt-traefik-iotls-curve-preferences" href="#opt-traefik-iotls-curve-preferences" title="#opt-traefik-iotls-curve-preferences">`traefik.io/tls-curve-preferences`</a> | Comma-separated list of the key exchanges to offer.            |
 
 The values are the same as the ones of the [ServersTransport](../http/load-balancing/serverstransport.md) options `minVersion`, `maxVersion`, `cipherSuites`, and `curvePreferences`.
 
