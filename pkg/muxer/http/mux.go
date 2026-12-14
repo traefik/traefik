@@ -9,11 +9,13 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/gorilla/mux"
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/muxer"
 	"github.com/traefik/traefik/v3/pkg/rules"
+	"github.com/vulcand/predicate"
 )
 
 type matcherBuilderFuncs map[string]matcherBuilderFunc
@@ -187,8 +189,9 @@ func withRoutingPath(req *http.Request) (*http.Request, error) {
 	), nil
 }
 
-// ParseDomains extract the domains from positive Host matchers (not negated) in a rule.
-func ParseDomains(rule string) ([]string, error) {
+// domainsParser is shared because ParseDomains runs several times per router on every configuration reload,
+// and building the parser allocates more than parsing a rule.
+var domainsParser = sync.OnceValues(func() (predicate.Parser, error) {
 	var matchers []string
 	for matcher := range httpFuncs {
 		matchers = append(matchers, matcher)
@@ -197,7 +200,12 @@ func ParseDomains(rule string) ([]string, error) {
 		matchers = append(matchers, matcher)
 	}
 
-	parser, err := rules.NewParser(matchers)
+	return rules.NewParser(matchers)
+})
+
+// ParseDomains extract the domains from positive Host matchers (not negated) in a rule.
+func ParseDomains(rule string) ([]string, error) {
+	parser, err := domainsParser()
 	if err != nil {
 		return nil, fmt.Errorf("error while creating parser: %w", err)
 	}
