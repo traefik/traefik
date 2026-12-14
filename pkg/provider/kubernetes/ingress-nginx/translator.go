@@ -233,59 +233,71 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 				}
 			}
 
-			if loc.Canary != nil && loc.Canary.RequiresCanaryRouter() {
-				canaryKey := routerKey + "-canary"
-				canaryRouter := &dynamic.Router{
-					EntryPoints: rt.EntryPoints,
-					Rule:        appendCanaryRule(rule, loc.Canary),
-					RuleSyntax:  rt.RuleSyntax,
-					Service:     canarySvcName,
-					Metadata:    withRouterSources(rt.Metadata, loc.Canary.Sources...),
-				}
-				if p.addNonTLSRouter(conf, canaryKey, canaryRouter) {
-					p.applyMiddlewares(mc, loc, canaryKey, canaryRouter, conf)
-				}
+			if loc.Canary != nil && (loc.Canary.RequiresCanaryRouter() || loc.Canary.RequiresNonCanaryRouter()) {
+				// The canary/non-canary rule wrapping adds header/cookie matchers and makes the rule
+				// longer than the base location rule. Left implicit (Priority: 0), Traefik uses the
+				// wrapped rule length as priority, which causes a canary router on a shorter prefix
+				// (e.g. "/") to outrank unrelated routers with longer prefixes on the same host.
+				canaryPriority := httpmuxer.GetRulePriority(rule) + 1
 
-				if rtTLS != nil {
-					canaryKeyTLS := canaryKey + "-tls"
-					canaryRouterTLS := &dynamic.Router{
-						EntryPoints: rtTLS.EntryPoints,
+				if loc.Canary.RequiresCanaryRouter() {
+					canaryKey := routerKey + "-canary"
+					canaryRouter := &dynamic.Router{
+						EntryPoints: rt.EntryPoints,
 						Rule:        appendCanaryRule(rule, loc.Canary),
-						RuleSyntax:  rtTLS.RuleSyntax,
+						RuleSyntax:  rt.RuleSyntax,
+						Priority:    canaryPriority,
 						Service:     canarySvcName,
-						TLS:         rtTLS.TLS,
-						Metadata:    withRouterSources(rtTLS.Metadata, loc.Canary.Sources...),
+						Metadata:    withRouterSources(rt.Metadata, loc.Canary.Sources...),
 					}
-					conf.HTTP.Routers[canaryKeyTLS] = canaryRouterTLS
-					p.applyMiddlewares(mc, loc, canaryKeyTLS, canaryRouterTLS, conf)
-				}
-			}
+					if p.addNonTLSRouter(conf, canaryKey, canaryRouter) {
+						p.applyMiddlewares(mc, loc, canaryKey, canaryRouter, conf)
+					}
 
-			if loc.Canary != nil && loc.Canary.RequiresNonCanaryRouter() {
-				nonCanaryKey := routerKey + "-non-canary"
-				nonCanaryRouter := &dynamic.Router{
-					EntryPoints: rt.EntryPoints,
-					Rule:        appendNonCanaryRule(rule, loc.Canary),
-					RuleSyntax:  rt.RuleSyntax,
-					Service:     primarySvcName,
-					Metadata:    withRouterSources(rt.Metadata, loc.Canary.Sources...),
-				}
-				if p.addNonTLSRouter(conf, nonCanaryKey, nonCanaryRouter) {
-					p.applyMiddlewares(mc, loc, nonCanaryKey, nonCanaryRouter, conf)
+					if rtTLS != nil {
+						canaryKeyTLS := canaryKey + "-tls"
+						canaryRouterTLS := &dynamic.Router{
+							EntryPoints: rtTLS.EntryPoints,
+							Rule:        appendCanaryRule(rule, loc.Canary),
+							RuleSyntax:  rtTLS.RuleSyntax,
+							Priority:    canaryPriority,
+							Service:     canarySvcName,
+							TLS:         rtTLS.TLS,
+							Metadata:    withRouterSources(rtTLS.Metadata, loc.Canary.Sources...),
+						}
+						conf.HTTP.Routers[canaryKeyTLS] = canaryRouterTLS
+						p.applyMiddlewares(mc, loc, canaryKeyTLS, canaryRouterTLS, conf)
+					}
 				}
 
-				if rtTLS != nil {
-					nonCanaryKeyTLS := nonCanaryKey + "-tls"
-					nonCanaryRouterTLS := &dynamic.Router{
-						EntryPoints: rtTLS.EntryPoints,
+				if loc.Canary.RequiresNonCanaryRouter() {
+					nonCanaryKey := routerKey + "-non-canary"
+					nonCanaryRouter := &dynamic.Router{
+						EntryPoints: rt.EntryPoints,
 						Rule:        appendNonCanaryRule(rule, loc.Canary),
-						RuleSyntax:  rtTLS.RuleSyntax,
+						RuleSyntax:  rt.RuleSyntax,
+						Priority:    canaryPriority,
 						Service:     primarySvcName,
-						TLS:         rtTLS.TLS,
-						Metadata:    withRouterSources(rtTLS.Metadata, loc.Canary.Sources...),
+						Metadata:    withRouterSources(rt.Metadata, loc.Canary.Sources...),
 					}
-					conf.HTTP.Routers[nonCanaryKeyTLS] = nonCanaryRouterTLS
-					p.applyMiddlewares(mc, loc, nonCanaryKeyTLS, nonCanaryRouterTLS, conf)
+					if p.addNonTLSRouter(conf, nonCanaryKey, nonCanaryRouter) {
+						p.applyMiddlewares(mc, loc, nonCanaryKey, nonCanaryRouter, conf)
+					}
+
+					if rtTLS != nil {
+						nonCanaryKeyTLS := nonCanaryKey + "-tls"
+						nonCanaryRouterTLS := &dynamic.Router{
+							EntryPoints: rtTLS.EntryPoints,
+							Rule:        appendNonCanaryRule(rule, loc.Canary),
+							RuleSyntax:  rtTLS.RuleSyntax,
+							Priority:    canaryPriority,
+							Service:     primarySvcName,
+							TLS:         rtTLS.TLS,
+							Metadata:    withRouterSources(rtTLS.Metadata, loc.Canary.Sources...),
+						}
+						conf.HTTP.Routers[nonCanaryKeyTLS] = nonCanaryRouterTLS
+						p.applyMiddlewares(mc, loc, nonCanaryKeyTLS, nonCanaryRouterTLS, conf)
+					}
 				}
 			}
 		}

@@ -10,6 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/middlewares/redirect"
+	"github.com/traefik/traefik/v3/pkg/middlewares/requestdecorator"
+	httpmuxer "github.com/traefik/traefik/v3/pkg/muxer/http"
+	"github.com/traefik/traefik/v3/pkg/testhelpers"
+	netv1 "k8s.io/api/networking/v1"
 )
 
 func TestApplyFromToWwwRedirect(t *testing.T) {
@@ -261,4 +265,143 @@ func TestApplyMiddlewaresUpstreamVhostAfterAuth(t *testing.T) {
 	assert.Less(t,
 		slices.Index(rt.Middlewares, "router-snippet"),
 		slices.Index(rt.Middlewares, "router-vhost"))
+}
+
+func TestTranslateCanaryRouterPriorityDoesNotStealLongerPrefix(t *testing.T) {
+	prefix := netv1.PathTypePrefix
+
+	for _, useRegex := range []bool{false, true} {
+		name := "prefix"
+		if useRegex {
+			name = "use-regex"
+		}
+		t.Run(name, func(t *testing.T) {
+			mc := &model{
+				Backends: map[string]*backend{
+					"default-svc-data-80": {
+						Name:      "default-svc-data-80",
+						Endpoints: []endpoint{{Address: "10.0.0.1:80"}},
+					},
+					"default-svc-root-80": {
+						Name:      "default-svc-root-80",
+						Endpoints: []endpoint{{Address: "10.0.0.2:80"}},
+					},
+					"default-svc-root-canary-80": {
+						Name:      "default-svc-root-canary-80",
+						Endpoints: []endpoint{{Address: "10.0.0.3:80"}},
+					},
+				},
+				Servers: map[string]*server{
+					"example.com": {
+						Hostname: "example.com",
+						Locations: []*location{
+							{
+								Namespace:     "default",
+								IngressName:   "main",
+								RuleIndex:     0,
+								LocationIndex: 0,
+								Path:          "/data/",
+								PathType:      &prefix,
+								UseRegex:      useRegex,
+								BackendName:   "default-svc-data-80",
+							},
+							{
+								Namespace:     "default",
+								IngressName:   "main",
+								RuleIndex:     0,
+								LocationIndex: 1,
+								Path:          "/",
+								PathType:      &prefix,
+								UseRegex:      useRegex,
+								BackendName:   "default-svc-root-80",
+								Canary: &canaryConfig{
+									BackendName: "default-svc-root-canary-80",
+									Cookie:      "canary_cookie",
+									Weight:      10,
+									WeightTotal: 100,
+								},
+							},
+						},
+					},
+				},
+			}
+
+			p := &Provider{
+				NonTLSEntryPoints: []string{"http"},
+				TLSEntryPoints:    []string{"https"},
+			}
+			conf := p.translate(t.Context(), mc)
+			require.NotEmpty(t, conf.HTTP.Routers)
+
+			parser, err := httpmuxer.NewSyntaxParser()
+			require.NoError(t, err)
+			muxer := httpmuxer.NewMuxer(parser, nil)
+
+			for _, rt := range conf.HTTP.Routers {
+				if rt.TLS != nil {
+					continue
+				}
+				priority := rt.Priority
+				if priority == 0 {
+					priority = httpmuxer.GetRulePriority(rt.Rule)
+				}
+				svc := rt.Service
+				err = muxer.AddRoute(rt.Rule, "", priority, "", http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+					rw.Header().Set("X-Matched-Service", svc)
+					rw.WriteHeader(http.StatusOK)
+				}))
+				require.NoError(t, err)
+			}
+
+			testCases := []struct {
+				desc            string
+				path            string
+				cookie          string
+				expectedService string
+			}{
+				{
+					desc:            "longer prefix wins over root canary router",
+					path:            "/data/item",
+					cookie:          "canary_cookie=always",
+					expectedService: "default-svc-data-80",
+				},
+				{
+					desc:            "longer prefix wins over root non-canary router",
+					path:            "/data/item",
+					cookie:          "canary_cookie=never",
+					expectedService: "default-svc-data-80",
+				},
+				{
+					desc:            "root canary router matches when cookie is always",
+					path:            "/other",
+					cookie:          "canary_cookie=always",
+					expectedService: "default-svc-root-80-canary",
+				},
+				{
+					desc:            "root non-canary router matches when cookie is never",
+					path:            "/other",
+					cookie:          "canary_cookie=never",
+					expectedService: "default-svc-root-80",
+				},
+				{
+					desc:            "root wrr router matches without cookie",
+					path:            "/other",
+					expectedService: "default-svc-root-80-wrr",
+				},
+			}
+
+			reqDecorator := requestdecorator.New(nil)
+			for _, tc := range testCases {
+				t.Run(tc.desc, func(t *testing.T) {
+					req := testhelpers.MustNewRequest(http.MethodGet, "http://example.com"+tc.path, http.NoBody)
+					if tc.cookie != "" {
+						req.Header.Set("Cookie", tc.cookie)
+					}
+					rec := httptest.NewRecorder()
+					reqDecorator.ServeHTTP(rec, req, muxer.ServeHTTP)
+					assert.Equal(t, tc.expectedService, rec.Header().Get("X-Matched-Service"))
+				})
+			}
+		})
+	}
 }
