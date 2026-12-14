@@ -389,7 +389,17 @@ func (m *Manager) buildHTTPHandler(ctx context.Context, router *runtime.RouterIn
 
 	if router.TLS != nil {
 		chain = chain.Append(func(next http.Handler) (http.Handler, error) {
-			return snicheck.New(routerName, router.TLS.ResolvedOptions, next), nil
+			tlsConfig, err := m.tlsManager.Get(tls.DefaultTLSStoreName, router.TLS.ResolvedOptions)
+			if err != nil {
+				tlsConfig = nil
+			}
+
+			options, err := m.tlsManager.GetOptions(router.TLS.ResolvedOptions)
+			if err != nil {
+				tlsConfig = nil
+			}
+
+			return snicheck.New(routerName, router.TLS.ResolvedOptions, tlsConfig, options.SniStrict, next), nil
 		})
 	}
 

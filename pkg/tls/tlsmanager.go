@@ -321,6 +321,19 @@ func (m *Manager) Get(storeName, configName string) (*tls.Config, error) {
 	return tlsConfig, err
 }
 
+// GetOptions returns the TLS options with the given name.
+func (m *Manager) GetOptions(configName string) (Options, error) {
+	m.lock.RLock()
+	defer m.lock.RUnlock()
+
+	config, ok := m.configs[configName]
+	if !ok {
+		return Options{}, fmt.Errorf("unknown TLS options: %s", configName)
+	}
+
+	return config, nil
+}
+
 // GetServerCertificates returns all certificates from the default store,
 // as well as the user-defined default certificate (if it exists).
 func (m *Manager) GetServerCertificates() map[string]*x509.Certificate {
