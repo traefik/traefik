@@ -15,6 +15,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/provider"
+	"github.com/traefik/traefik/v3/pkg/tls"
 	"github.com/traefik/traefik/v3/pkg/types"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -582,13 +583,25 @@ func (p *Provider) loadHTTPServers(ctx context.Context, gatewayName, gatewayName
 			serversTransport, resolvedRefCondition = p.loadServersTransport(namespace, policy)
 
 			policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, resolvedRefCondition)
+
+			// An invalid TLS option rejects the policy as an unresolved reference does,
+			// so that the backend is not reached with TLS settings weaker than the ones the policy asks for.
+			var errReason gatev1.PolicyConditionReason
+			var errMessage string
 			if resolvedRefCondition.Status == metav1.ConditionFalse {
+				errReason, errMessage = gatev1.BackendTLSPolicyReasonNoValidCACertificate, resolvedRefCondition.Message
+			} else if err := applyTLSOptions(serversTransport, policy.Spec.Options); err != nil {
+				errReason, errMessage = gatev1.PolicyReasonInvalid, err.Error()
+			}
+
+			if errReason != "" {
 				policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, metav1.Condition{
 					Type:               string(gatev1.PolicyConditionAccepted),
 					Status:             metav1.ConditionFalse,
 					ObservedGeneration: policy.Generation,
 					LastTransitionTime: metav1.Now(),
-					Reason:             string(gatev1.BackendTLSPolicyReasonNoValidCACertificate),
+					Reason:             string(errReason),
+					Message:            errMessage,
 				})
 			} else {
 				policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, metav1.Condition{
@@ -609,14 +622,14 @@ func (p *Provider) loadHTTPServers(ctx context.Context, gatewayName, gatewayName
 
 			// When something wen wrong during the loading of a ServersTransport,
 			// we stop here and return a route condition error.
-			if resolvedRefCondition.Status == metav1.ConditionFalse {
+			if errReason != "" {
 				return nil, nil, &metav1.Condition{
 					Type:               string(gatev1.RouteConditionResolvedRefs),
 					Status:             metav1.ConditionFalse,
 					ObservedGeneration: route.Generation,
 					LastTransitionTime: metav1.Now(),
 					Reason:             string(gatev1.RouteReasonRefNotPermitted),
-					Message:            fmt.Sprintf("Cannot apply BackendTLSPolicy for Service %s/%s: %s", namespace, string(backendRef.Name), resolvedRefCondition.Message),
+					Message:            fmt.Sprintf("Cannot apply BackendTLSPolicy for Service %s/%s: %s", namespace, string(backendRef.Name), errMessage),
 				}
 			}
 		}
@@ -728,6 +741,64 @@ func (p *Provider) loadServersTransport(namespace string, policy *gatev1.Backend
 		LastTransitionTime: metav1.Now(),
 		Reason:             string(gatev1.BackendTLSPolicyReasonResolvedRefs),
 	}
+}
+
+// applyTLSOptions sets the TLS settings from the BackendTLSPolicy options on the given ServersTransport.
+// The options of the other implementations are ignored.
+func applyTLSOptions(st *dynamic.ServersTransport, options map[gatev1.AnnotationKey]gatev1.AnnotationValue) error {
+	// The options are sorted to report a stable error.
+	for _, key := range slices.Sorted(maps.Keys(options)) {
+		if !strings.HasPrefix(string(key), annotationsPrefix) {
+			continue
+		}
+
+		value := string(options[key])
+
+		switch key {
+		case tlsOptionMinVersion:
+			if _, ok := tls.MinVersion[value]; !ok {
+				return fmt.Errorf("invalid TLS option %q: unknown version %q", key, value)
+			}
+			st.MinVersion = value
+		case tlsOptionMaxVersion:
+			if _, ok := tls.MaxVersion[value]; !ok {
+				return fmt.Errorf("invalid TLS option %q: unknown version %q", key, value)
+			}
+			st.MaxVersion = value
+		case tlsOptionCipherSuites:
+			st.CipherSuites = splitTLSOption(value)
+			for _, cipherSuite := range st.CipherSuites {
+				if _, ok := tls.CipherSuites[cipherSuite]; !ok {
+					return fmt.Errorf("invalid TLS option %q: unknown cipher suite %q", key, cipherSuite)
+				}
+			}
+		case tlsOptionCurvePreferences:
+			st.CurvePreferences = splitTLSOption(value)
+			for _, curve := range st.CurvePreferences {
+				if _, ok := tls.CurveIDs[curve]; !ok {
+					return fmt.Errorf("invalid TLS option %q: unknown curve %q", key, curve)
+				}
+			}
+		default:
+			return fmt.Errorf("unsupported TLS option %q", key)
+		}
+	}
+
+	// An invalid TLS setting would make the ServersTransport fall back on the default TLS configuration.
+	if st.MaxVersion != "" && tls.MinVersion[st.MinVersion] > tls.MaxVersion[st.MaxVersion] {
+		return fmt.Errorf("invalid TLS options: minimum version %s is above the maximum version %s", st.MinVersion, st.MaxVersion)
+	}
+
+	return nil
+}
+
+func splitTLSOption(value string) []string {
+	var values []string
+	for v := range strings.SplitSeq(value, ",") {
+		values = append(values, strings.TrimSpace(v))
+	}
+
+	return values
 }
 
 func buildHostRule(hostnames []gatev1.Hostname) (string, int) {
