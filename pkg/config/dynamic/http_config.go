@@ -114,6 +114,12 @@ type RouterRespondingTimeouts struct {
 	// WriteTimeout is the maximum duration before timing out writes of the response, including the wait for the backend.
 	// If zero, no timeout applies, and the entrypoint write timeout is lifted for the router.
 	WriteTimeout *ptypes.Duration `json:"writeTimeout,omitempty" toml:"writeTimeout,omitempty" yaml:"writeTimeout,omitempty" export:"true"`
+	// ReadIdleTimeout and WriteIdleTimeout bound the wait of a single read of the request body,
+	// and of a single write of the response, as client_body_timeout and send_timeout do in NGINX.
+	// Zero means no bound. Only a provider sets them, with readTimeout and writeTimeout of zero: they clear the
+	// connection deadlines between two operations (pkg/middlewares/respondingtimeout/idle_timeout.go).
+	ReadIdleTimeout  ptypes.Duration `json:"readIdleTimeout,omitempty" toml:"-" yaml:"-" label:"-" file:"-" kv:"-" export:"true"`
+	WriteIdleTimeout ptypes.Duration `json:"writeIdleTimeout,omitempty" toml:"-" yaml:"-" label:"-" file:"-" kv:"-" export:"true"`
 }
 
 // +k8s:deepcopy-gen=true

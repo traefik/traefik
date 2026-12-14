@@ -133,6 +133,10 @@ type Provider struct {
 	AllowSnippetAnnotations      bool     `description:"Enables to parse and add -snippet annotations/directives." json:"allowSnippetAnnotations,omitempty" toml:"allowSnippetAnnotations,omitempty" yaml:"allowSnippetAnnotations,omitempty" export:"true"`
 	StrictValidatePathType       bool     `description:"Defines whether to reject the entire ingress when any path contains regex characters and pathType is Prefix or Exact." json:"strictValidatePathType,omitempty" toml:"strictValidatePathType,omitempty" yaml:"strictValidatePathType,omitempty" export:"true"`
 
+	// Client-side idle timeouts of the Ingress routers (see liftRespondingTimeouts).
+	ClientBodyTimeout ptypes.Duration `description:"Maximum time to wait for a single read of a request body, as client_body_timeout in NGINX. Zero means no limit." json:"clientBodyTimeout,omitempty" toml:"clientBodyTimeout,omitempty" yaml:"clientBodyTimeout,omitempty" export:"true"`
+	SendTimeout       ptypes.Duration `description:"Maximum time to wait for a single write of a response, as send_timeout in NGINX. Zero means no limit." json:"sendTimeout,omitempty" toml:"sendTimeout,omitempty" yaml:"sendTimeout,omitempty" export:"true"`
+
 	allowedHeaders                 []string
 	defaultBackendServiceNamespace string
 	defaultBackendServiceName      string
@@ -162,6 +166,8 @@ func (p *Provider) SetDefaults() {
 	p.ProxyNextUpstreamTries = defaultProxyNextUpstreamTries
 	p.UpstreamKeepaliveTimeout = defaultUpstreamKeepaliveTimeout
 	p.StrictValidatePathType = true
+	p.ClientBodyTimeout = ptypes.Duration(defaultClientBodyTimeout)
+	p.SendTimeout = ptypes.Duration(defaultSendTimeout)
 }
 
 // Init the provider.

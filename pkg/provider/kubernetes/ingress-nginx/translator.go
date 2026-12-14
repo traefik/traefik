@@ -291,6 +291,8 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 		}
 	}
 
+	liftRespondingTimeouts(conf, p.ClientBodyTimeout, p.SendTimeout)
+
 	return conf
 }
 

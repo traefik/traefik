@@ -38702,6 +38702,12 @@ func TestLoadIngresses(t *testing.T) {
 			}
 
 			conf := p.BuildConfiguration(t.Context())
+			// Every router lifts the entrypoint responding timeouts (responding_timeouts.go).
+			// The expected configurations leave them out, so check and drop them here.
+			for name, rt := range conf.HTTP.Routers {
+				assert.Equal(t, liftedRespondingTimeouts(), rt.RespondingTimeouts, name)
+				rt.RespondingTimeouts = nil
+			}
 			assert.Equal(t, test.expected, conf)
 
 			for name, middleware := range conf.HTTP.Middlewares {

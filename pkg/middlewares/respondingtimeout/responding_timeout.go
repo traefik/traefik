@@ -35,6 +35,9 @@ type handler struct {
 // WrapHandler wraps a router handler to enforce the given responding timeouts, as an alice.Constructor.
 func WrapHandler(config dynamic.RouterRespondingTimeouts) alice.Constructor {
 	return func(next http.Handler) (http.Handler, error) {
+		// The idle timeouts wrap the next handler, inside the deadlines below (idle_timeout.go).
+		next = wrapIdle(next, time.Duration(config.ReadIdleTimeout), time.Duration(config.WriteIdleTimeout))
+
 		if config.ReadTimeout == nil && config.WriteTimeout == nil {
 			return next, nil
 		}
