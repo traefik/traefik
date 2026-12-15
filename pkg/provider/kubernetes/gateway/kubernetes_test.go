@@ -2001,11 +2001,11 @@ func TestLoadHTTPRoutes(t *testing.T) {
 				HTTP: &dynamic.HTTPConfiguration{
 					Routers: map[string]*dynamic.Router{
 						"listener-websecure-https-439feda8e3f1dbdca529": {
-							EntryPoints: []string{"websecure"},
-							Rule:        `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							EntryPoints:      []string{"websecure"},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -2084,9 +2084,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 					ServersTransports: map[string]*dynamic.ServersTransport{},
 				},
 				TLS: &dynamic.TLSConfiguration{
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": defaultListenerTLSOptions(),
-					},
+					Options: map[string]tls.Options{},
 					Certificates: []*tls.CertAndStores{
 						{
 							CertFile: types.FileOrContent(listenerCert),
@@ -2116,11 +2114,11 @@ func TestLoadHTTPRoutes(t *testing.T) {
 				HTTP: &dynamic.HTTPConfiguration{
 					Routers: map[string]*dynamic.Router{
 						"listener-websecure-https-439feda8e3f1dbdca529": {
-							EntryPoints: []string{"websecure"},
-							Rule:        `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							EntryPoints:      []string{"websecure"},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -2199,9 +2197,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 					ServersTransports: map[string]*dynamic.ServersTransport{},
 				},
 				TLS: &dynamic.TLSConfiguration{
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": defaultListenerTLSOptions(),
-					},
+					Options: map[string]tls.Options{},
 					Certificates: []*tls.CertAndStores{
 						{
 							CertFile: types.FileOrContent(listenerCert),
@@ -2894,11 +2890,11 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							},
 						},
 						"listener-websecure-https-439feda8e3f1dbdca529": {
-							EntryPoints: []string{"websecure"},
-							Rule:        `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							EntryPoints:      []string{"websecure"},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -3040,9 +3036,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 					ServersTransports: map[string]*dynamic.ServersTransport{},
 				},
 				TLS: &dynamic.TLSConfiguration{
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": defaultListenerTLSOptions(),
-					},
+					Options: map[string]tls.Options{},
 					Certificates: []*tls.CertAndStores{
 						{
 							CertFile: types.FileOrContent(listenerCert),
@@ -3088,11 +3082,11 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							},
 						},
 						"listener-websecure-https-439feda8e3f1dbdca529": {
-							EntryPoints: []string{"websecure"},
-							Rule:        `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							EntryPoints:      []string{"websecure"},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -3234,9 +3228,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 					ServersTransports: map[string]*dynamic.ServersTransport{},
 				},
 				TLS: &dynamic.TLSConfiguration{
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": defaultListenerTLSOptions(),
-					},
+					Options: map[string]tls.Options{},
 					Certificates: []*tls.CertAndStores{
 						{
 							CertFile: types.FileOrContent(listenerCert),
@@ -7820,10 +7812,10 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							EntryPoints: []string{
 								"websecure",
 							},
-							Rule: `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -7901,30 +7893,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							KeyFile:  types.FileOrContent(listenerKey),
 						},
 					},
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": {
-							CipherSuites: []string{
-								"TLS_AES_128_GCM_SHA256",
-								"TLS_AES_256_GCM_SHA384",
-								"TLS_CHACHA20_POLY1305_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA",
-								"TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA",
-								"TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
-								"TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
-								"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
-								"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
-								"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
-								"TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256",
-							},
-							ALPNProtocols: []string{
-								"h2",
-								"http/1.1",
-								"acme-tls/1",
-							},
-						},
-					},
+					Options: map[string]tls.Options{},
 				},
 			},
 		},
@@ -8365,11 +8334,11 @@ func TestLoadHTTPRoutes(t *testing.T) {
 				HTTP: &dynamic.HTTPConfiguration{
 					Routers: map[string]*dynamic.Router{
 						"listener-websecure-https-439feda8e3f1dbdca529": {
-							EntryPoints: []string{"websecure"},
-							Rule:        `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							EntryPoints:      []string{"websecure"},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -8450,9 +8419,7 @@ func TestLoadHTTPRoutes(t *testing.T) {
 							KeyFile:  types.FileOrContent(listenerKey),
 						},
 					},
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": defaultListenerTLSOptions(),
-					},
+					Options: map[string]tls.Options{},
 				},
 			},
 		},
@@ -10788,11 +10755,11 @@ func TestLoadGRPCRoutes(t *testing.T) {
 				HTTP: &dynamic.HTTPConfiguration{
 					Routers: map[string]*dynamic.Router{
 						"listener-websecure-https-439feda8e3f1dbdca529": {
-							EntryPoints: []string{"websecure"},
-							Rule:        `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							EntryPoints:      []string{"websecure"},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -10873,9 +10840,7 @@ func TestLoadGRPCRoutes(t *testing.T) {
 							KeyFile:  types.FileOrContent(listenerKey),
 						},
 					},
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": defaultListenerTLSOptions(),
-					},
+					Options: map[string]tls.Options{},
 				},
 			},
 		},
@@ -16917,11 +16882,11 @@ func TestLoadMixedRoutes(t *testing.T) {
 							},
 						},
 						"listener-websecure-https-439feda8e3f1dbdca529": {
-							EntryPoints: []string{"websecure"},
-							Rule:        `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							EntryPoints:      []string{"websecure"},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -17063,9 +17028,7 @@ func TestLoadMixedRoutes(t *testing.T) {
 					ServersTransports: map[string]*dynamic.ServersTransport{},
 				},
 				TLS: &dynamic.TLSConfiguration{
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": defaultListenerTLSOptions(),
-					},
+					Options: map[string]tls.Options{},
 					Certificates: []*tls.CertAndStores{
 						{
 							CertFile: types.FileOrContent(listenerCert),
@@ -17269,11 +17232,11 @@ func TestLoadMixedRoutes(t *testing.T) {
 							},
 						},
 						"listener-websecure-https-439feda8e3f1dbdca529": {
-							EntryPoints: []string{"websecure"},
-							Rule:        `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							EntryPoints:      []string{"websecure"},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -17415,9 +17378,7 @@ func TestLoadMixedRoutes(t *testing.T) {
 					ServersTransports: map[string]*dynamic.ServersTransport{},
 				},
 				TLS: &dynamic.TLSConfiguration{
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": defaultListenerTLSOptions(),
-					},
+					Options: map[string]tls.Options{},
 					Certificates: []*tls.CertAndStores{
 						{
 							CertFile: types.FileOrContent(listenerCert),
@@ -17591,11 +17552,11 @@ func TestLoadMixedRoutes(t *testing.T) {
 							},
 						},
 						"listener-websecure-https-439feda8e3f1dbdca529": {
-							EntryPoints: []string{"websecure"},
-							Rule:        `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							EntryPoints:      []string{"websecure"},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -17737,9 +17698,7 @@ func TestLoadMixedRoutes(t *testing.T) {
 					ServersTransports: map[string]*dynamic.ServersTransport{},
 				},
 				TLS: &dynamic.TLSConfiguration{
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": defaultListenerTLSOptions(),
-					},
+					Options: map[string]tls.Options{},
 					Certificates: []*tls.CertAndStores{
 						{
 							CertFile: types.FileOrContent(listenerCert),
@@ -17913,11 +17872,11 @@ func TestLoadMixedRoutes(t *testing.T) {
 							},
 						},
 						"listener-websecure-https-439feda8e3f1dbdca529": {
-							EntryPoints: []string{"websecure"},
-							Rule:        `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							EntryPoints:      []string{"websecure"},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -18059,9 +18018,7 @@ func TestLoadMixedRoutes(t *testing.T) {
 					ServersTransports: map[string]*dynamic.ServersTransport{},
 				},
 				TLS: &dynamic.TLSConfiguration{
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": defaultListenerTLSOptions(),
-					},
+					Options: map[string]tls.Options{},
 					Certificates: []*tls.CertAndStores{
 						{
 							CertFile: types.FileOrContent(listenerCert),
@@ -18164,11 +18121,11 @@ func TestLoadMixedRoutes(t *testing.T) {
 							},
 						},
 						"listener-websecure-https-439feda8e3f1dbdca529": {
-							EntryPoints: []string{"websecure"},
-							Rule:        `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							EntryPoints:      []string{"websecure"},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -18310,9 +18267,7 @@ func TestLoadMixedRoutes(t *testing.T) {
 					ServersTransports: map[string]*dynamic.ServersTransport{},
 				},
 				TLS: &dynamic.TLSConfiguration{
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": defaultListenerTLSOptions(),
-					},
+					Options: map[string]tls.Options{},
 					Certificates: []*tls.CertAndStores{
 						{
 							CertFile: types.FileOrContent(listenerCert),
@@ -18703,10 +18658,10 @@ func TestLoadMixedRoutes(t *testing.T) {
 							EntryPoints: []string{
 								"websecure",
 							},
-							Rule: `Host("baz.example.com")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-baz-example-com-dd68422a9ac9bfc6c47e",
-							},
+							Rule:             `Host("baz.example.com")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -18788,30 +18743,7 @@ func TestLoadMixedRoutes(t *testing.T) {
 							KeyFile:  types.FileOrContent(listenerKey),
 						},
 					},
-					Options: map[string]tls.Options{
-						"listener-websecure-https-baz-example-com-dd68422a9ac9bfc6c47e": {
-							CipherSuites: []string{
-								"TLS_AES_128_GCM_SHA256",
-								"TLS_AES_256_GCM_SHA384",
-								"TLS_CHACHA20_POLY1305_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA",
-								"TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA",
-								"TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
-								"TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
-								"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
-								"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
-								"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
-								"TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256",
-							},
-							ALPNProtocols: []string{
-								"h2",
-								"http/1.1",
-								"acme-tls/1",
-							},
-						},
-					},
+					Options: map[string]tls.Options{},
 				},
 			},
 		},
@@ -18987,10 +18919,10 @@ func TestLoadMixedRoutes(t *testing.T) {
 							EntryPoints: []string{
 								"websecure",
 							},
-							Rule: `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -19068,30 +19000,7 @@ func TestLoadMixedRoutes(t *testing.T) {
 							KeyFile:  types.FileOrContent(listenerKey),
 						},
 					},
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": {
-							CipherSuites: []string{
-								"TLS_AES_128_GCM_SHA256",
-								"TLS_AES_256_GCM_SHA384",
-								"TLS_CHACHA20_POLY1305_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA",
-								"TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA",
-								"TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
-								"TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
-								"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
-								"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
-								"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
-								"TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256",
-							},
-							ALPNProtocols: []string{
-								"h2",
-								"http/1.1",
-								"acme-tls/1",
-							},
-						},
-					},
+					Options: map[string]tls.Options{},
 				},
 			},
 		},
@@ -19545,10 +19454,10 @@ func TestLoadRoutesWithReferenceGrants(t *testing.T) {
 							EntryPoints: []string{
 								"websecure",
 							},
-							Rule: `Host("*")`,
-							TLS: &dynamic.RouterTLSConfig{
-								Options: "listener-websecure-https-439feda8e3f1dbdca529",
-							},
+							Rule:             `Host("*")`,
+							MatchChildRoutes: true,
+							RuleSyntax:       "default",
+							TLS:              &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Sources: dynamic.KubernetesSources{
@@ -19626,30 +19535,7 @@ func TestLoadRoutesWithReferenceGrants(t *testing.T) {
 							KeyFile:  types.FileOrContent(listenerKey),
 						},
 					},
-					Options: map[string]tls.Options{
-						"listener-websecure-https-439feda8e3f1dbdca529": {
-							CipherSuites: []string{
-								"TLS_AES_128_GCM_SHA256",
-								"TLS_AES_256_GCM_SHA384",
-								"TLS_CHACHA20_POLY1305_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA",
-								"TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA",
-								"TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
-								"TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
-								"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
-								"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
-								"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
-								"TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
-								"TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256",
-							},
-							ALPNProtocols: []string{
-								"h2",
-								"http/1.1",
-								"acme-tls/1",
-							},
-						},
-					},
+					Options: map[string]tls.Options{},
 				},
 			},
 		},

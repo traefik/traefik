@@ -285,10 +285,9 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, entryPointName str
 			continue
 		}
 
-		if err = muxer.AddRoute(routerConfig.Rule, routerConfig.RuleSyntax, routerConfig.Priority, providerName(routerName), handler); err != nil {
+		if err = m.addEntryPointRoute(muxer, routerName, routerConfig, handler); err != nil {
 			routerConfig.AddError(err, true)
 			logger.Error().Err(err).Send()
-			continue
 		}
 	}
 
@@ -298,6 +297,28 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, entryPointName str
 	})
 
 	return chain.Then(muxer)
+}
+
+func (m *Manager) addEntryPointRoute(muxer *httpmuxer.Muxer, name string, router *runtime.RouterInfo, handler http.Handler) error {
+	if !router.MatchChildRoutes || len(router.Middlewares) > 0 {
+		return muxer.AddRoute(router.Rule, router.RuleSyntax, router.Priority, providerName(name), handler)
+	}
+
+	// A listener without middleware can use the matching child's priority
+	// while keeping the listener rule as a constraint on the request.
+	for _, childName := range router.ChildRefs {
+		child := m.conf.Routers[childName]
+		if len(child.Err) > 0 {
+			continue
+		}
+
+		rule := "(" + router.Rule + ") && (" + child.Rule + ")"
+		if err := muxer.AddRoute(rule, child.RuleSyntax, child.Priority, providerName(name), handler); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (m *Manager) buildRouterHandler(ctx context.Context, entryPointName, routerName string, routerConfig *runtime.RouterInfo) (http.Handler, error) {
