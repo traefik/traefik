@@ -70,6 +70,14 @@ const (
 	schemeHTTPS = "https"
 	schemeH2C   = "h2c"
 
+	// TLS settings supported in the options of a BackendTLSPolicy, and in the TLS options of a listener.
+	tlsOptionMinVersion       = annotationsPrefix + "tls-min-version"
+	tlsOptionMaxVersion       = annotationsPrefix + "tls-max-version"
+	tlsOptionCipherSuites     = annotationsPrefix + "tls-cipher-suites"
+	tlsOptionCurvePreferences = annotationsPrefix + "tls-curve-preferences"
+	// TLS setting supported in the TLS options of a listener only.
+	tlsOptionSNIStrict = annotationsPrefix + "tls-sni-strict"
+
 	// routeReasonHostnameConflict is raised when an HTTP and a GRPC route are
 	// attached to the same listener with intersecting hostnames.
 	routeReasonHostnameConflict gatev1.RouteConditionReason = "HostnameConflict"
@@ -86,6 +94,10 @@ const (
 	// listenerReasonListenerFiltersConflict reports a listener declaring other filters than a listener of an older Gateway
 	// with an overlapping hostname on the same port.
 	listenerReasonListenerFiltersConflict gatev1.ListenerConditionReason = "ListenerFiltersConflict"
+
+	// listenerReasonTLSOptionsConflict reports an HTTPS listener declaring other TLS options than a listener of an older Gateway
+	// with an overlapping hostname on the same port.
+	listenerReasonTLSOptionsConflict gatev1.ListenerConditionReason = "TLSOptionsConflict"
 
 	conditionNoErrorMessage = "No error found"
 )
@@ -203,6 +215,13 @@ type gatewayListener struct {
 
 	// BackendTLSSource is the part of the Gateway declaring the BackendClientCertificates.
 	BackendTLSSource dynamic.KubernetesRef
+
+	// TLSOptions are the TLS settings of the listener TLS options, nil when it sets none.
+	TLSOptions *tls.Options
+
+	// TLSOptionsName is the name of the TLSOptions of a TLS listener.
+	// It is empty for an HTTPS listener, as its TLSOptions are set on its parent routers.
+	TLSOptionsName string
 }
 
 type gatewayWithListeners struct {
@@ -434,14 +453,14 @@ func (p *Provider) BuildConfiguration(ctx context.Context) (*dynamic.Configurati
 
 	var gatewaysWithListeners []gatewayWithListeners
 	frontendValidations := make(map[gatev1.PortNumber]*tls.ClientAuth)
-	listenerFilters := make(map[gatev1.PortNumber][]listenerFiltersClaim)
+	httpListeners := make(map[gatev1.PortNumber][]httpListenerClaim)
 	for _, gateway := range gateways {
 		logger := log.Ctx(ctx).With().
 			Str("gateway", gateway.Name).
 			Str("namespace", gateway.Namespace).
 			Logger()
 
-		claims := newListenerClaims(frontendValidations, listenerFilters)
+		claims := newListenerClaims(frontendValidations, httpListeners)
 
 		listeners := p.loadGatewayListeners(logger.WithContext(ctx), gateway, nil, claims, conf)
 
@@ -923,6 +942,28 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 					continue
 				}
 
+				// The TLS options are checked before the frontend validation is claimed,
+				// so that a rejected listener does not hold the frontend validation of the port.
+				tlsOptions, err := parseListenerTLSOptions(listener.TLS.Options)
+				if err != nil {
+					gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions, metav1.Condition{
+						Type:               string(gatev1.ListenerConditionAccepted),
+						Status:             metav1.ConditionFalse,
+						ObservedGeneration: generation,
+						LastTransitionTime: metav1.Now(),
+						Reason:             "InvalidTLSConfiguration", // TODO check the spec if a proper reason is introduced at some point
+						Message:            err.Error(),
+					})
+					continue
+				}
+
+				// HTTPS listeners of different Gateways with overlapping hostnames must declare the same TLS options, the oldest Gateway wins.
+				if listener.Protocol == gatev1.HTTPSProtocolType && claims.listenerTLSOptionsConflict(listener.Port, gatewayKey, hostname, tlsOptions) {
+					gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions,
+						makeListenerConflictConditions(generation, listenerReasonTLSOptionsConflict, "An older Gateway already declares different TLS options for an overlapping hostname on this port")...)
+					continue
+				}
+
 				// Frontend validation only applies to HTTPS listeners.
 				if listener.Protocol == gatev1.HTTPSProtocolType {
 					frontendValidation := defaultFrontendValidation
@@ -963,6 +1004,14 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 					claims.frontendValidations[listener.Port] = frontendValidation.clientAuth
 				}
 
+				gatewayListeners[i].TLSOptions = tlsOptions
+
+				// The TLS options of an HTTPS listener are set on its parent routers.
+				if listener.Protocol == gatev1.TLSProtocolType && tlsOptions != nil {
+					gatewayListeners[i].TLSOptionsName = makeListenerTLSOptionsName(ownerKind, ownerNamespace, listenerSource.Name, listener.Name)
+					conf.TLS.Options[gatewayListeners[i].TLSOptionsName] = *tlsOptions
+				}
+
 				// Only copy if the certificate TLS config is not already known.
 				for key, listenerTLSCert := range listenerTLSCerts {
 					if _, ok := tlsCerts[key]; !ok {
@@ -972,9 +1021,9 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 			}
 		}
 
-		// The filters are recorded once the listener is valid, so a rejected listener does not hold them.
+		// The filters and the TLS options are recorded once the listener is valid, so a rejected listener does not hold them.
 		if isHTTP {
-			claims.claimListenerFilters(listener.Port, gatewayKey, hostname, gatewayListeners[i].Middlewares)
+			claims.claimHTTPListener(listener.Port, gatewayKey, hostname, gatewayListeners[i].Middlewares, listener.Protocol, gatewayListeners[i].TLSOptions)
 		}
 
 		gatewayListeners[i].Attached = true
@@ -991,8 +1040,6 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 // The protocol is part of it because a TLS parent router and a plain one are built on the two
 // distinct handlers of an entry point, and because merging them would put the routes of an HTTP
 // listener behind the TLS configuration of an HTTPS one.
-//
-// TODO: The listener TLS options (listener.TLS.Options) have to be part of it once supported.
 type uniqListener struct {
 	epName   string
 	protocol gatev1.ProtocolType
@@ -1044,6 +1091,8 @@ func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, fronten
 				validation = frontendValidations[uniq.port]
 			}
 
+			var tlsOptions *tls.Options
+
 			for _, gateway := range gateways {
 				listener := mostSpecificListener(gateway.listeners, uniq, hostname)
 				if listener == nil {
@@ -1058,6 +1107,11 @@ func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, fronten
 					listenerRouter.Middlewares = listener.Middlewares
 				}
 
+				// They also declare the same TLS options (see listenerTLSOptionsConflict).
+				if listener.TLSOptions != nil {
+					tlsOptions = listener.TLSOptions
+				}
+
 				listenerRouter.Metadata.Kubernetes.Sources.Add(listener.ListenerSource)
 				// The Gateways sharing a port declare the same frontend validation.
 				if validation != nil {
@@ -1068,6 +1122,10 @@ func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, fronten
 			if uniq.protocol == gatev1.HTTPSProtocolType {
 				listenerTLSOptions := tls.Options{}
 				listenerTLSOptions.SetDefaults()
+
+				if tlsOptions != nil {
+					listenerTLSOptions = *tlsOptions
+				}
 
 				if validation != nil {
 					listenerTLSOptions.ClientAuth = *validation
@@ -2354,23 +2412,25 @@ type listenerClaims struct {
 	tcpPorts map[gatev1.PortNumber]bool
 	// frontendValidations holds the frontend validation applied on each port, shared by every Gateway of the load.
 	frontendValidations map[gatev1.PortNumber]*tls.ClientAuth
-	// listenerFilters holds the filters of the HTTP and HTTPS listeners on each port, shared by every Gateway of the load.
-	listenerFilters map[gatev1.PortNumber][]listenerFiltersClaim
+	// httpListeners holds the filters, and the TLS options, of the HTTP and HTTPS listeners on each port, shared by every Gateway of the load.
+	httpListeners map[gatev1.PortNumber][]httpListenerClaim
 }
 
-// listenerFiltersClaim holds the filter middlewares of a valid HTTP or HTTPS listener.
-type listenerFiltersClaim struct {
+// httpListenerClaim holds the filter middlewares, and the TLS options, of a valid HTTP or HTTPS listener.
+type httpListenerClaim struct {
 	gateway     string
 	hostname    string
 	middlewares []string
+	protocol    gatev1.ProtocolType
+	tlsOptions  *tls.Options
 }
 
-func newListenerClaims(frontendValidations map[gatev1.PortNumber]*tls.ClientAuth, listenerFilters map[gatev1.PortNumber][]listenerFiltersClaim) *listenerClaims {
+func newListenerClaims(frontendValidations map[gatev1.PortNumber]*tls.ClientAuth, httpListeners map[gatev1.PortNumber][]httpListenerClaim) *listenerClaims {
 	return &listenerClaims{
 		listeners:           make(map[string]struct{}),
 		tcpPorts:            make(map[gatev1.PortNumber]bool),
 		frontendValidations: frontendValidations,
-		listenerFilters:     listenerFilters,
+		httpListeners:       httpListeners,
 	}
 }
 
@@ -2380,16 +2440,91 @@ func newListenerClaims(frontendValidations map[gatev1.PortNumber]*tls.ClientAuth
 // so these listeners must declare the same filters, the oldest Gateway wins, as for the frontend validation.
 // Within a Gateway, a parent router is elected from a single listener, so its listeners can declare different filters.
 func (c *listenerClaims) listenerFiltersConflict(port gatev1.PortNumber, gateway, hostname string, middlewares []string) bool {
-	return slices.ContainsFunc(c.listenerFilters[port], func(claim listenerFiltersClaim) bool {
+	return slices.ContainsFunc(c.httpListeners[port], func(claim httpListenerClaim) bool {
 		return claim.gateway != gateway &&
 			(hostnameCovers(claim.hostname, hostname) || hostnameCovers(hostname, claim.hostname)) &&
 			!slices.Equal(claim.middlewares, middlewares)
 	})
 }
 
-// claimListenerFilters records the filters of a valid HTTP or HTTPS listener.
-func (c *listenerClaims) claimListenerFilters(port gatev1.PortNumber, gateway, hostname string, middlewares []string) {
-	c.listenerFilters[port] = append(c.listenerFilters[port], listenerFiltersClaim{gateway: gateway, hostname: hostname, middlewares: middlewares})
+// listenerTLSOptionsConflict reports whether an HTTPS listener declares other TLS options
+// than an HTTPS listener of another Gateway with an overlapping hostname on the port.
+// The TLS options are set on the parent routers, as the listener filters, so the same rule applies.
+func (c *listenerClaims) listenerTLSOptionsConflict(port gatev1.PortNumber, gateway, hostname string, tlsOptions *tls.Options) bool {
+	return slices.ContainsFunc(c.httpListeners[port], func(claim httpListenerClaim) bool {
+		return claim.gateway != gateway && claim.protocol == gatev1.HTTPSProtocolType &&
+			(hostnameCovers(claim.hostname, hostname) || hostnameCovers(hostname, claim.hostname)) &&
+			!reflect.DeepEqual(claim.tlsOptions, tlsOptions)
+	})
+}
+
+// claimHTTPListener records the filters, and the TLS options, of a valid HTTP or HTTPS listener.
+func (c *listenerClaims) claimHTTPListener(port gatev1.PortNumber, gateway, hostname string, middlewares []string, protocol gatev1.ProtocolType, tlsOptions *tls.Options) {
+	c.httpListeners[port] = append(c.httpListeners[port], httpListenerClaim{gateway: gateway, hostname: hostname, middlewares: middlewares, protocol: protocol, tlsOptions: tlsOptions})
+}
+
+// parseListenerTLSOptions reads the TLS settings from the TLS options of a listener.
+// It returns nil when the listener sets none, and the options of the other implementations are ignored.
+func parseListenerTLSOptions(options map[gatev1.AnnotationKey]gatev1.AnnotationValue) (*tls.Options, error) {
+	var sniStrict, found bool
+
+	// The settings shared with the BackendTLSPolicy options are read the same way.
+	sharedOptions := make(map[gatev1.AnnotationKey]gatev1.AnnotationValue)
+	for key, value := range options {
+		if !strings.HasPrefix(string(key), annotationsPrefix) {
+			continue
+		}
+
+		found = true
+
+		if key != tlsOptionSNIStrict {
+			sharedOptions[key] = value
+			continue
+		}
+
+		var err error
+		sniStrict, err = strconv.ParseBool(string(value))
+		if err != nil {
+			return nil, fmt.Errorf("invalid TLS option %q: %w", key, err)
+		}
+	}
+
+	if !found {
+		return nil, nil
+	}
+
+	opts, err := parseTLSOptions(sharedOptions)
+	if err != nil {
+		return nil, err
+	}
+
+	tlsOptions := &tls.Options{}
+	tlsOptions.SetDefaults()
+	tlsOptions.MinVersion = opts.MinVersion
+	tlsOptions.MaxVersion = opts.MaxVersion
+	tlsOptions.CurvePreferences = opts.CurvePreferences
+	tlsOptions.SniStrict = sniStrict
+	if len(opts.CipherSuites) > 0 {
+		tlsOptions.CipherSuites = opts.CipherSuites
+	}
+
+	return tlsOptions, nil
+}
+
+// makeListenerTLSOptionsName returns the name of the TLS options of the given listener.
+func makeListenerTLSOptionsName(ownerKind, ownerNamespace, ownerName string, listenerName gatev1.SectionName) string {
+	kind := strings.ToLower(ownerKind)
+
+	label := provider.Normalize(fmt.Sprintf("listener-%s-%s-%s-%s", kind, ownerNamespace, ownerName, listenerName))
+
+	h := sha256.New()
+
+	for _, c := range []string{kind, ownerNamespace, ownerName, string(listenerName)} {
+		// Length-prefixing to avoid ambiguity between distinct components with embedded delimiter.
+		fmt.Fprintf(h, "%d:%s", len(c), c)
+	}
+
+	return fmt.Sprintf("%s-%.10x", label, h.Sum(nil))
 }
 
 func makeListenerConflictConditions(generation int64, reason gatev1.ListenerConditionReason, message string) []metav1.Condition {
