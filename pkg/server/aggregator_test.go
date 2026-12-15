@@ -49,6 +49,44 @@ func TestAggregate(t *testing.T) {
 	assert.Equal(t, newConfigurations(), configurations)
 }
 
+func TestAggregate_ingressNGINXHostInheritsDefaultTLSOptions(t *testing.T) {
+	configurations := dynamic.Configurations{
+		"kubernetescrd": &dynamic.Configuration{
+			TLS: &dynamic.TLSConfiguration{
+				Options: map[string]tls.Options{
+					"default": {
+						MinVersion:   "VersionTLS12",
+						CipherSuites: []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"},
+						ClientAuth:   tls.ClientAuth{ClientAuthType: tls.RequestClientCert},
+					},
+				},
+			},
+		},
+		"kubernetesingressnginx": &dynamic.Configuration{
+			TLS: &dynamic.TLSConfiguration{
+				Options: map[string]tls.Options{
+					"public.example.com": {},
+					"mtls.example.com": {
+						ClientAuth: tls.ClientAuth{ClientAuthType: tls.RequireAndVerifyClientCert},
+					},
+				},
+			},
+		},
+	}
+
+	conf := Aggregate(configurations, []string{"websecure"}, false)
+
+	publicOptions := conf.TLS.Options["public.example.com@kubernetesingressnginx"]
+	assert.Equal(t, "VersionTLS12", publicOptions.MinVersion)
+	assert.Equal(t, []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"}, publicOptions.CipherSuites)
+	assert.Empty(t, publicOptions.ClientAuth.ClientAuthType)
+
+	mtlsOptions := conf.TLS.Options["mtls.example.com@kubernetesingressnginx"]
+	assert.Equal(t, "VersionTLS12", mtlsOptions.MinVersion)
+	assert.Equal(t, []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"}, mtlsOptions.CipherSuites)
+	assert.Equal(t, tls.RequireAndVerifyClientCert, mtlsOptions.ClientAuth.ClientAuthType)
+}
+
 func Test_mergeConfiguration(t *testing.T) {
 	testCases := []struct {
 		desc     string
@@ -274,6 +312,68 @@ func Test_mergeConfiguration_tlsOptions(t *testing.T) {
 				},
 				"foo@provider-2": {
 					MinVersion: "VersionTLS12",
+				},
+			},
+		},
+		{
+			desc: "Ingress-NGINX host options inherit the default TLS policy without its client authentication",
+			given: dynamic.Configurations{
+				"kubernetescrd": &dynamic.Configuration{
+					TLS: &dynamic.TLSConfiguration{
+						Options: map[string]tls.Options{
+							"default": {
+								MinVersion:            "VersionTLS12",
+								MaxVersion:            "VersionTLS13",
+								CipherSuites:          []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"},
+								CurvePreferences:      []string{"CurveP256"},
+								SniStrict:             true,
+								ALPNProtocols:         []string{"h2"},
+								DisableSessionTickets: true,
+								ClientAuth:            tls.ClientAuth{ClientAuthType: tls.RequestClientCert},
+							},
+						},
+					},
+				},
+				"kubernetesingressnginx": &dynamic.Configuration{
+					TLS: &dynamic.TLSConfiguration{
+						Options: map[string]tls.Options{
+							"public.example.com": {},
+							"mtls.example.com": {
+								ClientAuth: tls.ClientAuth{ClientAuthType: tls.RequireAndVerifyClientCert},
+							},
+						},
+					},
+				},
+			},
+			expected: map[string]tls.Options{
+				"default": {
+					MinVersion:            "VersionTLS12",
+					MaxVersion:            "VersionTLS13",
+					CipherSuites:          []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"},
+					CurvePreferences:      []string{"CurveP256"},
+					SniStrict:             true,
+					ALPNProtocols:         []string{"h2"},
+					DisableSessionTickets: true,
+					ClientAuth:            tls.ClientAuth{ClientAuthType: tls.RequestClientCert},
+				},
+				"public.example.com@kubernetesingressnginx": {
+					MinVersion:            "VersionTLS12",
+					MaxVersion:            "VersionTLS13",
+					CipherSuites:          []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"},
+					CurvePreferences:      []string{"CurveP256"},
+					SniStrict:             true,
+					ALPNProtocols:         []string{"h2"},
+					DisableSessionTickets: true,
+				},
+				"mtls.example.com@kubernetesingressnginx": {
+					MinVersion:            "VersionTLS12",
+					MaxVersion:            "VersionTLS13",
+					CipherSuites:          []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"},
+					CurvePreferences:      []string{"CurveP256"},
+					SniStrict:             true,
+					ALPNProtocols:         []string{"h2"},
+					DisableSessionTickets: true,
+					ClientAuth:            tls.ClientAuth{ClientAuthType: tls.RequireAndVerifyClientCert},
 				},
 			},
 		},
