@@ -30,6 +30,7 @@ const (
 	serverAddressField      = "server.address"
 	tlsProtocolVersionField = "tls.protocol.version"
 	tlsCipherField          = "tls.cipher"
+	tlsCurveField           = "tls.curve"
 	tlsClientSubjectField   = "tls.client.subject"
 	tlsClientHashField      = "tls.client.hash.sha256"
 	errorTypeField          = "error.type"
@@ -244,6 +245,13 @@ func addTLSFields(fields logrus.Fields, state tls.ConnectionState) {
 	addField(fields, serverAddressField, state.ServerName)
 	fields[tlsProtocolVersionField] = traefiktls.GetVersion(&state)
 	fields[tlsCipherField] = traefiktls.GetCipherName(&state)
+
+	// In TLS 1.3, the cipher suite does not tell the key exchange,
+	// which is needed e.g. to know which clients negotiate a post-quantum one.
+	// There is none for a TLS 1.2 RSA key exchange.
+	if state.CurveID != 0 {
+		fields[tlsCurveField] = state.CurveID.String()
+	}
 
 	if len(state.PeerCertificates) == 0 {
 		return

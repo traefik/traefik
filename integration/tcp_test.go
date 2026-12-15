@@ -188,6 +188,7 @@ func (s *TCPSuite) TestAccessLog() {
 	assert.Equal(s.T(), "to-whoami-no-cert@file", terminated["traefik.router.name"])
 	assert.Equal(s.T(), "whoami-c.test", terminated["server.address"])
 	assert.Contains(s.T(), terminated, "tls.protocol.version")
+	assert.Contains(s.T(), terminated, "tls.curve")
 
 	unserved := byKind["no_http_request"]
 	require.NotNil(s.T(), unserved)

@@ -167,6 +167,7 @@ func TestAccessLogMiddleware_ServeTCP_tls(t *testing.T) {
 			assert.Equal(t, "foo.localhost", entry["server.address"])
 			assert.Equal(t, "1.2", entry["tls.protocol.version"])
 			assert.Equal(t, "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", entry["tls.cipher"])
+			assert.Equal(t, "X25519", entry["tls.curve"])
 			assert.InDelta(t, 4, entry["traefik.connection.received_bytes"], 0)
 
 			if test.expectedSubject == "" {
@@ -177,6 +178,66 @@ func TestAccessLogMiddleware_ServeTCP_tls(t *testing.T) {
 
 			assert.Equal(t, test.expectedSubject, entry["tls.client.subject"])
 			assert.Equal(t, test.expectedHash, entry["tls.client.hash.sha256"])
+		})
+	}
+}
+
+func TestAccessLogMiddleware_ServeTCP_tlsCurve(t *testing.T) {
+	cert, err := generate.DefaultCertificate()
+	require.NoError(t, err)
+
+	testCases := []struct {
+		desc             string
+		curvePreferences []tls.CurveID
+		expectedCurve    string
+	}{
+		{
+			desc:          "client offering a post-quantum key exchange",
+			expectedCurve: "X25519MLKEM768",
+		},
+		{
+			desc:             "client offering only a classical key exchange",
+			curvePreferences: []tls.CurveID{tls.X25519},
+			expectedCurve:    "X25519",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			logger, logFile := newLogger(t)
+
+			serverConn, clientConn := net.Pipe()
+			t.Cleanup(func() {
+				_ = serverConn.Close()
+				_ = clientConn.Close()
+			})
+
+			go func() {
+				client := tls.Client(clientConn, &tls.Config{
+					ServerName:         "foo.localhost",
+					InsecureSkipVerify: true,
+					CurvePreferences:   test.curvePreferences,
+				})
+				_, _ = client.Write([]byte("ping"))
+			}()
+
+			next := tcp.HandlerFunc(func(conn tcp.WriteCloser) {
+				_, err := io.ReadFull(conn, make([]byte, 4))
+				assert.NoError(t, err)
+			})
+
+			middleware, err := WrapHandler(t.Context(), logger, "websecure", "router@file", "service@file", tcpaccesslog.TLSModeTerminated)(next)
+			require.NoError(t, err)
+
+			middleware.ServeTCP(tls.Server(serverConn, &tls.Config{Certificates: []tls.Certificate{*cert}}))
+
+			entries := readEntries(t, logFile)
+			require.Len(t, entries, 1)
+
+			assert.Equal(t, "1.3", entries[0]["tls.protocol.version"])
+			assert.Equal(t, test.expectedCurve, entries[0]["tls.curve"])
 		})
 	}
 }
