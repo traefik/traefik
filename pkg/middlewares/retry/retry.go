@@ -19,6 +19,7 @@ import (
 	"github.com/traefik/traefik/v3/pkg/middlewares"
 	"github.com/traefik/traefik/v3/pkg/middlewares/observability"
 	"github.com/traefik/traefik/v3/pkg/observability/tracing"
+	"github.com/traefik/traefik/v3/pkg/proxy/httputil"
 	"github.com/traefik/traefik/v3/pkg/server/service/loadbalancer/mirror"
 	"github.com/traefik/traefik/v3/pkg/types"
 	"go.opentelemetry.io/otel/attribute"
@@ -184,6 +185,7 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	start := time.Now()
 
 	attempts := 1
+	written := false
 
 	initialCtx := req.Context()
 	tracer := tracing.TracerFromContext(initialCtx)
@@ -214,6 +216,7 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		}
 
 		if attempts == r.attempts {
+			written = true
 			r.next.ServeHTTP(rw, req)
 			return nil
 		}
@@ -230,6 +233,7 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		// End the operation as soon as the client received something
 		// or when the request is hijacked.
 		if retryResponseWriter.written || retryResponseWriter.hijacked {
+			written = true
 			return nil
 		}
 
@@ -249,6 +253,15 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	err := backoff.RetryNotify(operation, backOff, notify)
 	if err != nil {
 		logger.Debug().Err(err).Msg("Final retry attempt failed")
+
+		// The backoff stops as soon as the request context is done, which can
+		// happen before any attempt wrote a status (the suppressed response
+		// of the previous attempt never reached the client). Returning
+		// silently would leave writers in front of this middleware, such as
+		// buffering, with a status code of 0.
+		if !written && req.Context().Err() != nil {
+			rw.WriteHeader(httputil.StatusClientClosedRequest)
+		}
 	}
 
 	if currentSpan != nil {

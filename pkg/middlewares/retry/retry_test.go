@@ -1,6 +1,7 @@
 package retry
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	proxyhttputil "github.com/traefik/traefik/v3/pkg/proxy/httputil"
 	"github.com/traefik/traefik/v3/pkg/testhelpers"
 )
 
@@ -959,4 +961,30 @@ func TestRetryWebsocketDelayedFlush(t *testing.T) {
 	time.Sleep(time.Second)
 
 	assert.Equal(t, int32(1), backendCallCount.Load(), "an upgraded request must not be replayed")
+}
+
+func TestRetryCancelledContext(t *testing.T) {
+	// The request context is already cancelled when the retry middleware is
+	// entered, so the proxy fails immediately with a 499. That response is
+	// suppressed as a retryable network error, and the backoff then stops on
+	// the cancelled context before the final attempt can write anything.
+	// The middleware must still write a status: returning silently leaves
+	// writers in front of it (e.g. buffering) with a status code of 0.
+	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.WriteHeader(proxyhttputil.StatusClientClosedRequest)
+	})
+
+	retryListener := &countingRetryListener{}
+	retry, err := New(t.Context(), WrapHandler(next), dynamic.Retry{Attempts: 3}, retryListener, "traefikTest")
+	require.NoError(t, err)
+
+	recorder := httptest.NewRecorder()
+	req := testhelpers.MustNewRequest(http.MethodGet, "http://test", http.NoBody)
+	ctx, cancel := context.WithCancel(req.Context())
+	cancel()
+	req = req.WithContext(ctx)
+
+	retry.ServeHTTP(recorder, req)
+
+	assert.Equal(t, proxyhttputil.StatusClientClosedRequest, recorder.Code)
 }
