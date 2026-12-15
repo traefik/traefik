@@ -94,3 +94,4 @@
 [tls.options]
   [tls.options.mytls]
     maxVersion = "VersionTLS13"
+    curvePreferences = ["CurveP521"]
