@@ -1,7 +1,14 @@
 package server
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"net/http"
 	"testing"
 	"time"
@@ -30,12 +37,23 @@ func TestSNICheck_differentTLSOptionsNames(t *testing.T) {
 		return opts
 	}
 
+	caPEM, clientCert := newClientCA(t)
+	otherCAPEM, otherClientCert := newClientCA(t)
+
+	mTLS := func(caPEM []byte) traefiktls.Options {
+		return withDefaults(traefiktls.Options{ClientAuth: traefiktls.ClientAuth{
+			CAFiles:        []types.FileOrContent{types.FileOrContent(caPEM)},
+			ClientAuthType: traefiktls.RequireAndVerifyClientCert,
+		}})
+	}
+
 	testCases := []struct {
 		desc           string
 		options        map[string]traefiktls.Options
 		serverName     string
 		clientMaxTLS   uint16
 		clientCiphers  []uint16
+		clientCert     *tls.Certificate
 		expectedStatus int
 	}{
 		{
@@ -115,6 +133,37 @@ func TestSNICheck_differentTLSOptionsNames(t *testing.T) {
 			expectedStatus: http.StatusMisdirectedRequest,
 		},
 		{
+			desc: "SNI of another host with the same client auth",
+			options: map[string]traefiktls.Options{
+				"default": traefiktls.DefaultTLSOptions,
+				"alpha":   mTLS(caPEM),
+				"beta":    mTLS(caPEM),
+			},
+			serverName:     "beta.example.com",
+			clientCert:     &clientCert,
+			expectedStatus: http.StatusOK,
+		},
+		{
+			desc: "SNI of another host with other CAs",
+			options: map[string]traefiktls.Options{
+				"default": traefiktls.DefaultTLSOptions,
+				"alpha":   mTLS(caPEM),
+				"beta":    mTLS(otherCAPEM),
+			},
+			serverName:     "beta.example.com",
+			clientCert:     &otherClientCert,
+			expectedStatus: http.StatusMisdirectedRequest,
+		},
+		{
+			desc: "no SNI, default options with the client auth of the host",
+			options: map[string]traefiktls.Options{
+				"default": mTLS(caPEM),
+				"alpha":   mTLS(caPEM),
+			},
+			clientCert:     &clientCert,
+			expectedStatus: http.StatusOK,
+		},
+		{
 			desc: "SNI of the host",
 			options: map[string]traefiktls.Options{
 				"default": traefiktls.DefaultTLSOptions,
@@ -133,15 +182,20 @@ func TestSNICheck_differentTLSOptionsNames(t *testing.T) {
 			require.NoError(t, err)
 			req.Host = "alpha.example.com"
 
+			clientTLSConfig := &tls.Config{
+				InsecureSkipVerify: true,
+				ServerName:         test.serverName,
+				MaxVersion:         test.clientMaxTLS,
+				CipherSuites:       test.clientCiphers,
+			}
+			if test.clientCert != nil {
+				clientTLSConfig.Certificates = []tls.Certificate{*test.clientCert}
+			}
+
 			client := &http.Client{
 				Transport: &http.Transport{
 					ForceAttemptHTTP2: true,
-					TLSClientConfig: &tls.Config{
-						InsecureSkipVerify: true,
-						ServerName:         test.serverName,
-						MaxVersion:         test.clientMaxTLS,
-						CipherSuites:       test.clientCiphers,
-					},
+					TLSClientConfig:   clientTLSConfig,
 				},
 				Timeout: 5 * time.Second,
 			}
@@ -155,6 +209,43 @@ func TestSNICheck_differentTLSOptionsNames(t *testing.T) {
 			assert.Equal(t, test.expectedStatus, resp.StatusCode)
 		})
 	}
+}
+
+// newClientCA returns the PEM of a CA, and a client certificate it signed.
+func newClientCA(t *testing.T) ([]byte, tls.Certificate) {
+	t.Helper()
+
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	caTemplate := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "client CA"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
+	require.NoError(t, err)
+
+	clientKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	clientTemplate := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: "client"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	clientDER, err := x509.CreateCertificate(rand.Reader, clientTemplate, caTemplate, &clientKey.PublicKey, caKey)
+	require.NoError(t, err)
+
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
+	return caPEM, tls.Certificate{Certificate: [][]byte{clientDER}, PrivateKey: clientKey}
 }
 
 func startSNICheckEntryPoint(t *testing.T, options map[string]traefiktls.Options) string {

@@ -112,10 +112,10 @@ func TestHTTP3AdvertisedPort(t *testing.T) {
 
 	router.AddHTTPTLSConfig("*", &tls.Config{
 		Certificates: []tls.Certificate{tlsCert},
-	}, traefiktls.DefaultTLSConfigName)
+	}, traefiktls.DefaultTLSConfigName, 0)
 	router.SetHTTPSHandler(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		rw.WriteHeader(http.StatusOK)
-	}), nil)
+	}), nil, 0)
 
 	ctx := t.Context()
 	go entryPoint.Start(ctx)
@@ -174,10 +174,10 @@ func TestHTTP30RTT(t *testing.T) {
 
 	router.AddHTTPTLSConfig("example.com", &tls.Config{
 		Certificates: []tls.Certificate{tlsCert},
-	}, traefiktls.DefaultTLSConfigName)
+	}, traefiktls.DefaultTLSConfigName, 0)
 	router.SetHTTPSHandler(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		rw.WriteHeader(http.StatusOK)
-	}), nil)
+	}), nil, 0)
 
 	ctx := t.Context()
 	go entryPoint.Start(ctx)
@@ -254,11 +254,11 @@ func TestHTTP3ReadTimeout(t *testing.T) {
 	bodyReadErr := make(chan error, 1)
 	router.AddHTTPTLSConfig("example.com", &tls.Config{
 		Certificates: []tls.Certificate{tlsCert},
-	}, traefiktls.DefaultTLSConfigName)
+	}, traefiktls.DefaultTLSConfigName, 0)
 	router.SetHTTPSHandler(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		_, err := io.ReadAll(req.Body)
 		bodyReadErr <- err
-	}), nil)
+	}), nil, 0)
 
 	ctx := t.Context()
 	go entryPoint.Start(ctx)
@@ -360,7 +360,7 @@ func TestHTTP3StickyBackendTransport(t *testing.T) {
 	router, err := tcprouter.NewRouter(nil)
 	require.NoError(t, err)
 
-	router.AddHTTPTLSConfig("example.com", &tls.Config{Certificates: []tls.Certificate{tlsCert}}, traefiktls.DefaultTLSConfigName)
+	router.AddHTTPTLSConfig("example.com", &tls.Config{Certificates: []tls.Certificate{tlsCert}}, traefiktls.DefaultTLSConfigName, 0)
 	router.SetHTTPSHandler(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		// Reverse proxy the received request to the backend, keeping its Authorization header so the
 		// round tripper sticks the connection as it would for a real NTLM/Kerberos backend.
@@ -376,7 +376,7 @@ func TestHTTP3StickyBackendTransport(t *testing.T) {
 		defer resp.Body.Close()
 
 		rw.Header().Set(backendConnHeader, resp.Header.Get(backendConnHeader))
-	}), nil)
+	}), nil, 0)
 
 	ctx := t.Context()
 	go entryPoint.Start(ctx)
@@ -479,10 +479,10 @@ func TestNewHTTP3ServerTimeouts(t *testing.T) {
 
 	router.AddHTTPTLSConfig("*", &tls.Config{
 		Certificates: []tls.Certificate{tlsCert},
-	}, traefiktls.DefaultTLSConfigName)
+	}, traefiktls.DefaultTLSConfigName, 0)
 	router.SetHTTPSHandler(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		rw.WriteHeader(http.StatusOK)
-	}), nil)
+	}), nil, 0)
 
 	ctx := t.Context()
 	go entryPoint.Start(ctx)

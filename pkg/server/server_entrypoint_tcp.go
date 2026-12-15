@@ -751,7 +751,7 @@ func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.E
 			ctx = context.WithValue(ctx, tlsConnKey{}, tlsConn)
 
 			if tlsConnWithOptionsName, ok := tlsConn.NetConn().(tcp.TLSConn); ok {
-				return tcp.AddTLSOptionsNameInContext(ctx, tlsConnWithOptionsName.TLSOptionsName)
+				return tcp.AddTLSOptionsInContext(ctx, tlsConnWithOptionsName.TLSOptionsName, tlsConnWithOptionsName.TLSOptionsFingerprint)
 			}
 		}
 

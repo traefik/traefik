@@ -38,7 +38,8 @@ for example with domain fronting or with a request without SNI,
 Traefik responds with a `421 Misdirected Request` status code,
 unless the TLS connection meets the TLS options associated with the Host header:
 the TLS version, the cipher suite, the curve, and the ALPN protocol.
-A TLS connection never meets TLS options that require a client certificate or strict SNI.
+When these TLS options require a client certificate or strict SNI,
+the TLS connection must also have been established with the same client authentication and strict SNI settings.
 
 ### Conflicting TLS Options
 
