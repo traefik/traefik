@@ -156,7 +156,9 @@ func TestAccessLogMiddleware_ServeTCP_tls(t *testing.T) {
 				Certificates: []tls.Certificate{*cert},
 				MaxVersion:   tls.VersionTLS12,
 				CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
-				ClientAuth:   tls.RequestClientCert,
+				// The default curve depends on the Go version and the environment.
+				CurvePreferences: []tls.CurveID{tls.X25519},
+				ClientAuth:       tls.RequestClientCert,
 			}))
 
 			entries := readEntries(t, logFile)
