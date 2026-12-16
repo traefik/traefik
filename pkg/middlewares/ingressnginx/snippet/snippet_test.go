@@ -1945,6 +1945,7 @@ func TestAuthSnippetReturn(t *testing.T) {
 		wantNextCalled       bool
 		wantStatus           int
 		wantBody             string
+		wantLocation         string
 		wantUser             string
 	}{
 		{
@@ -2034,6 +2035,13 @@ func TestAuthSnippetReturn(t *testing.T) {
 			wantStatus:  http.StatusMultipleChoices,
 		},
 		{
+			desc:         "redirect before fallback allow",
+			authSnippet:  `return 302 https://example.com/login; return 200;`,
+			wantStatus:   http.StatusFound,
+			wantBody:     "<a href=\"https://example.com/login\">Found</a>.\n\n",
+			wantLocation: "https://example.com/login",
+		},
+		{
 			desc:        "401 does not allow",
 			authSnippet: `return 401;`,
 			wantStatus:  http.StatusUnauthorized,
@@ -2121,6 +2129,7 @@ func TestAuthSnippetReturn(t *testing.T) {
 			assert.Equal(t, test.wantNextCalled, nextCalled)
 			assert.Equal(t, test.wantStatus, rw.Code)
 			assert.Equal(t, test.wantBody, rw.Body.String())
+			assert.Equal(t, test.wantLocation, rw.Header().Get("Location"))
 		})
 	}
 }
@@ -2139,10 +2148,11 @@ func TestAuthSnippetReturnRequestIsolation(t *testing.T) {
 	defer authServer.Close()
 
 	nextCalls := 0
+	var nextHeaders http.Header
 	next := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		nextCalls++
-		assert.Equal(t, "content-phase", req.Header.Get("X-Content"))
-		_, _ = w.Write([]byte(req.Header.Get("X-Resolved-User") + ":backend"))
+		nextHeaders = req.Header.Clone()
+		_, _ = w.Write([]byte("backend"))
 	})
 
 	handler, err := New(t.Context(), next, &dynamic.Snippet{
@@ -2162,21 +2172,60 @@ add_header X-Response response-phase;
 
 	// Reuse the handler across successful, denied and short-circuited requests.
 	testCases := []struct {
+		desc          string
 		path          string
 		wantStatus    int
 		wantBody      string
+		wantUser      string
 		wantAuthCalls int32
 		wantNextCalls int
 	}{
-		{"/protected", http.StatusOK, "verified:backend", 1, 1},
-		{"/public", http.StatusOK, ":backend", 1, 2},
-		{"/denied", http.StatusForbidden, "", 2, 2},
-		{"/public", http.StatusOK, ":backend", 2, 3},
-		{"/protected", http.StatusOK, "verified:backend", 3, 4},
+		{
+			desc:          "initial protected request",
+			path:          "/protected",
+			wantStatus:    http.StatusOK,
+			wantBody:      "backend",
+			wantUser:      "verified",
+			wantAuthCalls: 1,
+			wantNextCalls: 1,
+		},
+		{
+			desc:          "first short-circuited public request",
+			path:          "/public",
+			wantStatus:    http.StatusOK,
+			wantBody:      "backend",
+			wantAuthCalls: 1,
+			wantNextCalls: 2,
+		},
+		{
+			desc:          "denied request",
+			path:          "/denied",
+			wantStatus:    http.StatusForbidden,
+			wantAuthCalls: 2,
+			wantNextCalls: 2,
+		},
+		{
+			desc:          "second short-circuited public request",
+			path:          "/public",
+			wantStatus:    http.StatusOK,
+			wantBody:      "backend",
+			wantAuthCalls: 2,
+			wantNextCalls: 3,
+		},
+		{
+			desc:          "subsequent protected request",
+			path:          "/protected",
+			wantStatus:    http.StatusOK,
+			wantBody:      "backend",
+			wantUser:      "verified",
+			wantAuthCalls: 3,
+			wantNextCalls: 4,
+		},
 	}
 
 	for _, test := range testCases {
-		t.Run(test.path, func(t *testing.T) {
+		t.Run(test.desc, func(t *testing.T) {
+			nextHeaders = nil
 			req := httptest.NewRequest(http.MethodGet, "http://example.com"+test.path, nil)
 			req.Header.Set("X-Auth-User", "unverified")
 			req.Header.Set("X-Resolved-User", "unverified")
@@ -2189,7 +2238,13 @@ add_header X-Response response-phase;
 			assert.Equal(t, test.wantAuthCalls, authCalls.Load())
 			assert.Equal(t, test.wantNextCalls, nextCalls)
 			if test.wantStatus == http.StatusOK {
+				require.NotNil(t, nextHeaders)
+				assert.Equal(t, test.wantUser, nextHeaders.Get("X-Auth-User"))
+				assert.Equal(t, test.wantUser, nextHeaders.Get("X-Resolved-User"))
+				assert.Equal(t, "content-phase", nextHeaders.Get("X-Content"))
 				assert.Equal(t, "response-phase", rw.Header().Get("X-Response"))
+			} else {
+				assert.Nil(t, nextHeaders)
 			}
 		})
 	}

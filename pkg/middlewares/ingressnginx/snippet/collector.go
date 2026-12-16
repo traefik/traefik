@@ -81,7 +81,8 @@ func BuildSnippetActions(block config.IBlock) (*SnippetActions, error) {
 // Rewrite-phase directives (set, rewrite, return) execute immediately.
 // Other directives are collected into the appropriate phase bucket.
 // After a `return` directive terminates, we continue collecting header-phase
-// directives (they're in a different NGINX phase and should still apply).
+// directives (they're in a different NGINX phase and should still apply),
+// unless stopOnTermination is enabled.
 // Returns (terminated, skipToAccess, error).
 func (sa *SnippetActions) Collect(rw http.ResponseWriter, req *http.Request, ctx *actionContext, pc *PhaseCollector) (terminated bool, skipToAccess bool, err error) {
 	if sa == nil {
