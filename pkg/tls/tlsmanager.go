@@ -79,9 +79,8 @@ func NewManager(ocspConfig *OCSPConfig) *Manager {
 	manager := &Manager{
 		stores: map[string]*CertificateStore{},
 	}
-	manager.setConfigs(context.Background(), map[string]Options{
-		"default": DefaultTLSOptions,
-	})
+	manager.configs = map[string]Options{"default": DefaultTLSOptions}
+	manager.built, manager.fingerprints, manager.lastFingerprint = buildAllOptions(context.Background(), manager.configs, nil, 0)
 
 	if ocspConfig != nil {
 		manager.ocspStapler = newOCSPStapler(ocspConfig.ResponderOverrides)
@@ -102,7 +101,8 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	m.lock.Lock()
 	defer m.lock.Unlock()
 
-	m.setConfigs(ctx, configs)
+	m.configs = configs
+	m.built, m.fingerprints, m.lastFingerprint = buildAllOptions(ctx, configs, m.fingerprints, m.lastFingerprint)
 	for optionName, option := range m.configs {
 		// Handle `PreferServerCipherSuites` depreciation
 		if option.PreferServerCipherSuites != nil {
@@ -403,34 +403,34 @@ func (m *Manager) GetStore(storeName string) *CertificateStore {
 
 // The TLS options are built here, once per configuration, rather than for each router or request,
 // as every router of an option and every request of the SNI check reads the same result.
-func (m *Manager) setConfigs(ctx context.Context, configs map[string]Options) {
-	m.configs = configs
-	m.built = make(map[string]builtOptions, len(configs))
+func buildAllOptions(ctx context.Context, configs map[string]Options, previous map[string]Fingerprint, last Fingerprint) (map[string]builtOptions, map[string]Fingerprint, Fingerprint) {
+	built := make(map[string]builtOptions, len(configs))
 	fingerprints := make(map[string]Fingerprint)
 	for name, options := range configs {
 		config, requirements, err := buildOptions(options)
 		if err != nil {
 			// Get reports the error when the TLS options are used.
 			log.Ctx(ctx).Debug().Err(err).Msgf("Cannot build the TLS options %q", name)
-			m.built[name] = builtOptions{err: err}
+			built[name] = builtOptions{err: err}
 			continue
 		}
 
 		var fingerprint Fingerprint
 		if current, ok := fingerprints[requirements.settings]; ok {
 			fingerprint = current
-		} else if previous, ok := m.fingerprints[requirements.settings]; ok {
-			fingerprint = previous
+		} else if kept, ok := previous[requirements.settings]; ok {
+			fingerprint = kept
 		} else {
-			m.lastFingerprint++
-			fingerprint = m.lastFingerprint // Settings found neither in this configuration nor in the previous one.
+			last++
+			fingerprint = last // Settings found neither in this configuration nor in the previous one.
 		}
 
 		fingerprints[requirements.settings] = fingerprint
 		requirements.fingerprint = fingerprint
-		m.built[name] = builtOptions{config: config, requirements: requirements}
+		built[name] = builtOptions{config: config, requirements: requirements}
 	}
-	m.fingerprints = fingerprints
+
+	return built, fingerprints, last
 }
 
 // Holds the TLS config and the requirements built from TLS options, or the error that prevented building them.
