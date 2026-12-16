@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"text/template"
+	"time"
 
 	"github.com/Masterminds/sprig/v3"
 	"github.com/fsnotify/fsnotify"
@@ -29,6 +30,8 @@ import (
 // ProviderName is the file provider name.
 const ProviderName = "file"
 
+const watchCoalesceDelay = 100 * time.Millisecond
+
 var _ provider.Provider = (*Provider)(nil)
 
 // Provider holds configurations of the provider.
@@ -37,6 +40,8 @@ type Provider struct {
 	Watch                     bool   `description:"Watch provider." json:"watch,omitempty" toml:"watch,omitempty" yaml:"watch,omitempty" export:"true"`
 	Filename                  string `description:"Load dynamic configuration from a file." json:"filename,omitempty" toml:"filename,omitempty" yaml:"filename,omitempty" export:"true"`
 	DebugLogGeneratedTemplate bool   `description:"Enable debug logging of generated configuration template." json:"debugLogGeneratedTemplate,omitempty" toml:"debugLogGeneratedTemplate,omitempty" yaml:"debugLogGeneratedTemplate,omitempty" export:"true"`
+
+	cache *buildCache
 }
 
 // SetDefaults sets the default values.
@@ -47,6 +52,7 @@ func (p *Provider) SetDefaults() {
 
 // Init the provider.
 func (p *Provider) Init() error {
+	p.cache = newBuildCache()
 	return nil
 }
 
@@ -123,9 +129,18 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 
 // CreateConfiguration creates a provider configuration from content using templating.
 func (p *Provider) CreateConfiguration(ctx context.Context, filename string, funcMap template.FuncMap, templateObjects any) (*dynamic.Configuration, error) {
+	renderedTemplate, err := p.renderTemplate(ctx, filename, funcMap, templateObjects)
+	if err != nil {
+		return nil, err
+	}
+
+	return p.decodeConfiguration(filename, renderedTemplate)
+}
+
+func (p *Provider) renderTemplate(ctx context.Context, filename string, funcMap template.FuncMap, templateObjects any) (string, error) {
 	tmplContent, err := readFile(filename)
 	if err != nil {
-		return nil, fmt.Errorf("error reading configuration file: %s - %w", filename, err)
+		return "", fmt.Errorf("error reading configuration file: %s - %w", filename, err)
 	}
 
 	defaultFuncMap := sprig.TxtFuncMap()
@@ -137,13 +152,13 @@ func (p *Provider) CreateConfiguration(ctx context.Context, filename string, fun
 
 	_, err = tmpl.Parse(tmplContent)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
 	var buffer bytes.Buffer
 	err = tmpl.Execute(&buffer, templateObjects)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
 	renderedTemplate := buffer.String()
@@ -153,7 +168,7 @@ func (p *Provider) CreateConfiguration(ctx context.Context, filename string, fun
 		logger.Debug().Msgf("Rendering results: %s", renderedTemplate)
 	}
 
-	return p.decodeConfiguration(filename, renderedTemplate)
+	return renderedTemplate, nil
 }
 
 // DecodeConfiguration Decodes a *types.Configuration from a content.
@@ -184,25 +199,36 @@ func (p *Provider) addWatcher(pool *safe.Pool, items []string, configurationChan
 	pool.GoCtx(func(ctx context.Context) {
 		logger := log.With().Str(logs.ProviderName, ProviderName).Logger()
 		defer watcher.Close()
+
+		// Writing a file usually emits several events (create, write, rename), and every build reads the whole
+		// configuration: the events of a burst are applied together, at most watchCoalesceDelay after the first one.
+		coalesce := time.NewTimer(watchCoalesceDelay)
+		coalesce.Stop()
+		var pending bool
+
 		for {
 			select {
 			case <-ctx.Done():
+				coalesce.Stop()
 				return
 			case evt := <-watcher.Events:
 				if p.Directory == "" {
 					_, evtFileName := filepath.Split(evt.Name)
 					_, confFileName := filepath.Split(p.Filename)
-					if evtFileName == confFileName {
-						err := callback(configurationChan)
-						if err != nil {
-							logger.Error().Err(err).Msg("Error occurred during watcher callback")
-						}
+					if evtFileName != confFileName {
+						continue
 					}
-				} else {
-					err := callback(configurationChan)
-					if err != nil {
-						logger.Error().Err(err).Msg("Error occurred during watcher callback")
-					}
+				}
+
+				if !pending {
+					pending = true
+					coalesce.Reset(watchCoalesceDelay)
+				}
+			case <-coalesce.C:
+				pending = false
+				err := callback(configurationChan)
+				if err != nil {
+					logger.Error().Err(err).Msg("Error occurred during watcher callback")
 				}
 			case err := <-watcher.Errors:
 				logger.Error().Err(err).Msg("Watcher event error")
@@ -225,8 +251,11 @@ func (p *Provider) applyConfiguration(configurationChan chan<- dynamic.Message) 
 
 // buildConfiguration loads configuration either from file or a directory
 // specified by 'Filename'/'Directory' and returns a 'Configuration' object.
-func (p *Provider) buildConfiguration() (*dynamic.Configuration, error) {
+func (p *Provider) buildConfiguration() (configuration *dynamic.Configuration, err error) {
 	ctx := log.With().Str(logs.ProviderName, ProviderName).Logger().WithContext(context.Background())
+
+	p.cache.begin()
+	defer func() { p.cache.end(err == nil) }()
 
 	if len(p.Directory) > 0 {
 		configurations, err := p.collectFileConfigs(ctx, p.Directory, "")
@@ -250,19 +279,27 @@ func (p *Provider) buildConfiguration() (*dynamic.Configuration, error) {
 }
 
 func (p *Provider) loadFileConfig(ctx context.Context, filename string, parseTemplate bool) (*dynamic.Configuration, error) {
+	var content string
 	var err error
-	var configuration *dynamic.Configuration
 	if parseTemplate {
-		configuration, err = p.CreateConfiguration(ctx, filename, template.FuncMap{}, false)
+		content, err = p.renderTemplate(ctx, filename, template.FuncMap{}, false)
 	} else {
-		configuration, err = p.DecodeConfiguration(filename)
+		content, err = readFile(filename)
+		if err != nil {
+			err = fmt.Errorf("error reading configuration file: %s - %w", filename, err)
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
 
+	configuration, err := p.cache.decode(filename, content, p.decodeConfiguration)
+	if err != nil {
+		return nil, err
+	}
+
 	if configuration.TLS != nil {
-		configuration.TLS.Certificates = flattenCertificates(ctx, configuration.TLS)
+		configuration.TLS.Certificates = flattenCertificates(ctx, p.cache, configuration.TLS)
 
 		// TLS Options
 		if configuration.TLS.Options != nil {
@@ -475,22 +512,22 @@ func sendConfigToChannel(configurationChan chan<- dynamic.Message, configuration
 	}
 }
 
-func flattenCertificates(ctx context.Context, tlsConfig *dynamic.TLSConfiguration) []*tls.CertAndStores {
+func flattenCertificates(ctx context.Context, cache *buildCache, tlsConfig *dynamic.TLSConfiguration) []*tls.CertAndStores {
 	var certs []*tls.CertAndStores
 	for _, cert := range tlsConfig.Certificates {
-		content, err := cert.Certificate.CertFile.Read()
+		content, err := cache.read(cert.Certificate.CertFile)
 		if err != nil {
 			log.Ctx(ctx).Error().Err(err).Send()
 			continue
 		}
-		cert.Certificate.CertFile = types.FileOrContent(string(content))
+		cert.Certificate.CertFile = types.FileOrContent(content)
 
-		content, err = cert.Certificate.KeyFile.Read()
+		content, err = cache.read(cert.Certificate.KeyFile)
 		if err != nil {
 			log.Ctx(ctx).Error().Err(err).Send()
 			continue
 		}
-		cert.Certificate.KeyFile = types.FileOrContent(string(content))
+		cert.Certificate.KeyFile = types.FileOrContent(content)
 
 		certs = append(certs, cert)
 	}

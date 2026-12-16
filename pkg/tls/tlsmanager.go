@@ -60,6 +60,10 @@ type Manager struct {
 	configs      map[string]Options
 	certs        []*CertAndStores
 
+	// parsedCerts holds the certificates parsed by the last update, by content hash, so that the next update only
+	// parses the certificates that changed. Parsing every certificate on every reload is costly for large sets.
+	parsedCerts map[[sha256.Size]byte]*parsedCertificate
+
 	// As of today, the TLS manager contains and is responsible for creating/starting the OCSP ocspStapler.
 	// It would likely have been a Configuration listener but this implies that certs are re-parsed.
 	// But this would probably have impact on resource consumption.
@@ -127,6 +131,7 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	}
 
 	storesCertificates := make(map[string]map[string]*CertificateData)
+	parsedCerts := make(map[[sha256.Size]byte]*parsedCertificate, len(certs))
 
 	// Define the TTL for all the cache entries with no TTL.
 	// This will discard entries that are not used anymore.
@@ -143,7 +148,7 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 			conf.Stores = []string{DefaultTLSStoreName}
 		}
 
-		cert, SANs, err := parseCertificate(&conf.Certificate)
+		cert, SANs, err := m.parseCertificate(&conf.Certificate, parsedCerts)
 		if err != nil {
 			log.Ctx(ctx).Error().Err(err).Msgf("Unable to parse certificate %s", conf.Certificate.GetTruncatedCertificateName())
 			continue
@@ -182,6 +187,8 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 		}
 	}
 
+	m.parsedCerts = parsedCerts
+
 	m.stores = make(map[string]*CertificateStore)
 
 	for storeName, storeConfig := range m.storesConfig {
@@ -211,6 +218,47 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	if m.ocspStapler != nil {
 		m.ocspStapler.ForceStapleUpdates()
 	}
+}
+
+type parsedCertificate struct {
+	certificate tls.Certificate
+	sans        []string
+}
+
+// parseCertificate parses the given certificate, or reuses the result of the last update when its content is unchanged.
+// The certificates parsed are added to parsed.
+func (m *Manager) parseCertificate(cert *Certificate, parsed map[[sha256.Size]byte]*parsedCertificate) (tls.Certificate, []string, error) {
+	certContent, keyContent, err := readCertificate(cert)
+	if err != nil {
+		return tls.Certificate{}, nil, err
+	}
+
+	hash := sha256.New()
+	_, _ = hash.Write(certContent)
+	_, _ = hash.Write([]byte{0})
+	_, _ = hash.Write(keyContent)
+
+	var sum [sha256.Size]byte
+	hash.Sum(sum[:0])
+
+	entry, ok := parsed[sum]
+	if !ok {
+		entry, ok = m.parsedCerts[sum]
+	}
+
+	if !ok {
+		certificate, sans, err := parseCertificate(certContent, keyContent)
+		if err != nil {
+			return tls.Certificate{}, nil, err
+		}
+
+		entry = &parsedCertificate{certificate: certificate, sans: sans}
+	}
+
+	parsed[sum] = entry
+
+	// The SANs are sorted in place when the certificate is added to a store, the copy keeps the entry untouched.
+	return entry.certificate, slices.Clone(entry.sans), nil
 }
 
 // IsPostQuantumOnly reports whether the given minimum TLS version and curve names only allow post-quantum key exchanges.

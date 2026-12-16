@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/muxer"
@@ -190,7 +191,9 @@ func ParseHostSNI(rule string) ([]string, error) {
 }
 
 // parseRuleTree parses the rule with every TCP matcher known, whatever the syntax.
-func parseRuleTree(rule string) (*rules.Tree, error) {
+// ruleTreeParser is shared because parseRuleTree runs for every TCP router on every configuration reload,
+// and building the parser allocates more than parsing a rule.
+var ruleTreeParser = sync.OnceValues(func() (predicate.Parser, error) {
 	var matchers []string
 	for matcher := range tcpFuncs {
 		matchers = append(matchers, matcher)
@@ -199,7 +202,11 @@ func parseRuleTree(rule string) (*rules.Tree, error) {
 		matchers = append(matchers, matcher)
 	}
 
-	parser, err := rules.NewParser(matchers)
+	return rules.NewParser(matchers)
+})
+
+func parseRuleTree(rule string) (*rules.Tree, error) {
+	parser, err := ruleTreeParser()
 	if err != nil {
 		return nil, err
 	}

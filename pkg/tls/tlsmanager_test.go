@@ -10,12 +10,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/patrickmn/go-cache"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/traefik/traefik/v3/pkg/tls/generate"
 	"github.com/traefik/traefik/v3/pkg/types"
 	"golang.org/x/crypto/ocsp"
 )
@@ -612,4 +614,48 @@ func TestManager_Get_PostQuantumCurvePreferences(t *testing.T) {
 			assert.Equal(t, test.expected, client.ConnectionState().CurveID)
 		})
 	}
+}
+
+func TestManager_UpdateConfigs_reusesParsedCertificates(t *testing.T) {
+	newCert := func(domain string) *CertAndStores {
+		t.Helper()
+
+		certPEM, keyPEM, err := generate.KeyPair(domain, time.Now().Add(time.Hour))
+		require.NoError(t, err)
+
+		return &CertAndStores{Certificate: Certificate{
+			CertFile: types.FileOrContent(certPEM),
+			KeyFile:  types.FileOrContent(keyPEM),
+		}}
+	}
+
+	leaf := func(manager *Manager, domain string) *x509.Certificate {
+		t.Helper()
+
+		certs := manager.GetStore(DefaultTLSStoreName).DynamicCerts.Get().(map[string]*CertificateData)
+		for sans, cert := range certs {
+			if strings.HasPrefix(sans, domain+",") {
+				return cert.Certificate.Leaf
+			}
+		}
+
+		require.Failf(t, "certificate not found", "domain %s", domain)
+		return nil
+	}
+
+	foo, bar := newCert("foo.localhost"), newCert("bar.localhost")
+
+	manager := NewManager(nil)
+	manager.UpdateConfigs(t.Context(), nil, nil, []*CertAndStores{foo, bar})
+	fooLeaf, barLeaf := leaf(manager, "foo.localhost"), leaf(manager, "bar.localhost")
+
+	renewedBar := newCert("bar.localhost")
+	manager.UpdateConfigs(t.Context(), nil, nil, []*CertAndStores{{Certificate: foo.Certificate}, renewedBar})
+
+	assert.Same(t, fooLeaf, leaf(manager, "foo.localhost"))
+	assert.NotSame(t, barLeaf, leaf(manager, "bar.localhost"))
+	assert.Equal(t, []byte(renewedBar.CertFile), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf(manager, "bar.localhost").Raw}))
+
+	manager.UpdateConfigs(t.Context(), nil, nil, []*CertAndStores{{Certificate: foo.Certificate}})
+	assert.Len(t, manager.parsedCerts, 1)
 }

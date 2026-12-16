@@ -206,18 +206,10 @@ func appendCertificate(certs map[string]map[string]*CertificateData, subjectAltN
 	sort.Strings(subjectAltNames)
 	certKey := strings.Join(subjectAltNames, ",")
 
-	certExists := false
 	if certs[storeName] == nil {
 		certs[storeName] = make(map[string]*CertificateData)
-	} else {
-		for domains := range certs[storeName] {
-			if domains == certKey {
-				certExists = true
-				break
-			}
-		}
 	}
-	if certExists {
+	if _, certExists := certs[storeName][certKey]; certExists {
 		log.Debug().Msgf("Skipping addition of certificate for domain(s) %q, to TLS Store %s, as it already exists for this store.", certKey, storeName)
 	} else {
 		log.Debug().Msgf("Adding certificate for domain(s) %s", certKey)
@@ -226,17 +218,21 @@ func appendCertificate(certs map[string]map[string]*CertificateData, subjectAltN
 	}
 }
 
-func parseCertificate(cert *Certificate) (tls.Certificate, []string, error) {
-	certContent, err := cert.CertFile.Read()
+func readCertificate(cert *Certificate) (certContent, keyContent []byte, err error) {
+	certContent, err = cert.CertFile.Read()
 	if err != nil {
-		return tls.Certificate{}, nil, fmt.Errorf("unable to read CertFile: %w", err)
+		return nil, nil, fmt.Errorf("unable to read CertFile: %w", err)
 	}
 
-	keyContent, err := cert.KeyFile.Read()
+	keyContent, err = cert.KeyFile.Read()
 	if err != nil {
-		return tls.Certificate{}, nil, fmt.Errorf("unable to read KeyFile: %w", err)
+		return nil, nil, fmt.Errorf("unable to read KeyFile: %w", err)
 	}
 
+	return certContent, keyContent, nil
+}
+
+func parseCertificate(certContent, keyContent []byte) (tls.Certificate, []string, error) {
 	tlsCert, err := tls.X509KeyPair(certContent, keyContent)
 	if err != nil {
 		return tls.Certificate{}, nil, fmt.Errorf("unable to generate TLS certificate: %w", err)
