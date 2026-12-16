@@ -285,6 +285,7 @@ The following annotations are organized by category for easier navigation.
 When `auth-url` or the `globalAuthURL` option is set, Traefik sets the `X-Original-Url`, `X-Original-Uri`, `X-Original-Method`, `X-Auth-Request-Redirect`, `X-Real-IP` and `X-Scheme` headers of the auth request from the incoming request, as ingress-nginx does, and removes the `X-Sent-From` header.
 `X-Real-IP` is the first address of the `X-Forwarded-For` header when the entrypoint trusts the forwarded headers ([`forwardedHeaders.insecure`](../../install-configuration/entrypoints.md#opt-forwardedHeaders-insecure) or [`forwardedHeaders.trustedIPs`](../../install-configuration/entrypoints.md#opt-forwardedHeaders-trustedIPs)), as ingress-nginx does with `use-forwarded-headers`.
 Otherwise, it is the IP address of the connection.
+In the same way, `X-Scheme` is the `X-Forwarded-Proto` header when the entrypoint trusts the forwarded headers, and the scheme of the connection otherwise.
 A `proxy_set_header` directive in `auth-snippet` overrides these values.
 Unlike ingress-nginx, Traefik also sets `X-Original-Uri` and `X-Scheme` when `auth-method` is not set.
 

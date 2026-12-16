@@ -2217,6 +2217,27 @@ func TestForwardAuth_nginxIdentityHeaders(t *testing.T) {
 				"X-Real-IP": {"127.0.0.1"},
 			},
 		},
+		{
+			desc:   "X-Scheme is the trusted X-Forwarded-Proto",
+			method: http.MethodGet,
+			requestHeaders: map[string]string{
+				"X-Forwarded-Proto": "https",
+			},
+			expectedHeaders: map[string][]string{
+				"X-Scheme":       {"https"},
+				"X-Original-URL": {"http://admin.example.com/protected?foo=bar"},
+			},
+		},
+		{
+			desc:   "X-Scheme ignores the WebSocket X-Forwarded-Proto set by the entrypoint",
+			method: http.MethodGet,
+			requestHeaders: map[string]string{
+				"X-Forwarded-Proto": "wss",
+			},
+			expectedHeaders: map[string][]string{
+				"X-Scheme": {"http"},
+			},
+		},
 	}
 
 	for _, test := range testCases {

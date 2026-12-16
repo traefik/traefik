@@ -589,7 +589,8 @@ func WriteResponse(rw http.ResponseWriter, req *http.Request, ctx *actionContext
 // X-Scheme only when auth-method is set). They are always derived from the
 // request here, and the client values are dropped.
 // The URI headers use $request_uri: the URI sent by the client, before a rewrite.
-// X-Real-IP comes from a trusted X-Forwarded-For when there is one (see realIP).
+// X-Real-IP comes from a trusted X-Forwarded-For when there is one (see realIP),
+// and X-Scheme from a trusted X-Forwarded-Proto.
 // X-Sent-From is only removed: Traefik does not claim to be ingress-nginx.
 // An auth-snippet proxy_set_header can still override them, as it runs after.
 func writeHeader(req, forwardReq *http.Request) {
@@ -622,7 +623,18 @@ func writeHeader(req, forwardReq *http.Request) {
 		scheme = "https"
 	}
 	forwardReq.Header.Set(forward.XForwardedProto, scheme)
-	forwardReq.Header.Set(xScheme, scheme)
+
+	// X-Scheme is $pass_access_scheme in ingress-nginx:
+	// with use-forwarded-headers, it comes from X-Forwarded-Proto,
+	// so the auth service sees https behind a load balancer that terminates TLS.
+	// The entrypoint removes X-Forwarded-Proto when it does not trust the source, and then sets it from the connection:
+	// its value is either trusted or the connection scheme.
+	// The entrypoint sets ws or wss for a WebSocket upgrade request, where ingress-nginx keeps $scheme.
+	accessScheme := scheme
+	if proto := req.Header.Get(forward.XForwardedProto); proto != "" && proto != "ws" && proto != "wss" {
+		accessScheme = proto
+	}
+	forwardReq.Header.Set(xScheme, accessScheme)
 
 	forwardReq.Header.Del(forward.XForwardedHost)
 	if req.Host != "" {
