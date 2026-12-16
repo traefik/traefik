@@ -80,7 +80,7 @@ func NewManager(ocspConfig *OCSPConfig) *Manager {
 		stores: map[string]*CertificateStore{},
 	}
 	manager.setConfigs(context.Background(), map[string]Options{
-		DefaultTLSConfigName: DefaultTLSOptions,
+		"default": DefaultTLSOptions,
 	})
 
 	if ocspConfig != nil {
