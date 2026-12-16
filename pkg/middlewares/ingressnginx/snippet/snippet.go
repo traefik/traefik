@@ -367,7 +367,7 @@ func (s *Snippet) executeForwardAuth(rw http.ResponseWriter, req *http.Request, 
 	// Apply auth-snippet directives to the auth request
 	if s.authActions != nil {
 		// Collect phases from auth-snippet
-		authCollector := &PhaseCollector{stopOnReturn: true}
+		authCollector := &PhaseCollector{stopOnTermination: true}
 
 		// Collect and execute rewrite-phase directives (set, if)
 		// Other directives are collected into authCollector

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -2068,9 +2069,9 @@ func TestAuthSnippetReturn(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			authCalled := make(chan struct{}, 1)
+			var authCalls atomic.Int32
 			authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				authCalled <- struct{}{}
+				authCalls.Add(1)
 				if !test.wantAuthCalled {
 					t.Error("unexpected auth server call")
 					w.WriteHeader(http.StatusUnauthorized)
@@ -2112,10 +2113,84 @@ func TestAuthSnippetReturn(t *testing.T) {
 
 			handler.ServeHTTP(rw, req)
 
-			assert.Equal(t, test.wantAuthCalled, len(authCalled) == 1)
+			var wantAuthCalls int32
+			if test.wantAuthCalled {
+				wantAuthCalls = 1
+			}
+			assert.Equal(t, wantAuthCalls, authCalls.Load())
 			assert.Equal(t, test.wantNextCalled, nextCalled)
 			assert.Equal(t, test.wantStatus, rw.Code)
 			assert.Equal(t, test.wantBody, rw.Body.String())
+		})
+	}
+}
+
+func TestAuthSnippetReturnRequestIsolation(t *testing.T) {
+	var authCalls atomic.Int32
+	authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		authCalls.Add(1)
+		if req.Header.Get("X-Forwarded-Uri") == "/denied" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("X-Auth-User", "verified")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer authServer.Close()
+
+	nextCalls := 0
+	next := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		nextCalls++
+		assert.Equal(t, "content-phase", req.Header.Get("X-Content"))
+		_, _ = w.Write([]byte(req.Header.Get("X-Resolved-User") + ":backend"))
+	})
+
+	handler, err := New(t.Context(), next, &dynamic.Snippet{
+		ConfigurationSnippet: `
+auth_request_set $auth_user $upstream_http_x_auth_user;
+proxy_set_header X-Resolved-User $auth_user;
+proxy_set_header X-Content content-phase;
+add_header X-Response response-phase;
+`,
+		Auth: &dynamic.Auth{
+			Address:             authServer.URL + "/check",
+			Snippet:             `if ($request_uri = /public) { return 204; }`,
+			AuthResponseHeaders: []string{"X-Auth-User"},
+		},
+	}, "test-snippet")
+	require.NoError(t, err)
+
+	// Reuse the handler across successful, denied and short-circuited requests.
+	testCases := []struct {
+		path          string
+		wantStatus    int
+		wantBody      string
+		wantAuthCalls int32
+		wantNextCalls int
+	}{
+		{"/protected", http.StatusOK, "verified:backend", 1, 1},
+		{"/public", http.StatusOK, ":backend", 1, 2},
+		{"/denied", http.StatusForbidden, "", 2, 2},
+		{"/public", http.StatusOK, ":backend", 2, 3},
+		{"/protected", http.StatusOK, "verified:backend", 3, 4},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "http://example.com"+test.path, nil)
+			req.Header.Set("X-Auth-User", "unverified")
+			req.Header.Set("X-Resolved-User", "unverified")
+			rw := httptest.NewRecorder()
+
+			handler.ServeHTTP(rw, req)
+
+			assert.Equal(t, test.wantStatus, rw.Code)
+			assert.Equal(t, test.wantBody, rw.Body.String())
+			assert.Equal(t, test.wantAuthCalls, authCalls.Load())
+			assert.Equal(t, test.wantNextCalls, nextCalls)
+			if test.wantStatus == http.StatusOK {
+				assert.Equal(t, "response-phase", rw.Header().Get("X-Response"))
+			}
 		})
 	}
 }
