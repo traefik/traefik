@@ -12,6 +12,43 @@ import (
 	"github.com/traefik/traefik/v3/pkg/tls"
 )
 
+func TestAggregate(t *testing.T) {
+	newConfigurations := func() dynamic.Configurations {
+		return dynamic.Configurations{
+			"provider": &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"router": {
+							Rule: "Host(`example.com`)",
+							TLS:  &dynamic.RouterTLSConfig{Options: "options"},
+						},
+					},
+				},
+			},
+			"internal": &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Models: map[string]*dynamic.Model{
+						"websecure": {Middlewares: []string{"middleware@provider"}},
+					},
+				},
+			},
+		}
+	}
+
+	configurations := newConfigurations()
+
+	conf := Aggregate(configurations, []string{"websecure"}, false)
+
+	router := conf.HTTP.Routers["router@provider"]
+	require.NotNil(t, router)
+
+	assert.Equal(t, []string{"websecure"}, router.EntryPoints)
+	assert.Equal(t, []string{"middleware@provider"}, router.Middlewares)
+	assert.Equal(t, "options@provider", router.TLS.ResolvedOptions)
+
+	assert.Equal(t, newConfigurations(), configurations)
+}
+
 func Test_mergeConfiguration(t *testing.T) {
 	testCases := []struct {
 		desc     string
@@ -150,15 +187,17 @@ func Test_mergeConfiguration_tlsCertificates(t *testing.T) {
 				"tlsalpn.acme": &dynamic.Configuration{
 					TLS: &dynamic.TLSConfiguration{
 						Certificates: []*tls.CertAndStores{{
-							Certificate: tls.Certificate{CertFile: "foo", KeyFile: "bar"},
-							Stores:      []string{tlsalpn01.ACMETLS1Protocol},
+							CertFile: "foo",
+							KeyFile:  "bar",
+							Stores:   []string{tlsalpn01.ACMETLS1Protocol},
 						}},
 					},
 				},
 			},
 			expected: []*tls.CertAndStores{{
-				Certificate: tls.Certificate{CertFile: "foo", KeyFile: "bar"},
-				Stores:      []string{tlsalpn01.ACMETLS1Protocol},
+				CertFile: "foo",
+				KeyFile:  "bar",
+				Stores:   []string{tlsalpn01.ACMETLS1Protocol},
 			}},
 		},
 	}
@@ -1233,6 +1272,29 @@ func Test_applyModel(t *testing.T) {
 	}
 }
 
+func Test_applyModel_tlsOptionsPerRouter(t *testing.T) {
+	cfg := dynamic.Configuration{
+		HTTP: &dynamic.HTTPConfiguration{
+			Routers: map[string]*dynamic.Router{
+				"foo@file": {EntryPoints: []string{"websecure"}, Rule: "Host(`foo.com`)"},
+				"bar@http": {EntryPoints: []string{"websecure"}, Rule: "Host(`bar.com`)"},
+			},
+			Models: map[string]*dynamic.Model{
+				"websecure@internal": {TLS: &dynamic.RouterTLSConfig{Options: "opts"}},
+			},
+		},
+	}
+
+	// The entryPoint options name is resolved with the provider of each router.
+	// With one shared TLS config, the two routers cannot resolve to different names.
+	routers := resolveHTTPTLSOptions(applyModel(cfg).HTTP.Routers, false)
+
+	require.NotNil(t, routers["foo@file"].TLS)
+	require.NotNil(t, routers["bar@http"].TLS)
+	assert.Equal(t, "opts@file", routers["foo@file"].TLS.ResolvedOptions)
+	assert.Equal(t, "opts@http", routers["bar@http"].TLS.ResolvedOptions)
+}
+
 func Test_resolveHTTPTLSOptions(t *testing.T) {
 	testCases := []struct {
 		desc              string
@@ -1258,6 +1320,18 @@ func Test_resolveHTTPTLSOptions(t *testing.T) {
 			routers: map[string]*dynamic.Router{
 				"router-a@file": {EntryPoints: []string{"ep-a"}, Rule: "Host(`example.com`)", TLS: &dynamic.RouterTLSConfig{Options: "optsA"}},
 				"router-b@file": {EntryPoints: []string{"ep-a"}, Rule: "Host(`example.com`)", TLS: &dynamic.RouterTLSConfig{Options: "optsB"}},
+			},
+			expected: map[string]string{
+				"ep-a-conflicted-router-a@file": "default",
+				"ep-a-conflicted-router-b@file": "default",
+			},
+			unexpectedRouters: []string{"router-a@file", "router-b@file"},
+		},
+		{
+			desc: "same host with a trailing dot, different options, same entryPoint: conflict falls back to default",
+			routers: map[string]*dynamic.Router{
+				"router-a@file": {EntryPoints: []string{"ep-a"}, Rule: "Host(`example.com`)", TLS: &dynamic.RouterTLSConfig{Options: "optsA"}},
+				"router-b@file": {EntryPoints: []string{"ep-a"}, Rule: "Host(`example.com.`)", TLS: &dynamic.RouterTLSConfig{Options: "optsB"}},
 			},
 			expected: map[string]string{
 				"ep-a-conflicted-router-a@file": "default",
@@ -1331,6 +1405,20 @@ func Test_resolveHTTPTLSOptions(t *testing.T) {
 			expected: map[string]string{
 				"ep-a-conflicted-router-a@file": "optsA@file",
 				"ep-a-conflicted-router-b@file": "optsB@file",
+			},
+			conflicting:       []string{"ep-a-conflicted-router-a@file", "ep-a-conflicted-router-b@file"},
+			unexpectedRouters: []string{"router-a@file", "router-b@file"},
+		},
+		{
+			desc:             "strict: same host with a trailing dot, different options, same entryPoint: conflict is not arbitrated",
+			strictTLSOptions: true,
+			routers: map[string]*dynamic.Router{
+				"router-a@file": {EntryPoints: []string{"ep-a"}, Rule: "Host(`example.com`)", TLS: &dynamic.RouterTLSConfig{Options: "optsA"}},
+				"router-b@file": {EntryPoints: []string{"ep-a"}, Rule: "Host(`example.com.`)", TLS: &dynamic.RouterTLSConfig{}},
+			},
+			expected: map[string]string{
+				"ep-a-conflicted-router-a@file": "optsA@file",
+				"ep-a-conflicted-router-b@file": "default",
 			},
 			conflicting:       []string{"ep-a-conflicted-router-a@file", "ep-a-conflicted-router-b@file"},
 			unexpectedRouters: []string{"router-a@file", "router-b@file"},

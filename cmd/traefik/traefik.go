@@ -46,6 +46,7 @@ import (
 	"github.com/traefik/traefik/v3/pkg/server"
 	"github.com/traefik/traefik/v3/pkg/server/middleware"
 	"github.com/traefik/traefik/v3/pkg/server/service"
+	"github.com/traefik/traefik/v3/pkg/server/tcpaccesslog"
 	"github.com/traefik/traefik/v3/pkg/tcp"
 	traefiktls "github.com/traefik/traefik/v3/pkg/tls"
 	"github.com/traefik/traefik/v3/pkg/version"
@@ -97,14 +98,21 @@ func runCmd(staticConfiguration *static.Configuration) error {
 		return fmt.Errorf("setting up logger: %w", err)
 	}
 
-	log.Warn().Msg("Traefik can reject some encoded characters in the request path." +
-		"When your backend is not fully compliant with [RFC 3986](https://datatracker.ietf.org/doc/html/rfc3986)," +
-		"it is recommended to set these options to `false` to avoid split-view situation." +
-		"Refer to the documentation for more details: https://doc.traefik.io/traefik/v3.7/migrate/v3/#encoded-characters-configuration-default-values")
-
 	http.DefaultTransport.(*http.Transport).Proxy = http.ProxyFromEnvironment
 
 	staticConfiguration.SetEffectiveConfiguration()
+
+	// Warn only when no entryPoint disallows an encoded character:
+	// a single denial means the operator already knows about these options.
+	// Keep this after SetEffectiveConfiguration: it creates the default entryPoint,
+	// without which a bare configuration would never warn.
+	if staticConfiguration.HasTCPEntryPoint() && !staticConfiguration.HasDeniedEncodedCharacters() {
+		log.Warn().Msg("Traefik can reject some encoded characters in the request path. " +
+			"When your backend is not fully compliant with [RFC 3986](https://datatracker.ietf.org/doc/html/rfc3986), " +
+			"it is recommended to set these options to `false` to avoid split-view situation. " +
+			"Refer to the documentation for more details: https://doc.traefik.io/traefik/v3.8/migrate/v3/#encoded-characters-configuration-default-values")
+	}
+
 	if err := staticConfiguration.ValidateConfiguration(); err != nil {
 		return err
 	}
@@ -214,12 +222,13 @@ func setupServer(staticConfiguration *static.Configuration) (*server.Server, err
 	}
 	metricsRegistry := metrics.NewMultiRegistry(metricRegistries)
 	accessLog := setupAccessLog(ctx, staticConfiguration.AccessLog)
+	tcpAccessLog := setupTCPAccessLog(ctx, staticConfiguration.TCPAccessLog)
 	tracer, tracerCloser := setupTracing(ctx, staticConfiguration.Tracing)
-	observabilityMgr := middleware.NewObservabilityMgr(*staticConfiguration, metricsRegistry, semConvMetricRegistry, accessLog, tracer, tracerCloser)
+	observabilityMgr := middleware.NewObservabilityMgr(*staticConfiguration, metricsRegistry, semConvMetricRegistry, accessLog, tcpAccessLog, tracer, tracerCloser)
 
 	// Entrypoints
 
-	serverEntryPointsTCP, err := server.NewTCPEntryPoints(staticConfiguration.EntryPoints, staticConfiguration.HostResolver, metricsRegistry)
+	serverEntryPointsTCP, err := server.NewTCPEntryPoints(staticConfiguration.EntryPoints, staticConfiguration.HostResolver, metricsRegistry, tcpAccessLog)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +303,7 @@ func setupServer(staticConfiguration *static.Configuration) (*server.Server, err
 		log.Info().Msg("Successfully obtained SPIFFE SVID.")
 	}
 
-	transportManager := service.NewTransportManager(spiffeX509Source)
+	transportManager := service.NewTransportManager(spiffeX509Source, staticConfiguration.Core != nil && staticConfiguration.Core.StrictHTTPServersTransport)
 
 	var proxyBuilder service.ProxyBuilder = httputil.NewProxyBuilder(transportManager, semConvMetricRegistry)
 	if staticConfiguration.Experimental != nil && staticConfiguration.Experimental.FastProxy != nil {
@@ -350,7 +359,7 @@ func setupServer(staticConfiguration *static.Configuration) (*server.Server, err
 	watcher.AddListener(switchRouter(routerFactory, serverEntryPointsTCP, serverEntryPointsUDP))
 
 	// Metrics
-	if metricsRegistry.IsEpEnabled() || metricsRegistry.IsRouterEnabled() || metricsRegistry.IsSvcEnabled() {
+	if metricsRegistry.IsEpEnabled() || metricsRegistry.IsRouterEnabled() || metricsRegistry.IsSvcEnabled() || metricsRegistry.IsTCPRouterEnabled() {
 		var eps []string
 		for key := range serverEntryPointsTCP {
 			eps = append(eps, key)
@@ -603,6 +612,20 @@ func setupAccessLog(ctx context.Context, conf *otypes.AccessLog) *accesslog.Hand
 	}
 
 	return accessLoggerMiddleware
+}
+
+func setupTCPAccessLog(ctx context.Context, conf *otypes.TCPAccessLog) *tcpaccesslog.Logger {
+	if conf == nil {
+		return nil
+	}
+
+	logger, err := tcpaccesslog.NewLogger(ctx, conf)
+	if err != nil {
+		log.Warn().Err(err).Msg("Unable to create TCP access logger")
+		return nil
+	}
+
+	return logger
 }
 
 func setupTracing(ctx context.Context, conf *static.Tracing) (*tracing.Tracer, io.Closer) {

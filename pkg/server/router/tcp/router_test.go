@@ -152,14 +152,14 @@ func Test_Routing(t *testing.T) {
 			},
 		},
 		[]*traefiktls.CertAndStores{{
-			Certificate: traefiktls.Certificate{CertFile: types.FileOrContent(certPEM), KeyFile: types.FileOrContent(keyPEM)},
-			Stores:      []string{tlsalpn01.ACMETLS1Protocol},
+			CertFile: types.FileOrContent(certPEM), KeyFile: types.FileOrContent(keyPEM),
+			Stores: []string{tlsalpn01.ACMETLS1Protocol},
 		}})
 
 	middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
 
 	manager := NewManager(conf, serviceManager, middlewaresBuilder,
-		nil, nil, tlsManager, nil)
+		nil, nil, nil, tlsManager, nil)
 
 	type checkCase struct {
 		checkRouter
@@ -564,7 +564,7 @@ func Test_Routing(t *testing.T) {
 				router(dynConf)
 			}
 
-			router, err := manager.buildEntryPointHandler(t.Context(), dynConf.TCPRouters, dynConf.Routers, nil, nil)
+			router, err := manager.buildEntryPointHandler(t.Context(), "web", dynConf.TCPRouters, dynConf.Routers, nil, nil)
 			require.NoError(t, err)
 
 			if test.allowACMETLSPassthrough {
@@ -668,7 +668,7 @@ func Test_Routing(t *testing.T) {
 }
 
 func Test_Router_acmeTLSALPNHandlerTimeout(t *testing.T) {
-	router, err := NewRouter(nil)
+	router, err := NewRouter(nil, "", nil)
 	require.NoError(t, err)
 
 	router.httpsTLSConfig = &tls.Config{}
@@ -859,7 +859,7 @@ func TestPostgresTLSTermination(t *testing.T) {
 		Certificates: []tls.Certificate{cert},
 	}
 
-	router, err := NewRouter(nil)
+	router, err := NewRouter(nil, "", nil)
 	require.NoError(t, err)
 
 	// Register a TCPTLS route (TLS termination, not passthrough) with a TLSHandler.
@@ -925,7 +925,7 @@ func TestPostgresTLSPassthrough(t *testing.T) {
 		Certificates: []tls.Certificate{cert},
 	}
 
-	router, err := NewRouter(nil)
+	router, err := NewRouter(nil, "", nil)
 	require.NoError(t, err)
 
 	// Register a TCPTLS route (TLS passthrough) with a tcp.Handler.

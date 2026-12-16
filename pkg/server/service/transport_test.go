@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	"github.com/traefik/traefik/v3/pkg/server/service/kerberos"
 	traefiktls "github.com/traefik/traefik/v3/pkg/tls"
 	"github.com/traefik/traefik/v3/pkg/types"
 )
@@ -138,7 +139,7 @@ func TestKeepConnectionWhenSameConfiguration(t *testing.T) {
 	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
 	srv.StartTLS()
 
-	transportManager := NewTransportManager(nil)
+	transportManager := NewTransportManager(nil, false)
 
 	dynamicConf := map[string]*dynamic.ServersTransport{
 		"test": {
@@ -201,7 +202,7 @@ func TestValidCipherSuites(t *testing.T) {
 	}
 	srv.StartTLS()
 
-	transportManager := NewTransportManager(nil)
+	transportManager := NewTransportManager(nil, false)
 
 	dynamicConf := map[string]*dynamic.ServersTransport{
 		"test": {
@@ -240,7 +241,7 @@ func TestValidTLSVersions(t *testing.T) {
 	}
 	srv.StartTLS()
 
-	transportManager := NewTransportManager(nil)
+	transportManager := NewTransportManager(nil, false)
 
 	dynamicConf := map[string]*dynamic.ServersTransport{
 		"test": {
@@ -293,6 +294,14 @@ func TestInvalidTLSConfig(t *testing.T) {
 			},
 		},
 		{
+			desc: "invalid CurvePreferences",
+			transport: &dynamic.ServersTransport{
+				ServerName:       "example.com",
+				RootCAs:          []types.FileOrContent{types.FileOrContent(localhostCert)},
+				CurvePreferences: []string{"X25519MLKEM768", "X448"},
+			},
+		},
+		{
 			desc: "MinVersion above MaxVersion",
 			transport: &dynamic.ServersTransport{
 				ServerName: "example.com",
@@ -305,13 +314,301 @@ func TestInvalidTLSConfig(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
-			transportManager := NewTransportManager(nil)
+			transportManager := NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{"test": test.transport})
 
 			// A nil TLSConfig means the configuration was invalid and the transport manager correctly ignored it.
 			assert.Nil(t, transportManager.tlsConfigs["test"])
 		})
 	}
+}
+
+func TestStrictHTTPServersTransport(t *testing.T) {
+	testCases := []struct {
+		desc   string
+		strict bool
+	}{
+		{
+			desc: "falls back on the default TLS configuration",
+		},
+		{
+			desc:   "strict servers transports disable the fallback",
+			strict: true,
+		},
+	}
+
+	invalid := &dynamic.ServersTransport{CurvePreferences: []string{"X25519MLKEM768", "X448"}}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			transportManager := NewTransportManager(nil, test.strict)
+
+			assertInvalid := func() {
+				_, rtErr := transportManager.GetRoundTripper("test")
+				tlsConfig, tlsErr := transportManager.GetTLSConfig("test")
+
+				if test.strict {
+					require.Error(t, rtErr)
+					require.Error(t, tlsErr)
+					return
+				}
+
+				require.NoError(t, rtErr)
+				require.NoError(t, tlsErr)
+				assert.Nil(t, tlsConfig)
+			}
+
+			transportManager.Update(map[string]*dynamic.ServersTransport{"test": invalid})
+			assertInvalid()
+
+			transportManager.Update(map[string]*dynamic.ServersTransport{"test": {CurvePreferences: []string{"X25519MLKEM768"}}})
+			tlsConfig, err := transportManager.GetTLSConfig("test")
+			require.NoError(t, err)
+			require.NotNil(t, tlsConfig)
+
+			// A valid servers transport becoming invalid must not keep its previous configuration.
+			transportManager.Update(map[string]*dynamic.ServersTransport{"test": invalid})
+			assertInvalid()
+		})
+	}
+}
+
+func TestMinVersionOnly(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+	}))
+
+	cert, err := tls.X509KeyPair(localhostCert, localhostKey)
+	require.NoError(t, err)
+
+	srv.TLS = &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MaxVersion:   tls.VersionTLS12,
+	}
+	srv.StartTLS()
+	defer srv.Close()
+
+	transportManager := NewTransportManager(nil, false)
+	transportManager.Update(map[string]*dynamic.ServersTransport{
+		"test": {
+			ServerName: "example.com",
+			RootCAs:    []types.FileOrContent{types.FileOrContent(localhostCert)},
+			MinVersion: "VersionTLS13",
+		},
+	})
+
+	tlsConfig, err := transportManager.GetTLSConfig("test")
+	require.NoError(t, err)
+	require.NotNil(t, tlsConfig)
+	assert.Equal(t, uint16(tls.VersionTLS13), tlsConfig.MinVersion)
+
+	tr, err := transportManager.GetRoundTripper("test")
+	require.NoError(t, err)
+
+	// The backend only supports TLS 1.2, so the minimum version must refuse it.
+	client := http.Client{Transport: tr}
+	_, err = client.Get(srv.URL)
+	require.Error(t, err)
+}
+
+func TestCurvePreferences(t *testing.T) {
+	testCases := []struct {
+		desc             string
+		curvePreferences []string
+		serverCurves     []tls.CurveID
+		expectedCurve    tls.CurveID
+		expectError      bool
+	}{
+		{
+			desc:          "no curve preferences fall back to a classical key exchange",
+			serverCurves:  []tls.CurveID{tls.X25519},
+			expectedCurve: tls.X25519,
+		},
+		{
+			desc:             "post-quantum key exchange supported by the backend",
+			curvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			serverCurves:     []tls.CurveID{tls.SecP384r1MLKEM1024},
+			expectedCurve:    tls.SecP384r1MLKEM1024,
+		},
+		{
+			desc:             "pure post-quantum key exchange supported by the backend",
+			curvePreferences: []string{"MLKEM1024"},
+			serverCurves:     []tls.CurveID{tls.MLKEM1024},
+			expectedCurve:    tls.MLKEM1024,
+		},
+		{
+			desc:             "post-quantum key exchange not supported by the backend",
+			curvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			serverCurves:     []tls.CurveID{tls.X25519},
+			expectError:      true,
+		},
+	}
+
+	cert, err := tls.X509KeyPair(localhostCert, localhostKey)
+	require.NoError(t, err)
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var negotiatedCurve atomic.Uint32
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				negotiatedCurve.Store(uint32(req.TLS.CurveID))
+				rw.WriteHeader(http.StatusOK)
+			}))
+
+			srv.TLS = &tls.Config{
+				Certificates:     []tls.Certificate{cert},
+				CurvePreferences: test.serverCurves,
+			}
+			srv.StartTLS()
+			defer srv.Close()
+
+			transportManager := NewTransportManager(nil, false)
+			transportManager.Update(map[string]*dynamic.ServersTransport{
+				"test": {
+					ServerName:       "example.com",
+					RootCAs:          []types.FileOrContent{types.FileOrContent(localhostCert)},
+					CurvePreferences: test.curvePreferences,
+				},
+			})
+
+			tr, err := transportManager.GetRoundTripper("test")
+			require.NoError(t, err)
+
+			client := http.Client{Transport: tr}
+			resp, err := client.Get(srv.URL)
+			if test.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, test.expectedCurve, tls.CurveID(negotiatedCurve.Load()))
+		})
+	}
+}
+
+func TestSpiffeMTLSWithTLSOptions(t *testing.T) {
+	trustDomain := spiffeid.RequireTrustDomainFromString("spiffe://traefik.test")
+
+	pki, err := newFakeSpiffePKI(trustDomain)
+	require.NoError(t, err)
+
+	serverSVID, err := pki.genSVID(spiffeid.RequireFromPath(trustDomain, "/server"))
+	require.NoError(t, err)
+
+	clientSVID, err := pki.genSVID(spiffeid.RequireFromPath(trustDomain, "/client"))
+	require.NoError(t, err)
+
+	serverSource := fakeSpiffeSource{svid: serverSVID, bundle: pki.bundle}
+	clientSource := fakeSpiffeSource{svid: clientSVID, bundle: pki.bundle}
+
+	serverCert, err := tlsconfig.GetCertificate(&serverSource)(nil)
+	require.NoError(t, err)
+
+	testCases := []struct {
+		desc            string
+		transport       *dynamic.ServersTransport
+		expectedVersion uint16
+		expectedCurve   tls.CurveID
+		expectError     bool
+	}{
+		{
+			desc: "maximum version",
+			transport: &dynamic.ServersTransport{
+				MaxVersion: "VersionTLS12",
+			},
+			expectedVersion: tls.VersionTLS12,
+			expectedCurve:   tls.X25519,
+		},
+		{
+			desc: "curve preferences supported by the backend",
+			transport: &dynamic.ServersTransport{
+				CurvePreferences: []string{"X25519"},
+			},
+			expectedVersion: tls.VersionTLS13,
+			expectedCurve:   tls.X25519,
+		},
+		{
+			desc: "curve preferences not supported by the backend",
+			transport: &dynamic.ServersTransport{
+				CurvePreferences: []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+			},
+			expectError: true,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var negotiatedVersion, negotiatedCurve atomic.Uint32
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				negotiatedVersion.Store(uint32(req.TLS.Version))
+				negotiatedCurve.Store(uint32(req.TLS.CurveID))
+				rw.WriteHeader(http.StatusOK)
+			}))
+
+			// The backend requires a SPIFFE client certificate, so a successful request proves SPIFFE mTLS is still in use.
+			srv.TLS = tlsconfig.MTLSWebServerConfig(serverCert, &serverSource, tlsconfig.AuthorizeAny())
+			srv.TLS.CurvePreferences = []tls.CurveID{tls.X25519}
+			srv.StartTLS()
+			defer srv.Close()
+
+			test.transport.Spiffe = &dynamic.Spiffe{}
+
+			transportManager := NewTransportManager(&clientSource, false)
+			transportManager.Update(map[string]*dynamic.ServersTransport{"test": test.transport})
+
+			tlsConfig, err := transportManager.GetTLSConfig("test")
+			require.NoError(t, err)
+			require.NotNil(t, tlsConfig)
+
+			tr, err := transportManager.GetRoundTripper("test")
+			require.NoError(t, err)
+
+			client := http.Client{Transport: tr}
+			resp, err := client.Get(srv.URL)
+			if test.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, test.expectedVersion, uint16(negotiatedVersion.Load()))
+			assert.Equal(t, test.expectedCurve, tls.CurveID(negotiatedCurve.Load()))
+		})
+	}
+}
+
+func TestSpiffeWithIdentityOptions(t *testing.T) {
+	transportManager := NewTransportManager(&fakeSpiffeSource{}, false)
+
+	_, err := transportManager.createTLSConfig(&dynamic.ServersTransport{
+		ServerName: "example.com",
+		Spiffe:     &dynamic.Spiffe{},
+	})
+	require.Error(t, err)
+}
+
+func TestCurvePreferencesOnly(t *testing.T) {
+	transportManager := NewTransportManager(nil, false)
+	transportManager.Update(map[string]*dynamic.ServersTransport{
+		"test": {
+			CurvePreferences: []string{"X25519MLKEM768", "secp384r1mlkem1024"},
+		},
+	})
+
+	tlsConfig, err := transportManager.GetTLSConfig("test")
+	require.NoError(t, err)
+	require.NotNil(t, tlsConfig)
+
+	assert.Equal(t, []tls.CurveID{tls.X25519MLKEM768, tls.SecP384r1MLKEM1024}, tlsConfig.CurvePreferences)
 }
 
 func TestNoCipherSuitesUsesDefaults(t *testing.T) {
@@ -358,7 +655,7 @@ func TestNoCipherSuitesUsesDefaults(t *testing.T) {
 			srv.StartTLS()
 			defer srv.Close()
 
-			transportManager := NewTransportManager(nil)
+			transportManager := NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{"test": test.transport})
 
 			tr, err := transportManager.GetRoundTripper("test")
@@ -370,6 +667,38 @@ func TestNoCipherSuitesUsesDefaults(t *testing.T) {
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 		})
 	}
+}
+
+func TestUnreadableRootCA(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+	}))
+
+	cert, err := tls.X509KeyPair(localhostCert, localhostKey)
+	require.NoError(t, err)
+
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	transportManager := NewTransportManager(nil, false)
+
+	transportManager.Update(map[string]*dynamic.ServersTransport{
+		"test": {
+			ServerName: "example.com",
+			// A path that exists but cannot be read as a file.
+			RootCAs: []types.FileOrContent{types.FileOrContent(t.TempDir())},
+		},
+	})
+
+	tr, err := transportManager.GetRoundTripper("test")
+	require.NoError(t, err)
+
+	client := http.Client{Transport: tr}
+
+	_, err = client.Get(srv.URL)
+	var unknownAuthorityErr x509.UnknownAuthorityError
+	assert.ErrorAs(t, err, &unknownAuthorityErr)
 }
 
 func TestMTLS(t *testing.T) {
@@ -393,7 +722,7 @@ func TestMTLS(t *testing.T) {
 	}
 	srv.StartTLS()
 
-	transportManager := NewTransportManager(nil)
+	transportManager := NewTransportManager(nil, false)
 
 	dynamicConf := map[string]*dynamic.ServersTransport{
 		"test": {
@@ -451,7 +780,7 @@ func TestSpiffeMTLS(t *testing.T) {
 	// if no certificate is previously set on the configured TLS config.
 	// It makes the test server always serve the httptest default certificate, and not the SPIFFE certificate,
 	// as GetCertificate is in that case never called (there's a default cert, and SNI is not used).
-	// To bypass this issue, we're manually extracting the server ceritificate from the server SVID
+	// To bypass this issue, we're manually extracting the server certificate from the server SVID
 	// and use another initialization method that forces serving the server SPIFFE certificate.
 	serverCert, err := tlsconfig.GetCertificate(&serverSource)(nil)
 	require.NoError(t, err)
@@ -532,7 +861,7 @@ func TestSpiffeMTLS(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
-			transportManager := NewTransportManager(test.clientSource)
+			transportManager := NewTransportManager(test.clientSource, false)
 
 			dynamicConf := map[string]*dynamic.ServersTransport{
 				"test": {
@@ -606,7 +935,7 @@ func TestDisableHTTP2(t *testing.T) {
 			srv.EnableHTTP2 = test.serverHTTP2
 			srv.StartTLS()
 
-			transportManager := NewTransportManager(nil)
+			transportManager := NewTransportManager(nil, false)
 
 			dynamicConf := map[string]*dynamic.ServersTransport{
 				"test": {
@@ -631,74 +960,62 @@ func TestDisableHTTP2(t *testing.T) {
 	}
 }
 
-func TestKerberosRoundTripper(t *testing.T) {
-	testCases := []struct {
-		desc string
+func TestKerberosRoundTripperDoesNotLeakAcrossServersTransports(t *testing.T) {
+	ntlmSrv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.Header().Set("WWW-Authenticate", "NTLM")
+		rw.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(ntlmSrv.Close)
 
-		originalRoundTripperHeaders map[string][]string
+	// The httptest certificate is not signed by the root CA pinned below.
+	untrustedSrv := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(untrustedSrv.Close)
 
-		expectedStatusCode     []int
-		expectedDedicatedCount int
-		expectedOriginalCount  int
-	}{
-		{
-			desc:                  "without special header",
-			expectedStatusCode:    []int{http.StatusUnauthorized, http.StatusUnauthorized, http.StatusUnauthorized},
-			expectedOriginalCount: 3,
+	transportManager := NewTransportManager(nil, false)
+	transportManager.Update(map[string]*dynamic.ServersTransport{
+		"insecure": {InsecureSkipVerify: true},
+		"pinned": {
+			ServerName: "example.com",
+			RootCAs:    []types.FileOrContent{types.FileOrContent(localhostCert)},
 		},
-		{
-			desc:                        "with Negotiate (Kerberos)",
-			originalRoundTripperHeaders: map[string][]string{"Www-Authenticate": {"Negotiate"}},
-			expectedStatusCode:          []int{http.StatusUnauthorized, http.StatusOK, http.StatusOK},
-			expectedOriginalCount:       1,
-			expectedDedicatedCount:      2,
-		},
-		{
-			desc:                        "with NTLM",
-			originalRoundTripperHeaders: map[string][]string{"Www-Authenticate": {"NTLM"}},
-			expectedStatusCode:          []int{http.StatusUnauthorized, http.StatusOK, http.StatusOK},
-			expectedOriginalCount:       1,
-			expectedDedicatedCount:      2,
-		},
-	}
+	})
 
-	for _, test := range testCases {
-		t.Run(test.desc, func(t *testing.T) {
-			t.Parallel()
+	insecureRT, err := transportManager.GetRoundTripper("insecure")
+	require.NoError(t, err)
 
-			origCount := 0
-			dedicatedCount := 0
-			rt := kerberosRoundTripper{
-				new: func() http.RoundTripper {
-					return roundTripperFn(func(req *http.Request) (*http.Response, error) {
-						dedicatedCount++
-						return &http.Response{
-							StatusCode: http.StatusOK,
-						}, nil
-					})
-				},
-				OriginalRoundTripper: roundTripperFn(func(req *http.Request) (*http.Response, error) {
-					origCount++
-					return &http.Response{
-						StatusCode: http.StatusUnauthorized,
-						Header:     test.originalRoundTripperHeaders,
-					}, nil
-				}),
-			}
+	pinnedRT, err := transportManager.GetRoundTripper("pinned")
+	require.NoError(t, err)
 
-			ctx := AddTransportOnContext(t.Context())
-			for _, expected := range test.expectedStatusCode {
-				req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1", http.NoBody)
-				require.NoError(t, err)
-				resp, err := rt.RoundTrip(req)
-				require.NoError(t, err)
-				require.Equal(t, expected, resp.StatusCode)
-			}
+	// Every request below carries this context, that is they all belong to the same client connection.
+	ctx := kerberos.AddTransportOnContext(t.Context())
 
-			require.Equal(t, test.expectedOriginalCount, origCount)
-			require.Equal(t, test.expectedDedicatedCount, dedicatedCount)
-		})
-	}
+	var certErr x509.UnknownAuthorityError
+
+	// As long as nothing is stuck on the connection, the pinned ServersTransport enforces its own root CA.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, untrustedSrv.URL, http.NoBody)
+	require.NoError(t, err)
+
+	_, err = pinnedRT.RoundTrip(req)
+	require.ErrorAs(t, err, &certErr)
+
+	// The NTLM credential sticks a dedicated round tripper for the insecure ServersTransport on this connection.
+	req, err = http.NewRequestWithContext(ctx, http.MethodGet, ntlmSrv.URL, http.NoBody)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "NTLM TlRMTVNTUAAB")
+
+	resp, err := insecureRT.RoundTrip(req)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	// The pinned ServersTransport must not be served by the round tripper stuck for the insecure one.
+	req, err = http.NewRequestWithContext(ctx, http.MethodGet, untrustedSrv.URL, http.NoBody)
+	require.NoError(t, err)
+
+	_, err = pinnedRT.RoundTrip(req)
+	assert.ErrorAs(t, err, &certErr)
 }
 
 func TestPeerCertSANs(t *testing.T) {
@@ -746,7 +1063,7 @@ func TestPeerCertSANs(t *testing.T) {
 		},
 	}
 
-	// LocalhostCert is valid for "example.com" — this is the cert the test server serves.
+	// localhostCert is valid for "example.com" — this is the cert the test server serves.
 	// We set ServerName to "other.example.com" to prove SNI and cert auth are decoupled.
 	cert, err := tls.X509KeyPair(localhostCert, localhostKey)
 	require.NoError(t, err)
@@ -760,7 +1077,7 @@ func TestPeerCertSANs(t *testing.T) {
 			srv.StartTLS()
 			t.Cleanup(srv.Close)
 
-			transportManager := NewTransportManager(nil)
+			transportManager := NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{
 				"test": test.serversTransport,
 			})
@@ -778,122 +1095,6 @@ func TestPeerCertSANs(t *testing.T) {
 			}
 		})
 	}
-}
-
-// fakeSpiffePKI simulates a SPIFFE aware PKI and allows generating multiple valid SVIDs.
-type fakeSpiffePKI struct {
-	caPrivateKey *rsa.PrivateKey
-
-	bundle *x509bundle.Bundle
-}
-
-func newFakeSpiffePKI(trustDomain spiffeid.TrustDomain) (fakeSpiffePKI, error) {
-	caPrivateKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		return fakeSpiffePKI{}, err
-	}
-
-	caTemplate := x509.Certificate{
-		SerialNumber: big.NewInt(2000),
-		Subject: pkix.Name{
-			Organization: []string{"spiffe"},
-		},
-		URIs:         []*url.URL{spiffeid.RequireFromPath(trustDomain, "/ca").URL()},
-		NotBefore:    time.Now(),
-		NotAfter:     time.Now().Add(time.Hour),
-		SubjectKeyId: []byte("ca"),
-		KeyUsage: x509.KeyUsageCertSign |
-			x509.KeyUsageCRLSign,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-		PublicKey:             caPrivateKey.Public(),
-	}
-
-	caCertDER, err := x509.CreateCertificate(
-		rand.Reader,
-		&caTemplate,
-		&caTemplate,
-		caPrivateKey.Public(),
-		caPrivateKey,
-	)
-	if err != nil {
-		return fakeSpiffePKI{}, err
-	}
-
-	bundle, err := x509bundle.ParseRaw(
-		trustDomain,
-		caCertDER,
-	)
-	if err != nil {
-		return fakeSpiffePKI{}, err
-	}
-
-	return fakeSpiffePKI{
-		bundle:       bundle,
-		caPrivateKey: caPrivateKey,
-	}, nil
-}
-
-func (f *fakeSpiffePKI) genSVID(id spiffeid.ID) (*x509svid.SVID, error) {
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		return nil, err
-	}
-
-	template := x509.Certificate{
-		SerialNumber: big.NewInt(200001),
-		URIs:         []*url.URL{id.URL()},
-		NotBefore:    time.Now(),
-		NotAfter:     time.Now().Add(time.Hour),
-		SubjectKeyId: []byte("svid"),
-		KeyUsage: x509.KeyUsageKeyEncipherment |
-			x509.KeyUsageKeyAgreement |
-			x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{
-			x509.ExtKeyUsageServerAuth,
-			x509.ExtKeyUsageClientAuth,
-		},
-		BasicConstraintsValid: true,
-		PublicKey:             privateKey.PublicKey,
-	}
-
-	certDER, err := x509.CreateCertificate(
-		rand.Reader,
-		&template,
-		f.bundle.X509Authorities()[0],
-		privateKey.Public(),
-		f.caPrivateKey,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	keyPKCS8, err := x509.MarshalPKCS8PrivateKey(privateKey)
-	if err != nil {
-		return nil, err
-	}
-
-	return x509svid.ParseRaw(certDER, keyPKCS8)
-}
-
-// fakeSpiffeSource allows retrieving statically an SVID and its associated bundle.
-type fakeSpiffeSource struct {
-	bundle *x509bundle.Bundle
-	svid   *x509svid.SVID
-}
-
-func (s *fakeSpiffeSource) GetX509BundleForTrustDomain(trustDomain spiffeid.TrustDomain) (*x509bundle.Bundle, error) {
-	return s.bundle, nil
-}
-
-func (s *fakeSpiffeSource) GetX509SVID() (*x509svid.SVID, error) {
-	return s.svid, nil
-}
-
-type roundTripperFn func(req *http.Request) (*http.Response, error)
-
-func (r roundTripperFn) RoundTrip(request *http.Request) (*http.Response, error) {
-	return r(request)
 }
 
 func TestConnectionTimeouts(t *testing.T) {
@@ -1072,6 +1273,176 @@ func TestConnectionTimeoutsAreDefined(t *testing.T) {
 			wrapped := conn.(*connWithTimeouts)
 			assert.Equal(t, time.Duration(test.readTimeout), wrapped.readTimeout)
 			assert.Equal(t, time.Duration(test.writeTimeout), wrapped.writeTimeout)
+		})
+	}
+}
+
+// fakeSpiffePKI simulates a SPIFFE aware PKI and allows generating multiple valid SVIDs.
+type fakeSpiffePKI struct {
+	caPrivateKey *rsa.PrivateKey
+
+	bundle *x509bundle.Bundle
+}
+
+func newFakeSpiffePKI(trustDomain spiffeid.TrustDomain) (fakeSpiffePKI, error) {
+	caPrivateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return fakeSpiffePKI{}, err
+	}
+
+	caTemplate := x509.Certificate{
+		SerialNumber: big.NewInt(2000),
+		Subject: pkix.Name{
+			Organization: []string{"spiffe"},
+		},
+		URIs:         []*url.URL{spiffeid.RequireFromPath(trustDomain, "/ca").URL()},
+		NotBefore:    time.Now(),
+		NotAfter:     time.Now().Add(time.Hour),
+		SubjectKeyId: []byte("ca"),
+		KeyUsage: x509.KeyUsageCertSign |
+			x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		PublicKey:             caPrivateKey.Public(),
+	}
+
+	caCertDER, err := x509.CreateCertificate(
+		rand.Reader,
+		&caTemplate,
+		&caTemplate,
+		caPrivateKey.Public(),
+		caPrivateKey,
+	)
+	if err != nil {
+		return fakeSpiffePKI{}, err
+	}
+
+	bundle, err := x509bundle.ParseRaw(
+		trustDomain,
+		caCertDER,
+	)
+	if err != nil {
+		return fakeSpiffePKI{}, err
+	}
+
+	return fakeSpiffePKI{
+		bundle:       bundle,
+		caPrivateKey: caPrivateKey,
+	}, nil
+}
+
+func (f *fakeSpiffePKI) genSVID(id spiffeid.ID) (*x509svid.SVID, error) {
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, err
+	}
+
+	template := x509.Certificate{
+		SerialNumber: big.NewInt(200001),
+		URIs:         []*url.URL{id.URL()},
+		NotBefore:    time.Now(),
+		NotAfter:     time.Now().Add(time.Hour),
+		SubjectKeyId: []byte("svid"),
+		KeyUsage: x509.KeyUsageKeyEncipherment |
+			x509.KeyUsageKeyAgreement |
+			x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{
+			x509.ExtKeyUsageServerAuth,
+			x509.ExtKeyUsageClientAuth,
+		},
+		BasicConstraintsValid: true,
+		PublicKey:             privateKey.PublicKey,
+	}
+
+	certDER, err := x509.CreateCertificate(
+		rand.Reader,
+		&template,
+		f.bundle.X509Authorities()[0],
+		privateKey.Public(),
+		f.caPrivateKey,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	keyPKCS8, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	if err != nil {
+		return nil, err
+	}
+
+	return x509svid.ParseRaw(certDER, keyPKCS8)
+}
+
+// fakeSpiffeSource allows retrieving statically an SVID and its associated bundle.
+type fakeSpiffeSource struct {
+	bundle *x509bundle.Bundle
+	svid   *x509svid.SVID
+}
+
+func (s *fakeSpiffeSource) GetX509BundleForTrustDomain(trustDomain spiffeid.TrustDomain) (*x509bundle.Bundle, error) {
+	return s.bundle, nil
+}
+
+func (s *fakeSpiffeSource) GetX509SVID() (*x509svid.SVID, error) {
+	return s.svid, nil
+}
+
+func TestReleaseTransportOnContext(t *testing.T) {
+	testCases := []struct {
+		desc         string
+		disableHTTP2 bool
+	}{
+		{
+			desc: "with HTTP/2 enabled",
+		},
+		{
+			desc:         "with HTTP/2 disabled",
+			disableHTTP2: true,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var backendConns atomic.Int32
+
+			backend := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				rw.WriteHeader(http.StatusOK)
+			}))
+			backend.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+				switch state {
+				case http.StateNew:
+					backendConns.Add(1)
+				case http.StateClosed, http.StateHijacked:
+					backendConns.Add(-1)
+				}
+			}
+			backend.Start()
+			t.Cleanup(backend.Close)
+
+			transportManager := NewTransportManager(nil, false)
+			transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {DisableHTTP2: test.disableHTTP2}})
+
+			roundTripper, err := transportManager.GetRoundTripper("default@internal")
+			require.NoError(t, err)
+
+			ctx := kerberos.AddTransportOnContext(t.Context())
+
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, backend.URL, http.NoBody)
+			require.NoError(t, err)
+			req.Header.Set("Authorization", "NTLM TlRMTVNTUAAB")
+
+			resp, err := roundTripper.RoundTrip(req)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			require.EqualValues(t, 1, backendConns.Load())
+
+			kerberos.ReleaseTransportOnContext(ctx)
+
+			assert.Eventually(t, func() bool { return backendConns.Load() == 0 }, time.Second, 10*time.Millisecond)
 		})
 	}
 }

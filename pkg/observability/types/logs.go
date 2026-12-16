@@ -7,14 +7,10 @@ import (
 	"net/url"
 
 	"github.com/traefik/paerser/types"
-	ttypes "github.com/traefik/traefik/v3/pkg/types"
-	"github.com/traefik/traefik/v3/pkg/version"
-	"go.opentelemetry.io/otel/attribute"
+	"github.com/traefik/traefik/v3/pkg/observability"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	otelsdk "go.opentelemetry.io/otel/sdk/log"
-	"go.opentelemetry.io/otel/sdk/resource"
-	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/encoding/gzip"
 )
@@ -76,6 +72,16 @@ func (l *AccessLog) SetDefaults() {
 	l.Filters = &AccessLogFilters{}
 	l.Fields = &AccessLogFields{}
 	l.Fields.SetDefaults()
+}
+
+// TCPAccessLog holds the configuration settings for the TCP access logger (server/tcpaccesslog).
+// The TCP access logs are always written in the JSON format.
+type TCPAccessLog struct {
+	FilePath      string `description:"TCP access log file path. Stdout is used when omitted or empty." json:"filePath,omitempty" toml:"filePath,omitempty" yaml:"filePath,omitempty"`
+	BufferingSize int64  `description:"Number of TCP access log lines to process in a buffered way." json:"bufferingSize,omitempty" toml:"bufferingSize,omitempty" yaml:"bufferingSize,omitempty" export:"true"`
+	DualOutput    bool   `description:"Enables TCP access log output alongside OTLP. By default, this output is disabled when OTLP is configured." json:"dualOutput,omitempty" toml:"dualOutput,omitempty" yaml:"dualOutput,omitempty" export:"true"`
+
+	OTLP *OTelLog `description:"Settings for OpenTelemetry." json:"otlp,omitempty" toml:"otlp,omitempty" yaml:"otlp,omitempty" label:"allowEmpty" file:"allowEmpty" export:"true"`
 }
 
 // AccessLogFilters holds filters configuration.
@@ -198,30 +204,9 @@ func (o *OTelLog) NewLoggerProvider(ctx context.Context) (*otelsdk.LoggerProvide
 		return nil, fmt.Errorf("setting up exporter: %w", err)
 	}
 
-	var resAttrs []attribute.KeyValue
-	for k, v := range o.ResourceAttributes {
-		resAttrs = append(resAttrs, attribute.String(k, v))
-	}
-
-	res, err := resource.New(ctx,
-		resource.WithContainer(),
-		resource.WithHost(),
-		resource.WithOS(),
-		resource.WithProcess(),
-		resource.WithTelemetrySDK(),
-		resource.WithDetectors(ttypes.K8sAttributesDetector{}),
-		// The following order allows the user to override the service name and version,
-		// as well as any other attributes set by the above detectors.
-		resource.WithAttributes(
-			semconv.ServiceName(o.ServiceName),
-			semconv.ServiceVersion(version.Version),
-		),
-		resource.WithAttributes(resAttrs...),
-		// Use the environment variables to allow overriding above resource attributes.
-		resource.WithFromEnv(),
-	)
+	res, err := observability.NewOTelResource(ctx, o.ServiceName, o.ResourceAttributes)
 	if err != nil {
-		return nil, fmt.Errorf("building resource: %w", err)
+		return nil, err
 	}
 
 	// Register the trace provider to allow the global logger to access it.

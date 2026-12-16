@@ -6,7 +6,8 @@ Below is a non-exhaustive list of versions and their maintenance status:
 
 | Version | Release Date | Active Support     | Security Support   |
 |---------|--------------|--------------------|--------------------|
-| 3.7     | May 05, 2026 | Yes                | Yes                |
+| 3.8     | Nov 23, 2026 | Yes                | Yes                |
+| 3.7     | May 05, 2026 | Ended Nov 23, 2026 | Yes                |
 | 3.6     | Nov 07, 2025 | Ended May 07, 2026 | Ended Aug 16, 2026 |
 | 3.5     | Jul 23, 2025 | Ended Nov 07, 2025 | No                 |
 | 3.4     | May 05, 2025 | Ended Jul 23, 2025 | No                 |
@@ -36,7 +37,7 @@ And these are our guiding rules for version support, as of Traefik v3.6:
 
 - **Every `minor`** is supported for 6 months from its GA release date, which means several `minor` versions can be supported at the same time
 - **The last `minor` after releasing a new `major`** is supported for 2 years following the `major` release (starting with v3)
-- **Previous rules are subject to change** and in such cases an announcement will be made publicly, [here](https://traefik.io/blog/traefik-2-1-in-the-wild/) is an example extending v1.x branch support.
+- **Previous rules are subject to change** and in such cases an announcement will be made publicly, [here](https://traefik.io/blog/traefik-2-1-in-the-wild) is an example extending v1.x branch support.
 
 !!! note "Versions released before v3.6"
 

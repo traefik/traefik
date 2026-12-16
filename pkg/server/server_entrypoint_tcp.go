@@ -19,6 +19,7 @@ import (
 
 	"github.com/containous/alice"
 	gokitmetrics "github.com/go-kit/kit/metrics"
+	"github.com/go-kit/kit/metrics/discard"
 	"github.com/pires/go-proxyproto"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
@@ -30,9 +31,11 @@ import (
 	"github.com/traefik/traefik/v3/pkg/middlewares/requestdecorator"
 	"github.com/traefik/traefik/v3/pkg/observability/logs"
 	"github.com/traefik/traefik/v3/pkg/observability/metrics"
+	"github.com/traefik/traefik/v3/pkg/proxy/fast"
 	"github.com/traefik/traefik/v3/pkg/safe"
 	tcprouter "github.com/traefik/traefik/v3/pkg/server/router/tcp"
-	"github.com/traefik/traefik/v3/pkg/server/service"
+	"github.com/traefik/traefik/v3/pkg/server/service/kerberos"
+	"github.com/traefik/traefik/v3/pkg/server/tcpaccesslog"
 	"github.com/traefik/traefik/v3/pkg/tcp"
 	"github.com/traefik/traefik/v3/pkg/types"
 )
@@ -103,7 +106,7 @@ func (h *httpForwarder) Close() error {
 type TCPEntryPoints map[string]*TCPEntryPoint
 
 // NewTCPEntryPoints creates a new TCPEntryPoints.
-func NewTCPEntryPoints(entryPointsConfig static.EntryPoints, hostResolverConfig *types.HostResolverConfig, metricsRegistry metrics.Registry) (TCPEntryPoints, error) {
+func NewTCPEntryPoints(entryPointsConfig static.EntryPoints, hostResolverConfig *types.HostResolverConfig, metricsRegistry metrics.Registry, tcpAccessLogger *tcpaccesslog.Logger) (TCPEntryPoints, error) {
 	if os.Getenv(debugConnectionEnv) != "" {
 		expvar.Publish("clientConnectionStates", expvar.Func(func() any {
 			return clientConnectionStates
@@ -127,7 +130,7 @@ func NewTCPEntryPoints(entryPointsConfig static.EntryPoints, hostResolverConfig 
 			OpenConnectionsGauge().
 			With("entrypoint", entryPointName, "protocol", "TCP")
 
-		serverEntryPointsTCP[entryPointName], err = NewTCPEntryPoint(ctx, entryPointName, config, hostResolverConfig, openConnectionsGauge)
+		serverEntryPointsTCP[entryPointName], err = NewTCPEntryPoint(ctx, entryPointName, config, hostResolverConfig, openConnectionsGauge, tcpAccessLogger)
 		if err != nil {
 			return nil, fmt.Errorf("error while building entryPoint %s: %w", entryPointName, err)
 		}
@@ -180,7 +183,8 @@ type TCPEntryPoint struct {
 }
 
 // NewTCPEntryPoint creates a new TCPEntryPoint.
-func NewTCPEntryPoint(ctx context.Context, name string, config *static.EntryPoint, hostResolverConfig *types.HostResolverConfig, openConnectionsGauge gokitmetrics.Gauge) (*TCPEntryPoint, error) {
+// The TCP access logger is nil when the TCP access logs are disabled.
+func NewTCPEntryPoint(ctx context.Context, name string, config *static.EntryPoint, hostResolverConfig *types.HostResolverConfig, openConnectionsGauge gokitmetrics.Gauge, tcpAccessLogger *tcpaccesslog.Logger) (*TCPEntryPoint, error) {
 	tracker := newConnectionTracker(openConnectionsGauge)
 
 	listener, err := buildListener(ctx, name, config)
@@ -188,7 +192,7 @@ func NewTCPEntryPoint(ctx context.Context, name string, config *static.EntryPoin
 		return nil, fmt.Errorf("building listener: %w", err)
 	}
 
-	rt, err := tcprouter.NewRouter(nil)
+	rt, err := tcprouter.NewRouter(nil, name, tcpAccessLogger)
 	if err != nil {
 		return nil, fmt.Errorf("creating TCP router: %w", err)
 	}
@@ -199,14 +203,14 @@ func NewTCPEntryPoint(ctx context.Context, name string, config *static.EntryPoin
 	// which is called once for the HTTP server and once for the HTTPS server.
 	logHeaderNamesStrategiesWarnings(ctx, config)
 
-	httpServer, err := newHTTPServer(ctx, listener, config, true, reqDecorator)
+	httpServer, err := newHTTPServer(ctx, listener, config, true, reqDecorator, name, tcpAccessLogger)
 	if err != nil {
 		return nil, fmt.Errorf("creating HTTP server: %w", err)
 	}
 
 	rt.SetHTTPForwarder(httpServer.Forwarder)
 
-	httpsServer, err := newHTTPServer(ctx, listener, config, false, reqDecorator)
+	httpsServer, err := newHTTPServer(ctx, listener, config, false, reqDecorator, name, tcpAccessLogger)
 	if err != nil {
 		return nil, fmt.Errorf("creating HTTPS server: %w", err)
 	}
@@ -547,6 +551,10 @@ func buildListener(ctx context.Context, name string, config *static.EntryPoint) 
 }
 
 func newConnectionTracker(openConnectionsGauge gokitmetrics.Gauge) *connectionTracker {
+	if openConnectionsGauge == nil {
+		openConnectionsGauge = discard.NewGauge()
+	}
+
 	return &connectionTracker{
 		conns:                make(map[net.Conn]struct{}),
 		openConnectionsGauge: openConnectionsGauge,
@@ -562,20 +570,29 @@ type connectionTracker struct {
 
 // AddConnection add a connection in the tracked connections list.
 func (c *connectionTracker) AddConnection(conn net.Conn) {
-	defer c.syncOpenConnectionGauge()
-
 	c.connsMu.Lock()
+	defer c.connsMu.Unlock()
+
+	if _, ok := c.conns[conn]; ok {
+		return
+	}
+
 	c.conns[conn] = struct{}{}
-	c.connsMu.Unlock()
+	c.openConnectionsGauge.Add(1)
 }
 
 // RemoveConnection remove a connection from the tracked connections list.
 func (c *connectionTracker) RemoveConnection(conn net.Conn) {
-	defer c.syncOpenConnectionGauge()
-
 	c.connsMu.Lock()
+	defer c.connsMu.Unlock()
+
+	// The connection is already removed when the tracker is closed.
+	if _, ok := c.conns[conn]; !ok {
+		return
+	}
+
 	delete(c.conns, conn)
-	c.connsMu.Unlock()
+	c.openConnectionsGauge.Add(-1)
 }
 
 // Shutdown wait for the connection closing.
@@ -603,18 +620,8 @@ func (c *connectionTracker) Close() {
 			log.Error().Err(err).Msg("Error while closing connection")
 		}
 		delete(c.conns, conn)
+		c.openConnectionsGauge.Add(-1)
 	}
-}
-
-// syncOpenConnectionGauge updates openConnectionsGauge value with the conns map length.
-func (c *connectionTracker) syncOpenConnectionGauge() {
-	if c.openConnectionsGauge == nil {
-		return
-	}
-
-	c.connsMu.RLock()
-	c.openConnectionsGauge.Set(float64(len(c.conns)))
-	c.connsMu.RUnlock()
 }
 
 func (c *connectionTracker) isEmpty() bool {
@@ -639,7 +646,7 @@ type httpServer struct {
 	Switcher  *middlewares.HTTPHandlerSwitcher
 }
 
-func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.EntryPoint, withH2c bool, reqDecorator *requestdecorator.RequestDecorator) (*httpServer, error) {
+func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.EntryPoint, withH2c bool, reqDecorator *requestdecorator.RequestDecorator, entryPointName string, tcpAccessLogger *tcpaccesslog.Logger) (*httpServer, error) {
 	if configuration.HTTP2.MaxConcurrentStreams < 0 {
 		return nil, errors.New("max concurrent streams value must be greater than or equal to zero")
 	}
@@ -699,6 +706,8 @@ func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.E
 
 	handler = denyFragment(handler)
 
+	handler = denyConnect(handler)
+
 	switch configuration.HTTP.AliasHeadersStrategy {
 	case "":
 		// The aliasHeadersStrategy option is not configured, fall back on the deprecated underscoreHeadersStrategy option.
@@ -722,12 +731,42 @@ func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.E
 		return nil, fmt.Errorf("invalid aliasHeadersStrategy value %q", configuration.HTTP.AliasHeadersStrategy)
 	}
 
+	// An opaque URL has to be rejected before any handler deriving the path or the request URI from it,
+	// hence the wrapping has to be done last so that it is the first handler executed.
+	handler = denyOpaque(handler)
+
+	handler = populateRequestTLS(handler)
+
 	var connContext multipleConnContext
+
+	// The connections closed before any request reaches the handler are logged in the TCP access logs,
+	// hence the wrapping has to be done last so that it is the first handler executed.
+	// It is only done when the TCP access logs are enabled, as it runs for every request.
+	if tcpAccessLogger != nil {
+		handler = markConnServed(handler)
+
+		// The served flag is added before the connection context is kept by openConnContexts,
+		// from which the ConnState hook reads it.
+		connContext.AddConnContextFunc(func(ctx context.Context, _ net.Conn) context.Context {
+			return context.WithValue(ctx, servedKey{}, &atomic.Bool{})
+		})
+	}
+
+	// The round trippers and connection pools dedicated to a connection (Kerberos or NTLM),
+	// and the flag telling whether the connection served an HTTP request, are only reachable from its context,
+	// which is kept until the ConnState hook reports the connection closed to release them and log it.
+	var openConnContexts connContexts
+
 	connContext.AddConnContextFunc(func(ctx context.Context, c net.Conn) context.Context {
 		// This adds an empty struct in order to store a RoundTripper in the ConnContext in case of Kerberos or NTLM.
-		ctx = service.AddTransportOnContext(ctx)
+		ctx = kerberos.AddTransportOnContext(ctx)
+		// Same as above for the FastProxy connection pools, storing a dedicated pool in case of Kerberos or NTLM.
+		ctx = fast.AddConnPoolsOnContext(ctx)
+		openConnContexts.add(ctx, c)
 
 		if tlsConn, ok := c.(*tls.Conn); ok {
+			ctx = context.WithValue(ctx, tlsConnKey{}, tlsConn)
+
 			if tlsConnWithOptionsName, ok := tlsConn.NetConn().(tcp.TLSConn); ok {
 				return tcp.AddTLSOptionsNameInContext(ctx, tlsConnWithOptionsName.TLSOptionsName)
 			}
@@ -749,9 +788,28 @@ func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.E
 		})
 	}
 
-	var connState func(c net.Conn, state http.ConnState)
-	if debugConnection {
-		connState = func(c net.Conn, state http.ConnState) {
+	connState := func(c net.Conn, state http.ConnState) {
+		// A hijacked connection never reports the closed state, and serves no further request.
+		if state == http.StateClosed || state == http.StateHijacked {
+			if ctx, ok := openConnContexts.remove(c); ok {
+				kerberos.ReleaseTransportOnContext(ctx)
+				fast.ReleaseConnPoolsOnContext(ctx)
+
+				// The HTTP access logs never see the connections closed without serving any request,
+				// e.g. because of a failed TLS handshake or bytes which are not an HTTP request.
+				// A hijacked connection is never logged, as it is hijacked by a handler, i.e. once it has served a request.
+				if served, ok := ctx.Value(servedKey{}).(*atomic.Bool); ok && !served.Load() {
+					entry := tcpaccesslog.Entry{EntryPointName: entryPointName, ErrorType: tcpaccesslog.ErrorTypeNoHTTPRequest}
+					if tlsConn, ok := c.(*tls.Conn); ok && !tlsConn.ConnectionState().HandshakeComplete {
+						entry.ErrorType = tcpaccesslog.ErrorTypeTLSHandshake
+					}
+
+					tcpAccessLogger.LogConnection(c, entry)
+				}
+			}
+		}
+
+		if debugConnection {
 			clientConnectionStatesMu.Lock()
 			if clientConnectionStates[getConnKey(c)] != nil {
 				clientConnectionStates[getConnKey(c)].State = state.String()
@@ -761,13 +819,14 @@ func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.E
 	}
 
 	serverHTTP := &http.Server{
-		Protocols:      &protocols,
-		Handler:        handler,
-		ErrorLog:       stdlog.New(logs.NoLevel(log.Logger, zerolog.DebugLevel), "", 0),
-		ReadTimeout:    time.Duration(configuration.Transport.RespondingTimeouts.ReadTimeout),
-		WriteTimeout:   time.Duration(configuration.Transport.RespondingTimeouts.WriteTimeout),
-		IdleTimeout:    time.Duration(configuration.Transport.RespondingTimeouts.IdleTimeout),
-		MaxHeaderBytes: configuration.HTTP.MaxHeaderBytes,
+		Protocols:           &protocols,
+		Handler:             handler,
+		ErrorLog:            stdlog.New(logs.NoLevel(log.Logger, zerolog.DebugLevel), "", 0),
+		ReadTimeout:         time.Duration(configuration.Transport.RespondingTimeouts.ReadTimeout),
+		WriteTimeout:        time.Duration(configuration.Transport.RespondingTimeouts.WriteTimeout),
+		IdleTimeout:         time.Duration(configuration.Transport.RespondingTimeouts.IdleTimeout),
+		MaxHeaderBytes:      configuration.HTTP.MaxHeaderBytes,
+		MaxHeaderValueCount: configuration.HTTP.MaxHeaderValueCount,
 		HTTP2: &http.HTTP2Config{
 			MaxConcurrentStreams:      int(configuration.HTTP2.MaxConcurrentStreams),
 			MaxDecoderHeaderTableSize: int(configuration.HTTP2.MaxDecoderHeaderTableSize),
@@ -800,6 +859,7 @@ func newTrackedConnection(conn tcp.WriteCloser, tracker *connectionTracker) *tra
 	return &trackedConnection{
 		WriteCloser: conn,
 		tracker:     tracker,
+		start:       time.Now(),
 	}
 }
 
@@ -807,11 +867,73 @@ type trackedConnection struct {
 	tcp.WriteCloser
 
 	tracker *connectionTracker
+
+	// start is when the connection was accepted,
+	// from which the TCP access logs measure the duration of the connection.
+	start time.Time
+}
+
+// StartTime returns when the connection was accepted.
+func (t *trackedConnection) StartTime() time.Time {
+	return t.start
 }
 
 func (t *trackedConnection) Close() error {
 	t.tracker.RemoveConnection(t.WriteCloser)
 	return t.WriteCloser.Close()
+}
+
+// denyOpaque rejects the request if the URL is opaque.
+// Go only populates URL.Opaque for a request target which is none of the four forms allowed by RFC 9112 section 3.2:
+// origin-form and absolute-form both leave a rest starting with a slash after the scheme,
+// and asterisk-form and authority-form are special-cased.
+// Such a target leaves Path, RawPath and Host empty, hence going unnoticed by the path handling and the routing,
+// while URL.RequestURI gives Opaque precedence over the path, which reinstates the target when forwarding to the backend.
+func denyOpaque(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		if req.URL.Opaque != "" {
+			log.Debug().Msgf("Rejecting request because it has an opaque URL: %s", req.URL.Opaque)
+			rw.WriteHeader(http.StatusBadRequest)
+
+			return
+		}
+
+		h.ServeHTTP(rw, req)
+	})
+}
+
+type tlsConnKey struct{}
+
+// populateRequestTLS populates the TLS connection state of the request when it is missing on a TLS connection.
+func populateRequestTLS(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		if req.TLS == nil {
+			if tlsConn, ok := req.Context().Value(tlsConnKey{}).(*tls.Conn); ok {
+				state := tlsConn.ConnectionState()
+				req.TLS = &state
+			}
+		}
+
+		h.ServeHTTP(rw, req)
+	})
+}
+
+// servedKey is the connection context key of the flag telling whether the connection served an HTTP request,
+// as the http.Server ConnState hook cannot tell it by itself:
+// a connection becomes active as soon as its first byte is read.
+type servedKey struct{}
+
+// markConnServed marks the connection of the request as having served at least one HTTP request,
+// so that the TCP access logs do not log it as unserved when it is closed.
+func markConnServed(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		// The flag is only written once, as the HTTP/2 streams of a connection would otherwise all write it concurrently.
+		if served, ok := req.Context().Value(servedKey{}).(*atomic.Bool); ok && !served.Load() {
+			served.Store(true)
+		}
+
+		h.ServeHTTP(rw, req)
+	})
 }
 
 // denyFragment rejects the request if the URL path contains a fragment (hash character).
@@ -824,6 +946,21 @@ func denyFragment(h http.Handler) http.Handler {
 		if strings.Contains(req.URL.RawPath, "#") {
 			log.Debug().Msgf("Rejecting request because it contains a fragment in the URL path: %s", req.URL.RawPath)
 			rw.WriteHeader(http.StatusBadRequest)
+
+			return
+		}
+
+		h.ServeHTTP(rw, req)
+	})
+}
+
+// denyConnect rejects the CONNECT requests, whatever the HTTP version.
+// CONNECT tunnels are not supported, and forwarding them without a dedicated handling is unsafe.
+func denyConnect(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodConnect {
+			log.Debug().Msg("Rejecting CONNECT request: CONNECT tunnels are not supported")
+			rw.WriteHeader(http.StatusNotImplemented)
 
 			return
 		}
@@ -849,7 +986,7 @@ func isAliasingHeaderName(name string) bool {
 	return false
 }
 
-// removeHeadersWithUnderscores removes any request header and trailer whose name contains an underscore character.
+// removeHeadersWithUnderscores removes any request header whose name contains an underscore character.
 func removeHeadersWithUnderscores(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		for key := range req.Header {
@@ -862,7 +999,7 @@ func removeHeadersWithUnderscores(h http.Handler) http.Handler {
 	})
 }
 
-// rejectHeadersWithUnderscores rejects with a 400 Bad Request any request carrying a header or trailer whose name contains an underscore character.
+// rejectHeadersWithUnderscores rejects with a 400 Bad Request any request carrying a header whose name contains an underscore character.
 func rejectHeadersWithUnderscores(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		for key := range req.Header {
@@ -876,7 +1013,7 @@ func rejectHeadersWithUnderscores(h http.Handler) http.Handler {
 	})
 }
 
-// removeAliasingHeaders removes any request header and trailer whose name contains a character
+// removeAliasingHeaders removes any request header whose name contains a character
 // which is neither a letter, a digit, nor a dash, as such a name aliases another header name.
 func removeAliasingHeaders(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
@@ -890,7 +1027,7 @@ func removeAliasingHeaders(h http.Handler) http.Handler {
 	})
 }
 
-// rejectAliasingHeaders rejects with a 400 Bad Request any request carrying a header or trailer whose name
+// rejectAliasingHeaders rejects with a 400 Bad Request any request carrying a header whose name
 // contains a character which is neither a letter, a digit, nor a dash, as such a name aliases another header name.
 func rejectAliasingHeaders(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
@@ -926,11 +1063,32 @@ func encodeQuerySemicolons(h http.Handler) http.Handler {
 }
 
 // sanitizePath removes the "..", "." and duplicate slash segments from the URL according to https://datatracker.ietf.org/doc/html/rfc3986#section-6.2.2.3.
+// The path parameters of the "..;", ".;" and ";" segments are removed first, as backends stripping path parameters (Servlet containers, Spring, ...) resolve them as dot-segments or duplicate slashes.
 // It cleans the request URL Path and RawPath, and updates the request URI.
 func sanitizePath(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		r2 := new(http.Request)
 		*r2 = *req
+
+		// Removes the path parameters of the dot-segments and empty segments, so that JoinPath collapses them.
+		if escapedPath := req.URL.EscapedPath(); strings.Contains(escapedPath, ";") {
+			segments := strings.Split(escapedPath, "/")
+			for i, segment := range segments {
+				switch {
+				case strings.HasPrefix(segment, "..;"):
+					segments[i] = ".."
+				case strings.HasPrefix(segment, ".;"):
+					segments[i] = "."
+				case strings.HasPrefix(segment, ";"):
+					segments[i] = ""
+				}
+			}
+
+			r2.URL = new(url.URL)
+			*r2.URL = *req.URL
+			r2.URL.RawPath = strings.Join(segments, "/")
+			r2.URL.Path, _ = url.PathUnescape(r2.URL.RawPath)
+		}
 
 		// Cleans the URL raw path and path.
 		r2.URL = r2.URL.JoinPath()

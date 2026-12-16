@@ -14,7 +14,7 @@ import (
 // ServersTransport is the CRD implementation of a ServersTransport.
 // If no serversTransport is specified, the default@internal will be used.
 // The default@internal serversTransport is created from the static configuration.
-// More info: https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/load-balancing/serverstransport/
+// More info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/load-balancing/serverstransport/
 type ServersTransport struct {
 	metav1.TypeMeta `json:",inline"`
 	// Standard object's metadata.
@@ -46,6 +46,8 @@ type ServersTransportSpec struct {
 	MinVersion string `json:"minVersion,omitempty"`
 	// MaxVersion defines the maximum TLS version to use when contacting backend servers.
 	MaxVersion string `json:"maxVersion,omitempty"`
+	// CurvePreferences defines the key exchanges to offer when contacting backend servers.
+	CurvePreferences []string `json:"curvePreferences,omitempty"`
 	// MaxIdleConnsPerHost controls the maximum idle (keep-alive) to keep per-host.
 	// +kubebuilder:validation:Minimum=-1
 	MaxIdleConnsPerHost int `json:"maxIdleConnsPerHost,omitempty"`

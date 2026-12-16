@@ -58,7 +58,8 @@ func (c *CertificateStore) GetAllDomains() []string {
 
 // GetDefaultCertificate returns the default certificate.
 func (c *CertificateStore) GetDefaultCertificate() *tls.Certificate {
-	if c == nil {
+	// The default certificate is nil when it could not be built (e.g. unreadable or invalid user-defined default certificate).
+	if c == nil || c.DefaultCertificate == nil {
 		return nil
 	}
 

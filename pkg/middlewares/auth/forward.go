@@ -22,6 +22,7 @@ import (
 	"github.com/traefik/traefik/v3/pkg/middlewares/observability"
 	"github.com/traefik/traefik/v3/pkg/observability/tracing"
 	"github.com/traefik/traefik/v3/pkg/proxy/httputil"
+	"github.com/traefik/traefik/v3/pkg/server/service/kerberos"
 	"github.com/traefik/traefik/v3/pkg/types"
 	"github.com/vulcand/oxy/v2/forward"
 	"github.com/vulcand/oxy/v2/utils"
@@ -86,6 +87,7 @@ func NewForward(ctx context.Context, next http.Handler, config dynamic.ForwardAu
 		headerField:              config.HeaderField,
 		forwardBody:              config.ForwardBody,
 		maxBodySize:              dynamic.ForwardAuthDefaultMaxBodySize,
+		maxResponseBodySize:      dynamic.ForwardAuthDefaultMaxResponseBodySize,
 		preserveLocationHeader:   config.PreserveLocationHeader,
 		preserveRequestMethod:    config.PreserveRequestMethod,
 		authSigninURL:            config.AuthSigninURL,
@@ -93,15 +95,19 @@ func NewForward(ctx context.Context, next http.Handler, config dynamic.ForwardAu
 
 	if config.MaxBodySize != nil {
 		fa.maxBodySize = *config.MaxBodySize
-	} else if fa.forwardBody {
-		logger.Warn().Msgf("maxBodySize is not configured with 'forwardBody: true', allowing unlimited request body size which can lead to DoS attacks and memory exhaustion. Please set an appropriate limit.")
+	}
+
+	// The default value is set as -1 by providers decoding the configuration with SetDefaults which means unlimited body size.
+	if fa.forwardBody && fa.maxBodySize < 0 {
+		logger.Warn().Msg("maxBodySize is set to -1 with 'forwardBody: true', allowing unlimited request body size which can lead to memory exhaustion. Please set an appropriate limit.")
 	}
 
 	if config.MaxResponseBodySize != nil {
 		fa.maxResponseBodySize = *config.MaxResponseBodySize
-	} else {
-		fa.maxResponseBodySize = -1
-		logger.Warn().Msg("maxResponseBodySize is not configured, allowing unlimited response body size which can lead to DoS attacks and memory exhaustion. Please set an appropriate limit.")
+	}
+
+	if fa.maxResponseBodySize < 0 {
+		logger.Warn().Msg("maxResponseBodySize is set to -1, allowing unlimited response body size which can lead to memory exhaustion. Please set an appropriate limit.")
 	}
 
 	// Ensure our request client does not follow redirects
@@ -110,6 +116,11 @@ func NewForward(ctx context.Context, next http.Handler, config dynamic.ForwardAu
 			return http.ErrUseLastResponse
 		},
 		Timeout: 30 * time.Second,
+	}
+
+	transport := http.DefaultTransport
+	newTransport := func() http.RoundTripper {
+		return http.DefaultTransport.(*http.Transport).Clone()
 	}
 
 	if config.TLS != nil {
@@ -131,8 +142,16 @@ func NewForward(ctx context.Context, next http.Handler, config dynamic.ForwardAu
 
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.TLSClientConfig = tlsConfig
-		fa.client.Transport = tr
+		transport = tr
+		newTransport = func() http.RoundTripper {
+			return tr.Clone()
+		}
 	}
+
+	// The auth server may use a connection-bound authentication scheme (NTLM or Kerberos, as IIS Windows
+	// Authentication does), which requires the authentication requests of a client connection to be sent
+	// on a connection to the auth server dedicated to it.
+	fa.client.Transport = kerberos.NewRoundTripper(transport, newTransport)
 
 	if config.AuthResponseHeadersRegex != "" {
 		re, err := regexp.Compile(config.AuthResponseHeadersRegex)
@@ -163,6 +182,7 @@ func (fa *forwardAuth) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		forwardReqMethod = req.Method
 	}
 
+	// The request context carries the transports dedicated to the client connection (see kerberos.AddTransportOnContext).
 	forwardReq, err := http.NewRequestWithContext(req.Context(), forwardReqMethod, fa.address, nil)
 	if err != nil {
 		logger.Debug().Err(err).Msgf("Error calling %s", fa.address)

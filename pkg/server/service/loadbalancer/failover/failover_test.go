@@ -28,7 +28,7 @@ func (r *responseRecorder) WriteHeader(statusCode int) {
 }
 
 func TestFailover(t *testing.T) {
-	failover, err := New(&dynamic.Failover{
+	failover, err := New(t.Context(), &dynamic.Failover{
 		HealthCheck: &dynamic.HealthCheck{},
 	})
 	require.NoError(t, err)
@@ -78,7 +78,7 @@ func TestFailover(t *testing.T) {
 }
 
 func TestFailoverDownThenUp(t *testing.T) {
-	failover, err := New(&dynamic.Failover{})
+	failover, err := New(t.Context(), &dynamic.Failover{})
 	require.NoError(t, err)
 
 	failover.SetHandler(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
@@ -118,7 +118,7 @@ func TestFailoverDownThenUp(t *testing.T) {
 }
 
 func TestFailoverPropagate(t *testing.T) {
-	failover, err := New(&dynamic.Failover{
+	failover, err := New(t.Context(), &dynamic.Failover{
 		HealthCheck: &dynamic.HealthCheck{},
 	})
 	require.NoError(t, err)
@@ -131,7 +131,7 @@ func TestFailoverPropagate(t *testing.T) {
 		rw.WriteHeader(http.StatusOK)
 	}))
 
-	topFailover, err := New(&dynamic.Failover{})
+	topFailover, err := New(t.Context(), &dynamic.Failover{})
 	require.NoError(t, err)
 	topFailover.SetHandler(failover)
 	topFailover.SetFallbackHandler(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
@@ -177,6 +177,7 @@ func TestFailoverStatusCode(t *testing.T) {
 		desc                 string
 		statusCode           []string
 		handlerStatusCode    int
+		flush                bool
 		expectedHandler      string
 		expectedStatusCode   int
 		expectedResponseBody string
@@ -185,6 +186,15 @@ func TestFailoverStatusCode(t *testing.T) {
 			desc:                 "main handler returns 503, failover triggered",
 			statusCode:           []string{"503"},
 			handlerStatusCode:    503,
+			expectedHandler:      "fallback",
+			expectedStatusCode:   200,
+			expectedResponseBody: "fallback response",
+		},
+		{
+			desc:                 "main handler returns 503 and flushes, failover triggered",
+			statusCode:           []string{"503"},
+			handlerStatusCode:    503,
+			flush:                true,
 			expectedHandler:      "fallback",
 			expectedStatusCode:   200,
 			expectedResponseBody: "fallback response",
@@ -249,7 +259,7 @@ func TestFailoverStatusCode(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
-			failover, err := New(&dynamic.Failover{
+			failover, err := New(t.Context(), &dynamic.Failover{
 				Errors: &dynamic.FailoverError{
 					Status: test.statusCode,
 				},
@@ -261,6 +271,10 @@ func TestFailoverStatusCode(t *testing.T) {
 				rw.WriteHeader(test.handlerStatusCode)
 				_, err := rw.Write([]byte("main response"))
 				require.NoError(t, err)
+
+				if test.flush {
+					require.NoError(t, http.NewResponseController(rw).Flush())
+				}
 			}))
 
 			failover.SetFallbackHandler(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
@@ -273,7 +287,7 @@ func TestFailoverStatusCode(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			failover.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
 
-			assert.Equal(t, test.expectedHandler, recorder.Header().Get("server"))
+			assert.Equal(t, test.expectedHandler, recorder.Result().Header.Get("server"))
 			assert.Equal(t, test.expectedStatusCode, recorder.Code)
 			assert.Equal(t, test.expectedResponseBody, recorder.Body.String())
 		})
@@ -309,7 +323,7 @@ func TestFailoverStatusCodeWithRequestBody(t *testing.T) {
 			var receivedBody string
 
 			maxBody := int64(-1)
-			failover, err := New(&dynamic.Failover{
+			failover, err := New(t.Context(), &dynamic.Failover{
 				Errors: &dynamic.FailoverError{
 					Status:              test.statusCode,
 					MaxRequestBodyBytes: &maxBody,
@@ -382,7 +396,7 @@ func TestFailoverStatusCodeMaxBodySize(t *testing.T) {
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
 			maxBody := test.maxBodySize
-			failover, err := New(&dynamic.Failover{
+			failover, err := New(t.Context(), &dynamic.Failover{
 				Errors: &dynamic.FailoverError{
 					Status:              []string{"503"},
 					MaxRequestBodyBytes: &maxBody,
@@ -412,7 +426,7 @@ func TestFailoverStatusCodeMaxBodySize(t *testing.T) {
 }
 
 func TestFailoverStatusCodeWithHealthCheck(t *testing.T) {
-	failover, err := New(&dynamic.Failover{
+	failover, err := New(t.Context(), &dynamic.Failover{
 		HealthCheck: &dynamic.HealthCheck{},
 		Errors: &dynamic.FailoverError{
 			Status: []string{"503"},
@@ -461,7 +475,7 @@ func TestFailoverStatusCodeWithHealthCheck(t *testing.T) {
 }
 
 func TestFailoverInvalidStatusCodeRange(t *testing.T) {
-	_, err := New(&dynamic.Failover{
+	_, err := New(t.Context(), &dynamic.Failover{
 		Errors: &dynamic.FailoverError{
 			Status: []string{"invalid"},
 		},

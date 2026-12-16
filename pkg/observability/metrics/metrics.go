@@ -19,6 +19,9 @@ type Registry interface {
 	// IsSvcEnabled shows whether metrics instrumentation is enabled on services.
 	IsSvcEnabled() bool
 
+	// IsTCPRouterEnabled shows whether metrics instrumentation is enabled on TCP routers.
+	IsTCPRouterEnabled() bool
+
 	// server metrics
 
 	ConfigReloadsCounter() metrics.Counter
@@ -54,6 +57,19 @@ type Registry interface {
 	ServiceServerUpGauge() metrics.Gauge
 	ServiceReqsBytesCounter() metrics.Counter
 	ServiceRespsBytesCounter() metrics.Counter
+
+	// TCP router metrics
+
+	RouterTCPConnectionsCounter() metrics.Counter
+	RouterTCPTLSConnectionsCounter() metrics.Counter
+	RouterTCPOpenConnectionsGauge() metrics.Gauge
+	RouterTCPTLSOpenConnectionsGauge() metrics.Gauge
+	RouterTCPReceivedBytesCounter() metrics.Counter
+	RouterTCPTLSReceivedBytesCounter() metrics.Counter
+	RouterTCPSentBytesCounter() metrics.Counter
+	RouterTCPTLSSentBytesCounter() metrics.Counter
+	RouterTCPConnectionDurationHistogram() ScalableHistogram
+	RouterTCPTLSConnectionDurationHistogram() ScalableHistogram
 }
 
 // NewVoidRegistry is a noop implementation of metrics.Registry.
@@ -87,6 +103,17 @@ func NewMultiRegistry(registries []Registry) Registry {
 	var serviceServerUpGauge []metrics.Gauge
 	var serviceReqsBytesCounter []metrics.Counter
 	var serviceRespsBytesCounter []metrics.Counter
+
+	var routerTCPConnectionsCounter []metrics.Counter
+	var routerTCPTLSConnectionsCounter []metrics.Counter
+	var routerTCPOpenConnectionsGauge []metrics.Gauge
+	var routerTCPTLSOpenConnectionsGauge []metrics.Gauge
+	var routerTCPReceivedBytesCounter []metrics.Counter
+	var routerTCPTLSReceivedBytesCounter []metrics.Counter
+	var routerTCPSentBytesCounter []metrics.Counter
+	var routerTCPTLSSentBytesCounter []metrics.Counter
+	var routerTCPConnectionDurationHistogram []ScalableHistogram
+	var routerTCPTLSConnectionDurationHistogram []ScalableHistogram
 
 	for _, r := range registries {
 		if r.ConfigReloadsCounter() != nil {
@@ -152,6 +179,37 @@ func NewMultiRegistry(registries []Registry) Registry {
 		if r.ServiceRespsBytesCounter() != nil {
 			serviceRespsBytesCounter = append(serviceRespsBytesCounter, r.ServiceRespsBytesCounter())
 		}
+
+		if r.RouterTCPConnectionsCounter() != nil {
+			routerTCPConnectionsCounter = append(routerTCPConnectionsCounter, r.RouterTCPConnectionsCounter())
+		}
+		if r.RouterTCPTLSConnectionsCounter() != nil {
+			routerTCPTLSConnectionsCounter = append(routerTCPTLSConnectionsCounter, r.RouterTCPTLSConnectionsCounter())
+		}
+		if r.RouterTCPOpenConnectionsGauge() != nil {
+			routerTCPOpenConnectionsGauge = append(routerTCPOpenConnectionsGauge, r.RouterTCPOpenConnectionsGauge())
+		}
+		if r.RouterTCPTLSOpenConnectionsGauge() != nil {
+			routerTCPTLSOpenConnectionsGauge = append(routerTCPTLSOpenConnectionsGauge, r.RouterTCPTLSOpenConnectionsGauge())
+		}
+		if r.RouterTCPReceivedBytesCounter() != nil {
+			routerTCPReceivedBytesCounter = append(routerTCPReceivedBytesCounter, r.RouterTCPReceivedBytesCounter())
+		}
+		if r.RouterTCPTLSReceivedBytesCounter() != nil {
+			routerTCPTLSReceivedBytesCounter = append(routerTCPTLSReceivedBytesCounter, r.RouterTCPTLSReceivedBytesCounter())
+		}
+		if r.RouterTCPSentBytesCounter() != nil {
+			routerTCPSentBytesCounter = append(routerTCPSentBytesCounter, r.RouterTCPSentBytesCounter())
+		}
+		if r.RouterTCPTLSSentBytesCounter() != nil {
+			routerTCPTLSSentBytesCounter = append(routerTCPTLSSentBytesCounter, r.RouterTCPTLSSentBytesCounter())
+		}
+		if r.RouterTCPConnectionDurationHistogram() != nil {
+			routerTCPConnectionDurationHistogram = append(routerTCPConnectionDurationHistogram, r.RouterTCPConnectionDurationHistogram())
+		}
+		if r.RouterTCPTLSConnectionDurationHistogram() != nil {
+			routerTCPTLSConnectionDurationHistogram = append(routerTCPTLSConnectionDurationHistogram, r.RouterTCPTLSConnectionDurationHistogram())
+		}
 	}
 
 	return &standardRegistry{
@@ -179,6 +237,18 @@ func NewMultiRegistry(registries []Registry) Registry {
 		serviceServerUpGauge:           multi.NewGauge(serviceServerUpGauge...),
 		serviceReqsBytesCounter:        multi.NewCounter(serviceReqsBytesCounter...),
 		serviceRespsBytesCounter:       multi.NewCounter(serviceRespsBytesCounter...),
+
+		tcpRouterEnabled:                        len(routerTCPOpenConnectionsGauge) > 0,
+		routerTCPConnectionsCounter:             multi.NewCounter(routerTCPConnectionsCounter...),
+		routerTCPTLSConnectionsCounter:          multi.NewCounter(routerTCPTLSConnectionsCounter...),
+		routerTCPOpenConnectionsGauge:           multi.NewGauge(routerTCPOpenConnectionsGauge...),
+		routerTCPTLSOpenConnectionsGauge:        multi.NewGauge(routerTCPTLSOpenConnectionsGauge...),
+		routerTCPReceivedBytesCounter:           multi.NewCounter(routerTCPReceivedBytesCounter...),
+		routerTCPTLSReceivedBytesCounter:        multi.NewCounter(routerTCPTLSReceivedBytesCounter...),
+		routerTCPSentBytesCounter:               multi.NewCounter(routerTCPSentBytesCounter...),
+		routerTCPTLSSentBytesCounter:            multi.NewCounter(routerTCPTLSSentBytesCounter...),
+		routerTCPConnectionDurationHistogram:    MultiHistogram(routerTCPConnectionDurationHistogram),
+		routerTCPTLSConnectionDurationHistogram: MultiHistogram(routerTCPTLSConnectionDurationHistogram),
 	}
 }
 
@@ -207,6 +277,18 @@ type standardRegistry struct {
 	serviceServerUpGauge           metrics.Gauge
 	serviceReqsBytesCounter        metrics.Counter
 	serviceRespsBytesCounter       metrics.Counter
+
+	tcpRouterEnabled                        bool
+	routerTCPConnectionsCounter             metrics.Counter
+	routerTCPTLSConnectionsCounter          metrics.Counter
+	routerTCPOpenConnectionsGauge           metrics.Gauge
+	routerTCPTLSOpenConnectionsGauge        metrics.Gauge
+	routerTCPReceivedBytesCounter           metrics.Counter
+	routerTCPTLSReceivedBytesCounter        metrics.Counter
+	routerTCPSentBytesCounter               metrics.Counter
+	routerTCPTLSSentBytesCounter            metrics.Counter
+	routerTCPConnectionDurationHistogram    ScalableHistogram
+	routerTCPTLSConnectionDurationHistogram ScalableHistogram
 }
 
 func (r *standardRegistry) IsEpEnabled() bool {
@@ -219,6 +301,10 @@ func (r *standardRegistry) IsRouterEnabled() bool {
 
 func (r *standardRegistry) IsSvcEnabled() bool {
 	return r.svcEnabled
+}
+
+func (r *standardRegistry) IsTCPRouterEnabled() bool {
+	return r.tcpRouterEnabled
 }
 
 func (r *standardRegistry) ConfigReloadsCounter() metrics.Counter {
@@ -303,6 +389,46 @@ func (r *standardRegistry) ServiceReqsBytesCounter() metrics.Counter {
 
 func (r *standardRegistry) ServiceRespsBytesCounter() metrics.Counter {
 	return r.serviceRespsBytesCounter
+}
+
+func (r *standardRegistry) RouterTCPConnectionsCounter() metrics.Counter {
+	return r.routerTCPConnectionsCounter
+}
+
+func (r *standardRegistry) RouterTCPTLSConnectionsCounter() metrics.Counter {
+	return r.routerTCPTLSConnectionsCounter
+}
+
+func (r *standardRegistry) RouterTCPOpenConnectionsGauge() metrics.Gauge {
+	return r.routerTCPOpenConnectionsGauge
+}
+
+func (r *standardRegistry) RouterTCPTLSOpenConnectionsGauge() metrics.Gauge {
+	return r.routerTCPTLSOpenConnectionsGauge
+}
+
+func (r *standardRegistry) RouterTCPReceivedBytesCounter() metrics.Counter {
+	return r.routerTCPReceivedBytesCounter
+}
+
+func (r *standardRegistry) RouterTCPTLSReceivedBytesCounter() metrics.Counter {
+	return r.routerTCPTLSReceivedBytesCounter
+}
+
+func (r *standardRegistry) RouterTCPSentBytesCounter() metrics.Counter {
+	return r.routerTCPSentBytesCounter
+}
+
+func (r *standardRegistry) RouterTCPTLSSentBytesCounter() metrics.Counter {
+	return r.routerTCPTLSSentBytesCounter
+}
+
+func (r *standardRegistry) RouterTCPConnectionDurationHistogram() ScalableHistogram {
+	return r.routerTCPConnectionDurationHistogram
+}
+
+func (r *standardRegistry) RouterTCPTLSConnectionDurationHistogram() ScalableHistogram {
+	return r.routerTCPTLSConnectionDurationHistogram
 }
 
 // ScalableHistogram is a Histogram with a predefined time unit,

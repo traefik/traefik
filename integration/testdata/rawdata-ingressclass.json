@@ -53,14 +53,35 @@
 				"accessLogs": true,
 				"metrics": true,
 				"tracing": true,
-				"traceVerbosity": "minimal",
-				"metadata": {
-					"ingress": {
+				"traceVerbosity": "minimal"
+			},
+			"metadata": {
+				"kubernetes": {
+					"primary": {
+						"group": "networking.k8s.io",
+						"version": "v1",
+						"kind": "Ingress",
 						"namespace": "default",
-						"ingressName": "whoami-keep-route",
-						"serviceName": "whoami",
-						"servicePort": "80"
-					}
+						"name": "whoami-keep-route"
+					},
+					"sources": [
+						{
+							"group": "networking.k8s.io",
+							"version": "v1",
+							"kind": "Ingress",
+							"namespace": "default",
+							"name": "whoami-keep-route",
+							"path": "/metadata/annotations"
+						},
+						{
+							"group": "networking.k8s.io",
+							"version": "v1",
+							"kind": "Ingress",
+							"namespace": "default",
+							"name": "whoami-keep-route",
+							"path": "/spec/rules/0/http/paths/0"
+						}
+					]
 				}
 			},
 			"status": "enabled",
@@ -111,10 +132,10 @@
 			"loadBalancer": {
 				"servers": [
 					{
-						"url": "http://10.42.0.3:80"
+						"url": "http://10.42.0.5:80"
 					},
 					{
-						"url": "http://10.42.0.5:80"
+						"url": "http://10.42.0.8:80"
 					}
 				],
 				"strategy": "wrr",
@@ -123,13 +144,48 @@
 					"flushInterval": "100ms"
 				}
 			},
+			"metadata": {
+				"kubernetes": {
+					"primary": {
+						"version": "v1",
+						"kind": "Service",
+						"namespace": "default",
+						"name": "whoami"
+					},
+					"sources": [
+						{
+							"version": "v1",
+							"kind": "Service",
+							"namespace": "default",
+							"name": "whoami",
+							"path": "/metadata/annotations"
+						},
+						{
+							"version": "v1",
+							"kind": "Service",
+							"namespace": "default",
+							"name": "whoami",
+							"path": "/spec/ports/0"
+						},
+						{
+							"group": "networking.k8s.io",
+							"version": "v1",
+							"kind": "Ingress",
+							"namespace": "default",
+							"name": "whoami-keep-route",
+							"path": "/spec/rules/0/http/paths/0/backend"
+						}
+					],
+					"servicePort": "80"
+				}
+			},
 			"status": "enabled",
 			"usedBy": [
 				"default-whoami-keep-route-whoami-test-keep-keep@kubernetes"
 			],
 			"serverStatus": {
-				"http://10.42.0.3:80": "UP",
-				"http://10.42.0.5:80": "UP"
+				"http://10.42.0.5:80": "UP",
+				"http://10.42.0.8:80": "UP"
 			}
 		},
 		"noop@internal": {
