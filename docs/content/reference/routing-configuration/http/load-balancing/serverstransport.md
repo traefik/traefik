@@ -148,3 +148,8 @@ core:
 ## Install configuration
 --core.strictHTTPServersTransport=true
 ```
+
+## Response Header Size Limit
+
+Traefik does not override Go's `http.Transport.MaxResponseHeaderBytes`, so backend HTTP response headers are subject to Go's default limit of 10 MiB.
+This limit is not configurable via `serversTransport`.
