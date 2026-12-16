@@ -401,6 +401,8 @@ func (m *Manager) GetStore(storeName string) *CertificateStore {
 	return m.getStore(storeName)
 }
 
+// The TLS options are built here, once per configuration, rather than for each router or request,
+// as every router of an option and every request of the SNI check reads the same result.
 func (m *Manager) setConfigs(ctx context.Context, configs map[string]Options) {
 	m.configs = configs
 	m.built = make(map[string]builtOptions, len(configs))
