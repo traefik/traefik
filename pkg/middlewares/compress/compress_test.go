@@ -2,11 +2,13 @@ package compress
 
 import (
 	"compress/gzip"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
 	"net/textproto"
+	"strings"
 	"testing"
 
 	"github.com/andybalholm/brotli"
@@ -895,4 +897,52 @@ func brotliWindowBits(b byte) int {
 		return 8 + n
 	}
 	return 17
+}
+
+func TestCompressedResponseETagIsWeak(t *testing.T) {
+	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.Header().Set("ETag", `"v1"`)
+		rw.Header().Set(contentTypeHeader, "text/plain")
+		rw.WriteHeader(http.StatusOK)
+		_, _ = rw.Write([]byte(strings.Repeat("a", 2048)))
+	})
+
+	cfg := dynamic.Compress{Encodings: []string{gzipName, brotliName, zstdName}}
+	handler, err := New(context.Background(), next, cfg, "test")
+	require.NoError(t, err)
+
+	for _, encoding := range []string{gzipName, brotliName, zstdName} {
+		t.Run(encoding, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set(acceptEncodingHeader, encoding)
+			recorder := httptest.NewRecorder()
+
+			handler.ServeHTTP(recorder, req)
+
+			require.Equal(t, encoding, recorder.Header().Get(contentEncodingHeader))
+			assert.Equal(t, `W/"v1"`, recorder.Header().Get("ETag"))
+		})
+	}
+}
+
+func TestUncompressedResponseKeepsItsStrongETag(t *testing.T) {
+	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.Header().Set("ETag", `"v1"`)
+		rw.Header().Set(contentTypeHeader, "text/plain")
+		rw.WriteHeader(http.StatusOK)
+		_, _ = rw.Write([]byte(strings.Repeat("a", 2048)))
+	})
+
+	cfg := dynamic.Compress{Encodings: []string{gzipName, brotliName, zstdName}}
+	handler, err := New(context.Background(), next, cfg, "test")
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(acceptEncodingHeader, identityName)
+	recorder := httptest.NewRecorder()
+
+	handler.ServeHTTP(recorder, req)
+
+	assert.Empty(t, recorder.Header().Get(contentEncodingHeader))
+	assert.Equal(t, `"v1"`, recorder.Header().Get("ETag"))
 }

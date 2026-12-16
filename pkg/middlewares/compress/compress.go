@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/gzhttp"
@@ -172,6 +173,8 @@ func (c *compress) GetTracingInformation() (string, string) {
 }
 
 func (c *compress) chooseHandler(typ string, rw http.ResponseWriter, req *http.Request) {
+	rw = &etagWeakener{ResponseWriter: rw}
+
 	switch typ {
 	case zstdName:
 		c.zstdHandler.ServeHTTP(rw, req)
@@ -252,4 +255,33 @@ func (c *compress) newZstdHandler(middlewareName string) (http.Handler, error) {
 		return writer, zstdName, nil
 	}
 	return NewCompressionHandler(cfg, newZstdWriter, c.next)
+}
+
+// etagWeakener weakens the entity tag of a response Traefik compresses.
+//
+// A strong entity tag identifies one representation's bytes, and compressing the response
+// changes them, so the origin's strong tag cannot be kept for the compressed variant: the
+// same URL would answer to one validator with two different byte streams, which is what
+// RFC 9110 section 8.8.3 forbids. Weakening the tag keeps conditional requests working,
+// because If-None-Match is compared weakly, and it is what the gzip filter of NGINX does.
+//
+// The tag is left alone when the response is not compressed, and when it is already weak.
+type etagWeakener struct {
+	http.ResponseWriter
+}
+
+func (e *etagWeakener) WriteHeader(statusCode int) {
+	header := e.Header()
+	if header.Get(contentEncoding) != "" {
+		if etag := header.Get("ETag"); etag != "" && !strings.HasPrefix(etag, "W/") {
+			header.Set("ETag", "W/"+etag)
+		}
+	}
+
+	e.ResponseWriter.WriteHeader(statusCode)
+}
+
+// Unwrap exposes the underlying ResponseWriter for http.ResponseController.
+func (e *etagWeakener) Unwrap() http.ResponseWriter {
+	return e.ResponseWriter
 }
