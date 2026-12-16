@@ -31,6 +31,9 @@ type PhaseCollector struct {
 	// Both server and location apply.
 	HeaderFilterAdditive []action
 
+	// Auth subrequests do not apply the main response header filters.
+	stopOnReturn bool
+
 	// blockDepth tracks the current nested block depth for override behavior.
 	blockDepth int
 
@@ -90,6 +93,9 @@ func (sa *SnippetActions) Collect(rw http.ResponseWriter, req *http.Request, ctx
 			return false, false, err
 		}
 		if termResult {
+			if pc.stopOnReturn {
+				return true, false, nil
+			}
 			terminated = true
 			// Continue to collect header-phase directives
 			continue
