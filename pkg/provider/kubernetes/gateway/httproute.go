@@ -27,7 +27,7 @@ import (
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-func (p *Provider) loadHTTPRoute(ctx context.Context, gateways []gatewayWithListeners, route *gatev1.HTTPRoute, conf *dynamic.Configuration, attachedRoutes attachedRoutes, servedRules servedRules, statusReport *StatusReport) {
+func (p *Provider) loadHTTPRoute(ctx context.Context, gateways []gatewayWithListeners, route *gatev1.HTTPRoute, conf *dynamic.Configuration, servedRules servedRules, statusReport *StatusReport) {
 	logger := log.Ctx(ctx).With().
 		Str("http_route", route.Name).
 		Str("namespace", route.Namespace).
@@ -67,23 +67,9 @@ func (p *Provider) loadHTTPRoute(ctx context.Context, gateways []gatewayWithList
 				accepted = false
 			}
 
-			ref := listenerRef{
-				GatewayNamespace: match.GatewayNamespace,
-				GatewayName:      match.GatewayName,
-				SectionName:      listener.SectionName,
-			}
-			if accepted && attachedRoutes.Conflicts(ref, kindHTTPRoute, hostnames) {
-				if acceptedCondition.Status == metav1.ConditionFalse {
-					acceptedCondition.Reason = string(routeReasonHostnameConflict)
-				}
-				accepted = false
-			}
-
 			if accepted {
 				// Gateway listener should have AttachedRoutes set even when Gateway has unresolved refs.
 				listener.Status.AttachedRoutes++
-
-				attachedRoutes.Record(ref, kindHTTPRoute, hostnames)
 			}
 
 			routeParentRef := dynamic.MakeKubernetesRef(route, fmt.Sprintf("/spec/parentRefs/%d", match.ParentRefIndex))
