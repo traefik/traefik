@@ -416,13 +416,14 @@ func (m *Manager) setConfigs(ctx context.Context, configs map[string]Options) {
 			continue
 		}
 
-		fingerprint, ok := fingerprints[requirements.settings]
-		if !ok {
-			fingerprint, ok = m.fingerprints[requirements.settings]
-		}
-		if !ok {
+		var fingerprint Fingerprint
+		if current, ok := fingerprints[requirements.settings]; ok {
+			fingerprint = current
+		} else if previous, ok := m.fingerprints[requirements.settings]; ok {
+			fingerprint = previous
+		} else {
 			m.lastFingerprint++
-			fingerprint = m.lastFingerprint
+			fingerprint = m.lastFingerprint // Settings found neither in this configuration nor in the previous one.
 		}
 
 		fingerprints[requirements.settings] = fingerprint
