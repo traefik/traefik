@@ -403,9 +403,9 @@ func (m *Manager) GetStore(storeName string) *CertificateStore {
 
 // The TLS options are built here, once per configuration, rather than for each router or request,
 // as every router of an option and every request of the SNI check reads the same result.
-func buildAllOptions(ctx context.Context, configs map[string]Options, previous map[string]Fingerprint, last Fingerprint) (map[string]builtOptions, map[string]Fingerprint, Fingerprint) {
+func buildAllOptions(ctx context.Context, configs map[string]Options, previousFingerprints map[string]Fingerprint, last Fingerprint) (map[string]builtOptions, map[string]Fingerprint, Fingerprint) {
 	built := make(map[string]builtOptions, len(configs))
-	fingerprints := make(map[string]Fingerprint)
+	currentFingerprints := make(map[string]Fingerprint)
 	for name, options := range configs {
 		config, requirements, err := buildOptions(options)
 		if err != nil {
@@ -416,21 +416,21 @@ func buildAllOptions(ctx context.Context, configs map[string]Options, previous m
 		}
 
 		var fingerprint Fingerprint
-		if current, ok := fingerprints[requirements.settings]; ok {
-			fingerprint = current
-		} else if kept, ok := previous[requirements.settings]; ok {
-			fingerprint = kept
+		if existing, ok := currentFingerprints[requirements.settings]; ok {
+			fingerprint = existing
+		} else if existing, ok := previousFingerprints[requirements.settings]; ok {
+			fingerprint = existing
 		} else {
 			last++
 			fingerprint = last // Settings found neither in this configuration nor in the previous one.
 		}
 
-		fingerprints[requirements.settings] = fingerprint
+		currentFingerprints[requirements.settings] = fingerprint
 		requirements.fingerprint = fingerprint
 		built[name] = builtOptions{config: config, requirements: requirements}
 	}
 
-	return built, fingerprints, last
+	return built, currentFingerprints, last
 }
 
 // Holds the TLS config and the requirements built from TLS options, or the error that prevented building them.
