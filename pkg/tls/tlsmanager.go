@@ -274,7 +274,7 @@ func (m *Manager) Get(storeName, configName string) (*tls.Config, error) {
 		return nil, fmt.Errorf("building TLS config: %w", built.err)
 	}
 
-	// GetCertificate is set on a copy, as the built TLS config is shared by every call.
+	// The built TLS config is shared by every call, so GetCertificate is set on a copy.
 	tlsConfig := built.config.Clone()
 
 	var err error

@@ -309,7 +309,7 @@ func (r *Router) SetHTTPSForwarder(handler tcp.Handler) {
 	r.httpsForwarder = &tcp.TLSHandler{
 		Next:                  handler,
 		Config:                r.httpsTLSConfig,
-		TLSOptionsName:        traefiktls.DefaultTLSConfigName,
+		TLSOptionsName:        "default",
 		TLSOptionsFingerprint: r.httpsTLSFingerprint,
 	}
 }
