@@ -23,8 +23,9 @@ import (
 var errClientHelloRead = errors.New("client hello successfully read")
 
 type tlsConfigWithOptionsName struct {
-	cfg         *tls.Config
-	optionsName string
+	cfg                *tls.Config
+	optionsName        string
+	optionsFingerprint traefiktls.Fingerprint
 }
 
 // Router is a TCP router.
@@ -50,7 +51,8 @@ type Router struct {
 	httpsHandler http.Handler
 
 	// TLS configs.
-	httpsTLSConfig *tls.Config // default TLS config
+	httpsTLSConfig      *tls.Config // default TLS config
+	httpsTLSFingerprint traefiktls.Fingerprint
 	// hostHTTPTLSConfig contains TLS configs keyed by SNI.
 	// A nil config is the hint to set up a brokenTLSRouter.
 	hostHTTPTLSConfig map[string]tlsConfigWithOptionsName // TLS configs keyed by SNI
@@ -81,19 +83,19 @@ func NewRouter(providersPrecedence []string) (*Router, error) {
 }
 
 // HTTP3TLSConfigMatcherFunc returns a matcher func for HTTP/3 which returns a tls.Config with its corresponding
-// TLSOptionName matching the given HostSNI in the connection data, or the default TLS config if there is no match.
-func (r *Router) HTTP3TLSConfigMatcherFunc() func(connData tcpmuxer.ConnData) (*tls.Config, string, error) {
-	return func(connData tcpmuxer.ConnData) (*tls.Config, string, error) {
+// TLSOptionName and fingerprint matching the given HostSNI in the connection data, or the default TLS config if there is no match.
+func (r *Router) HTTP3TLSConfigMatcherFunc() func(connData tcpmuxer.ConnData) (*tls.Config, string, traefiktls.Fingerprint, error) {
+	return func(connData tcpmuxer.ConnData) (*tls.Config, string, traefiktls.Fingerprint, error) {
 		h, _ := r.muxerHTTPS.Match(connData)
 		if h == nil {
-			return r.httpsTLSConfig, traefiktls.DefaultTLSConfigName, nil
+			return r.httpsTLSConfig, traefiktls.DefaultTLSConfigName, r.httpsTLSFingerprint, nil
 		}
 
 		if tlsHandler, ok := h.(*tcp.TLSHandler); ok {
-			return tlsHandler.Config, tlsHandler.TLSOptionsName, nil
+			return tlsHandler.Config, tlsHandler.TLSOptionsName, tlsHandler.TLSOptionsFingerprint, nil
 		}
 
-		return nil, "", errors.New("matching handler is not a TLSHandler")
+		return nil, "", 0, errors.New("matching handler is not a TLSHandler")
 	}
 }
 
@@ -247,14 +249,15 @@ func (r *Router) AddTCPRoute(rule string, priority int, providerName string, tar
 }
 
 // AddHTTPTLSConfig defines a handler for a given sniHost and sets the matching tlsConfig.
-func (r *Router) AddHTTPTLSConfig(sniHost string, config *tls.Config, optionsName string) {
+func (r *Router) AddHTTPTLSConfig(sniHost string, config *tls.Config, optionsName string, optionsFingerprint traefiktls.Fingerprint) {
 	if r.hostHTTPTLSConfig == nil {
 		r.hostHTTPTLSConfig = map[string]tlsConfigWithOptionsName{}
 	}
 
 	r.hostHTTPTLSConfig[sniHost] = tlsConfigWithOptionsName{
-		cfg:         config,
-		optionsName: optionsName,
+		cfg:                config,
+		optionsName:        optionsName,
+		optionsFingerprint: optionsFingerprint,
 	}
 }
 
@@ -283,9 +286,10 @@ func (r *Router) SetHTTPSForwarder(handler tcp.Handler) {
 			tcpHandler = &brokenTLSRouter{}
 		} else {
 			tcpHandler = &tcp.TLSHandler{
-				Next:           handler,
-				Config:         tlsConf.cfg,
-				TLSOptionsName: tlsConf.optionsName,
+				Next:                  handler,
+				Config:                tlsConf.cfg,
+				TLSOptionsName:        tlsConf.optionsName,
+				TLSOptionsFingerprint: tlsConf.optionsFingerprint,
 			}
 		}
 
@@ -303,9 +307,10 @@ func (r *Router) SetHTTPSForwarder(handler tcp.Handler) {
 	}
 
 	r.httpsForwarder = &tcp.TLSHandler{
-		Next:           handler,
-		Config:         r.httpsTLSConfig,
-		TLSOptionsName: "default",
+		Next:                  handler,
+		Config:                r.httpsTLSConfig,
+		TLSOptionsName:        "default",
+		TLSOptionsFingerprint: r.httpsTLSFingerprint,
 	}
 }
 
@@ -315,9 +320,10 @@ func (r *Router) SetHTTPHandler(handler http.Handler) {
 }
 
 // SetHTTPSHandler attaches https handlers on the router.
-func (r *Router) SetHTTPSHandler(handler http.Handler, config *tls.Config) {
+func (r *Router) SetHTTPSHandler(handler http.Handler, config *tls.Config, fingerprint traefiktls.Fingerprint) {
 	r.httpsHandler = handler
 	r.httpsTLSConfig = config
+	r.httpsTLSFingerprint = fingerprint
 }
 
 func (r *Router) EnableACMETLSPassthrough() {

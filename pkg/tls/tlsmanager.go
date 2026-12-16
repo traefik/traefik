@@ -58,7 +58,15 @@ type Manager struct {
 	storesConfig map[string]Store
 	stores       map[string]*CertificateStore
 	configs      map[string]Options
-	certs        []*CertAndStores
+	// built holds the TLS config and the requirements of each TLS options, built once per configuration,
+	// as the SNI check of every request reads the requirements.
+	built map[string]builtOptions
+	// fingerprints are keyed by client authentication and strict SNI settings, and kept across reloads for the settings still used,
+	// so that a connection established before a reload keeps the fingerprint of its settings.
+	fingerprints map[string]Fingerprint
+	// lastFingerprint only grows, so that the fingerprint of removed settings is never given to other settings.
+	lastFingerprint Fingerprint
+	certs           []*CertAndStores
 
 	// As of today, the TLS manager contains and is responsible for creating/starting the OCSP ocspStapler.
 	// It would likely have been a Configuration listener but this implies that certs are re-parsed.
@@ -70,10 +78,9 @@ type Manager struct {
 func NewManager(ocspConfig *OCSPConfig) *Manager {
 	manager := &Manager{
 		stores: map[string]*CertificateStore{},
-		configs: map[string]Options{
-			"default": DefaultTLSOptions,
-		},
 	}
+	manager.configs = map[string]Options{"default": DefaultTLSOptions}
+	manager.built, manager.fingerprints, manager.lastFingerprint = buildAllOptions(context.Background(), manager.configs, nil, 0)
 
 	if ocspConfig != nil {
 		manager.ocspStapler = newOCSPStapler(ocspConfig.ResponderOverrides)
@@ -95,6 +102,7 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	defer m.lock.Unlock()
 
 	m.configs = configs
+	m.built, m.fingerprints, m.lastFingerprint = buildAllOptions(ctx, configs, m.fingerprints, m.lastFingerprint)
 	for optionName, option := range m.configs {
 		// Handle `PreferServerCipherSuites` depreciation
 		if option.PreferServerCipherSuites != nil {
@@ -261,10 +269,15 @@ func (m *Manager) Get(storeName, configName string) (*tls.Config, error) {
 	}
 
 	sniStrict = config.SniStrict
-	tlsConfig, err := buildTLSConfig(config)
-	if err != nil {
-		return nil, fmt.Errorf("building TLS config: %w", err)
+	built := m.built[configName]
+	if built.err != nil {
+		return nil, fmt.Errorf("building TLS config: %w", built.err)
 	}
+
+	// The built TLS config is shared by every call, so GetCertificate is set on a copy.
+	tlsConfig := built.config.Clone()
+
+	var err error
 
 	store := m.getStore(storeName)
 	if store == nil {
@@ -319,6 +332,15 @@ func (m *Manager) Get(storeName, configName string) (*tls.Config, error) {
 	}
 
 	return tlsConfig, err
+}
+
+// GetRequirements returns the requirements of the TLS options with the given name,
+// or nil when the TLS options are unknown or invalid.
+func (m *Manager) GetRequirements(configName string) *Requirements {
+	m.lock.RLock()
+	defer m.lock.RUnlock()
+
+	return m.built[configName].requirements
 }
 
 // GetServerCertificates returns all certificates from the default store,
@@ -377,6 +399,45 @@ func (m *Manager) GetStore(storeName string) *CertificateStore {
 	defer m.lock.RUnlock()
 
 	return m.getStore(storeName)
+}
+
+// The TLS options are built here, once per configuration, rather than for each router or request,
+// as every router of an option and every request of the SNI check reads the same result.
+func buildAllOptions(ctx context.Context, configs map[string]Options, previousFingerprints map[string]Fingerprint, last Fingerprint) (map[string]builtOptions, map[string]Fingerprint, Fingerprint) {
+	built := make(map[string]builtOptions, len(configs))
+	currentFingerprints := make(map[string]Fingerprint)
+	for name, options := range configs {
+		config, requirements, err := buildOptions(options)
+		if err != nil {
+			// Get reports the error when the TLS options are used.
+			log.Ctx(ctx).Debug().Err(err).Msgf("Cannot build the TLS options %q", name)
+			built[name] = builtOptions{err: err}
+			continue
+		}
+
+		var fingerprint Fingerprint
+		if existing, ok := currentFingerprints[requirements.settings]; ok {
+			fingerprint = existing
+		} else if existing, ok := previousFingerprints[requirements.settings]; ok {
+			fingerprint = existing
+		} else {
+			last++
+			fingerprint = last // Settings found neither in this configuration nor in the previous one.
+		}
+
+		currentFingerprints[requirements.settings] = fingerprint
+		requirements.fingerprint = fingerprint
+		built[name] = builtOptions{config: config, requirements: requirements}
+	}
+
+	return built, currentFingerprints, last
+}
+
+// Holds the TLS config and the requirements built from TLS options, or the error that prevented building them.
+type builtOptions struct {
+	config       *tls.Config
+	requirements *Requirements
+	err          error
 }
 
 // getStore returns the store found for storeName, or nil otherwise.
@@ -465,7 +526,8 @@ func (m *Manager) buildDefaultCertificate(defaultCertificate *Certificate) (*Cer
 }
 
 // creates a TLS config that allows terminating HTTPS for multiple domains using SNI.
-func buildTLSConfig(tlsOption Options) (*tls.Config, error) {
+// The content of the CA files is read by the caller.
+func buildTLSConfig(tlsOption Options, caFiles [][]byte) (*tls.Config, error) {
 	conf := &tls.Config{
 		NextProtos:             tlsOption.ALPNProtocols,
 		SessionTicketsDisabled: tlsOption.DisableSessionTickets,
@@ -473,12 +535,8 @@ func buildTLSConfig(tlsOption Options) (*tls.Config, error) {
 
 	if len(tlsOption.ClientAuth.CAFiles) > 0 {
 		pool := x509.NewCertPool()
-		for _, caFile := range tlsOption.ClientAuth.CAFiles {
-			data, err := caFile.Read()
-			if err != nil {
-				return nil, err
-			}
-			ok := pool.AppendCertsFromPEM(data)
+		for i, caFile := range tlsOption.ClientAuth.CAFiles {
+			ok := pool.AppendCertsFromPEM(caFiles[i])
 			if !ok {
 				if caFile.IsPath() {
 					return nil, fmt.Errorf("invalid certificate(s) in %s", caFile)

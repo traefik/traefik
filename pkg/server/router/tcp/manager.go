@@ -111,6 +111,7 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, configs map[string
 	if err != nil {
 		log.Ctx(ctx).Error().Err(err).Msg("Error during the build of the default TLS configuration")
 	}
+	defaultFingerprint := m.tlsManager.GetRequirements(traefiktls.DefaultTLSConfigName).Fingerprint()
 
 	for routerHTTPName, routerHTTPConfig := range configsHTTP {
 		if routerHTTPConfig.TLS == nil {
@@ -141,7 +142,7 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, configs map[string
 			// This is only about choosing the TLS configuration.
 			// The actual routing will be done further on by the HTTPS handler.
 			// See examples below.
-			router.AddHTTPTLSConfig("*", defaultTLSConf, traefiktls.DefaultTLSConfigName)
+			router.AddHTTPTLSConfig("*", defaultTLSConf, traefiktls.DefaultTLSConfigName, defaultFingerprint)
 
 			// The server name (from a Host(SNI) rule) is the only parameter (available in HTTP routing rules) on which we can map a TLS config,
 			// because it is the only one accessible before decryption (we obtain it during the ClientHello).
@@ -189,23 +190,24 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, configs map[string
 			// Note: we do not call AddError here because we already did so when buildRouterHandler errored for the same reason.
 			logger.Error().Err(tlsConfErr).Send()
 		}
+		fingerprint := m.tlsManager.GetRequirements(routerHTTPConfig.TLS.ResolvedOptions).Fingerprint()
 
 		for _, domain := range domains {
 			if tlsConf == nil {
 				// we use nil config as a signal to insert a handler
 				// that enforces that TLS connection attempts to the corresponding (broken) router should fail.
 				logger.Debug().Msgf("Adding special closing route for %s because of a broken TLS options %s", domain, routerHTTPConfig.TLS.ResolvedOptions)
-				router.AddHTTPTLSConfig(domain, nil, "")
+				router.AddHTTPTLSConfig(domain, nil, "", 0)
 				continue
 			}
 
 			logger.Debug().Msgf("Adding route for %s with TLS options %s", domain, routerHTTPConfig.TLS.ResolvedOptions)
-			router.AddHTTPTLSConfig(domain, tlsConf, routerHTTPConfig.TLS.ResolvedOptions)
+			router.AddHTTPTLSConfig(domain, tlsConf, routerHTTPConfig.TLS.ResolvedOptions, fingerprint)
 		}
 	}
 
 	// Keep in mind that defaultTLSConf might be nil here.
-	router.SetHTTPSHandler(handlerHTTPS, defaultTLSConf)
+	router.SetHTTPSHandler(handlerHTTPS, defaultTLSConf, defaultFingerprint)
 
 	m.addTCPHandlers(ctx, configs, router)
 

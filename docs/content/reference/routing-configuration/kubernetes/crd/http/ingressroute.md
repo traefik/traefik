@@ -179,9 +179,13 @@ A TLS option is picked from the mapping mentioned above and based on the server
 name provided during the TLS handshake, 
 and it all happens before routing actually occurs.
 
-In the case of domain fronting,
-if the TLS options associated with the Host Header and the SNI are different then
-Traefik will respond with a status code `421`.
+When the TLS options associated with the Host header differ from the ones selected during the TLS handshake,
+for example with domain fronting or with a request without SNI,
+Traefik responds with a `421 Misdirected Request` status code,
+unless the TLS connection meets the TLS options associated with the Host header:
+the TLS version, the cipher suite, the curve, and the ALPN protocol.
+When these TLS options require a client certificate or strict SNI,
+the TLS connection must also have been established with the same client authentication and strict SNI settings.
 
 #### Conflicting TLS Options
 

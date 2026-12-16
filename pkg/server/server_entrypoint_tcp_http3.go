@@ -19,6 +19,7 @@ import (
 	tcprouter "github.com/traefik/traefik/v3/pkg/server/router/tcp"
 	"github.com/traefik/traefik/v3/pkg/server/service/kerberos"
 	"github.com/traefik/traefik/v3/pkg/tcp"
+	traefiktls "github.com/traefik/traefik/v3/pkg/tls"
 )
 
 type http3server struct {
@@ -27,7 +28,7 @@ type http3server struct {
 	http3conn net.PacketConn
 
 	lock   sync.RWMutex
-	getter func(data tcpmuxer.ConnData) (*tls.Config, string, error)
+	getter func(data tcpmuxer.ConnData) (*tls.Config, string, traefiktls.Fingerprint, error)
 }
 
 func newHTTP3Server(ctx context.Context, name string, config *static.EntryPoint, httpsServer *httpServer) (*http3server, error) {
@@ -60,8 +61,8 @@ func newHTTP3Server(ctx context.Context, name string, config *static.EntryPoint,
 
 	h3 := &http3server{
 		http3conn: conn,
-		getter: func(data tcpmuxer.ConnData) (*tls.Config, string, error) {
-			return nil, "", errors.New("no TLS config")
+		getter: func(data tcpmuxer.ConnData) (*tls.Config, string, traefiktls.Fingerprint, error) {
+			return nil, "", 0, errors.New("no TLS config")
 		},
 	}
 
@@ -93,13 +94,13 @@ func newHTTP3Server(ctx context.Context, name string, config *static.EntryPoint,
 				fast.ReleaseConnPoolsOnContext(ctx)
 			})
 
-			tlsOptionsName, err := h3.getTLSOptionsName(c)
+			tlsOptionsName, tlsOptionsFingerprint, err := h3.getTLSOptions(c)
 			if err != nil {
 				log.Error().Msgf("Error getting TLS options name for client: %v", err)
 				return ctx
 			}
 
-			return tcp.AddTLSOptionsNameInContext(ctx, tlsOptionsName)
+			return tcp.AddTLSOptionsInContext(ctx, tlsOptionsName, tlsOptionsFingerprint)
 		},
 	}
 
@@ -157,19 +158,19 @@ func (e *http3server) getTLSConfigForClient(info *tls.ClientHelloInfo) (*tls.Con
 		return nil, fmt.Errorf("creating ConnData from client hello: %w", err)
 	}
 
-	conf, _, err := e.getter(connData)
+	conf, _, _, err := e.getter(connData)
 	return conf, err
 }
 
-func (e *http3server) getTLSOptionsName(c *quic.Conn) (string, error) {
+func (e *http3server) getTLSOptions(c *quic.Conn) (string, traefiktls.Fingerprint, error) {
 	e.lock.RLock()
 	defer e.lock.RUnlock()
 
 	connData, err := tcpmuxer.NewConnData(c.ConnectionState().TLS.ServerName, c.RemoteAddr(), []string{c.ConnectionState().TLS.NegotiatedProtocol})
 	if err != nil {
-		return "", fmt.Errorf("creating ConnData from quic Conn: %w", err)
+		return "", 0, fmt.Errorf("creating ConnData from quic Conn: %w", err)
 	}
 
-	_, name, err := e.getter(connData)
-	return name, err
+	_, name, fingerprint, err := e.getter(connData)
+	return name, fingerprint, err
 }

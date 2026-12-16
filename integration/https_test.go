@@ -1146,6 +1146,8 @@ func (s *HTTPSSuite) TestWithDomainFronting() {
 	defer backend2.Close()
 	backend3 := startTestServer("9030", http.StatusOK, "server3")
 	defer backend3.Close()
+	backend4 := startTestServer("9040", http.StatusOK, "server4")
+	defer backend4.Close()
 	backend5 := startTestServer("9050", http.StatusOK, "server5")
 	defer backend5.Close()
 
@@ -1199,14 +1201,14 @@ func (s *HTTPSSuite) TestWithDomainFronting() {
 			expectedStatusCode: http.StatusOK,
 		},
 		{
-			desc:               "Domain Fronting with different tlsOptions should produce a 421",
+			desc:               "Domain Fronting with stricter tlsOptions should follow header",
 			hostHeader:         "site2.www.snitest.com",
 			serverName:         "site3.www.snitest.com",
-			expectedContent:    "",
-			expectedStatusCode: http.StatusMisdirectedRequest,
+			expectedContent:    "server2",
+			expectedStatusCode: http.StatusOK,
 		},
 		{
-			desc:               "Domain Fronting with different tlsOptions should produce a 421 (2)",
+			desc:               "Domain Fronting with different tlsOptions should produce a 421",
 			hostHeader:         "site3.www.snitest.com",
 			serverName:         "site1.www.snitest.com",
 			expectedContent:    "",
@@ -1220,11 +1222,11 @@ func (s *HTTPSSuite) TestWithDomainFronting() {
 			expectedStatusCode: http.StatusOK,
 		},
 		{
-			desc:               "Domain Fronting with ambiguous TLS options should produce a 421",
+			desc:               "Domain Fronting with ambiguous TLS options should follow header with stricter tlsOptions",
 			hostHeader:         "site4.www.snitest.com",
 			serverName:         "site3.www.snitest.com",
-			expectedContent:    "",
-			expectedStatusCode: http.StatusMisdirectedRequest,
+			expectedContent:    "server4",
+			expectedStatusCode: http.StatusOK,
 		},
 		{
 			desc:               "Domain Fronting with same non-default TLS options should not produce a 421",
@@ -1269,7 +1271,7 @@ func (s *HTTPSSuite) TestWithDomainFronting() {
 //   - different options on different entryPoints: no conflict, each entryPoint keeps its
 //     own options (they are selected independently on each listener);
 //   - domain fronting (Host header != SNI): allowed when both resolve to the same options,
-//     rejected with a 421 otherwise.
+//     or when the connection meets the options of the Host header, rejected with a 421 otherwise.
 //
 // The effective TLS options are probed through the negotiated TLS version: the "tls12"
 // options cap the version to TLS 1.2, while the "tls13" options require at least TLS 1.3.
