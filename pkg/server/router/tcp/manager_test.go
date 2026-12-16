@@ -1,13 +1,17 @@
 package tcp
 
 import (
+	"crypto/tls"
 	"math"
+	"net"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/config/runtime"
+	tcpmuxer "github.com/traefik/traefik/v3/pkg/muxer/tcp"
 	tcpmiddleware "github.com/traefik/traefik/v3/pkg/server/middleware/tcp"
 	"github.com/traefik/traefik/v3/pkg/server/service/tcp"
 	tcp2 "github.com/traefik/traefik/v3/pkg/tcp"
@@ -366,7 +370,7 @@ func TestRuntimeConfiguration(t *testing.T) {
 			middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
 
 			routerManager := NewManager(conf, serviceManager, middlewaresBuilder,
-				nil, nil, tlsManager, nil)
+				nil, nil, tlsManager, nil, nil)
 
 			_ = routerManager.BuildHandlers(t.Context(), entryPoints)
 
@@ -460,7 +464,7 @@ func TestConflictingTLSOptions(t *testing.T) {
 
 			middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
 
-			routerManager := NewManager(conf, serviceManager, middlewaresBuilder, nil, nil, tlsManager, nil)
+			routerManager := NewManager(conf, serviceManager, middlewaresBuilder, nil, nil, tlsManager, nil, nil)
 
 			handlers := routerManager.BuildHandlers(t.Context(), []string{"web"})
 
@@ -481,5 +485,121 @@ func TestConflictingTLSOptions(t *testing.T) {
 			// and is therefore served with the default TLS options.
 			assert.NotContains(t, handlers["web"].hostHTTPTLSConfig, "bar.foo")
 		})
+	}
+}
+
+func TestTLSHandshakeTimeout(t *testing.T) {
+	t.Parallel()
+
+	conf := &runtime.Configuration{
+		TCPServices: map[string]*runtime.TCPServiceInfo{
+			"foo-service": {
+				TCPService: &dynamic.TCPService{
+					LoadBalancer: &dynamic.TCPServersLoadBalancer{
+						Servers: []dynamic.TCPServer{{Address: "127.0.0.1:8085"}},
+					},
+				},
+			},
+		},
+		TCPRouters: map[string]*runtime.TCPRouterInfo{
+			"foo": {
+				TCPRouter: &dynamic.TCPRouter{
+					EntryPoints: []string{"web"},
+					Service:     "foo-service",
+					Rule:        "HostSNI(`bar.foo`)",
+					TLS:         &dynamic.RouterTCPTLSConfig{},
+				},
+			},
+		},
+	}
+
+	dialerManager := tcp2.NewDialerManager(nil)
+	dialerManager.Update(map[string]*dynamic.TCPServersTransport{"default@internal": {}})
+	serviceManager := tcp.NewManager(conf, dialerManager)
+	tlsManager := traefiktls.NewManager(nil)
+	tlsManager.UpdateConfigs(
+		t.Context(),
+		map[string]traefiktls.Store{},
+		map[string]traefiktls.Options{"default": {}},
+		[]*traefiktls.CertAndStores{})
+
+	middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
+
+	routerManager := NewManager(conf, serviceManager, middlewaresBuilder, nil, nil, tlsManager, nil, map[string]time.Duration{"web": 42 * time.Second})
+
+	handlers := routerManager.BuildHandlers(t.Context(), []string{"web"})
+	require.Contains(t, handlers, "web")
+
+	connData, err := tcpmuxer.NewConnData("bar.foo", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1234}, nil)
+	require.NoError(t, err)
+
+	handler, _ := handlers["web"].muxerTCPTLS.Match(connData)
+	require.IsType(t, &tcp2.TLSHandler{}, handler)
+
+	assert.Equal(t, 42*time.Second, handler.(*tcp2.TLSHandler).HandshakeTimeout)
+}
+
+// The HTTPS forwarder must get a *tls.Conn,
+// as the HTTP server only calls the TLSNextProto handlers (e.g. registered by http2.ConfigureServer) with a *tls.Conn.
+func TestHTTPSForwarderGetsTLSConn(t *testing.T) {
+	t.Parallel()
+
+	conf := &runtime.Configuration{
+		Services: map[string]*runtime.ServiceInfo{
+			"foo-service": {
+				Service: &dynamic.Service{
+					LoadBalancer: &dynamic.ServersLoadBalancer{
+						Servers: []dynamic.Server{{URL: "127.0.0.1:8085"}},
+					},
+				},
+			},
+		},
+		Routers: map[string]*runtime.RouterInfo{
+			"foo": {
+				Router: &dynamic.Router{
+					EntryPoints: []string{"web"},
+					Service:     "foo-service",
+					Rule:        "Host(`foo.bar`)",
+					TLS:         &dynamic.RouterTLSConfig{ResolvedOptions: "default"},
+				},
+			},
+		},
+	}
+
+	dialerManager := tcp2.NewDialerManager(nil)
+	dialerManager.Update(map[string]*dynamic.TCPServersTransport{"default@internal": {}})
+	serviceManager := tcp.NewManager(conf, dialerManager)
+	tlsManager := traefiktls.NewManager(nil)
+	tlsManager.UpdateConfigs(
+		t.Context(),
+		map[string]traefiktls.Store{},
+		map[string]traefiktls.Options{"default": {}},
+		[]*traefiktls.CertAndStores{})
+
+	middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
+
+	routerManager := NewManager(conf, serviceManager, middlewaresBuilder, nil, nil, tlsManager, nil, map[string]time.Duration{"web": 42 * time.Second})
+
+	handlers := routerManager.BuildHandlers(t.Context(), []string{"web"})
+	require.Contains(t, handlers, "web")
+
+	var conns []tcp2.WriteCloser
+	handlers["web"].SetHTTPSForwarder(tcp2.HandlerFunc(func(conn tcp2.WriteCloser) {
+		conns = append(conns, conn)
+	}))
+
+	connData, err := tcpmuxer.NewConnData("foo.bar", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1234}, nil)
+	require.NoError(t, err)
+
+	hostHandler, _ := handlers["web"].muxerHTTPS.Match(connData)
+	require.NotNil(t, hostHandler)
+
+	// The TLS handlers do not read from the connection before calling the forwarder.
+	hostHandler.ServeTCP(nil)
+	handlers["web"].httpsForwarder.ServeTCP(nil)
+
+	require.Len(t, conns, 2)
+	for _, conn := range conns {
+		assert.IsType(t, &tls.Conn{}, conn)
 	}
 }
