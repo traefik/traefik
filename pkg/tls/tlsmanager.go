@@ -432,6 +432,13 @@ func (m *Manager) setConfigs(ctx context.Context, configs map[string]Options) {
 	m.fingerprints = fingerprints
 }
 
+// Holds the TLS config and the requirements built from TLS options, or the error that prevented building them.
+type builtOptions struct {
+	config       *tls.Config
+	requirements *Requirements
+	err          error
+}
+
 // getStore returns the store found for storeName, or nil otherwise.
 func (m *Manager) getStore(storeName string) *CertificateStore {
 	st, ok := m.stores[storeName]
@@ -518,13 +525,7 @@ func (m *Manager) buildDefaultCertificate(defaultCertificate *Certificate) (*Cer
 }
 
 // creates a TLS config that allows terminating HTTPS for multiple domains using SNI.
-type builtOptions struct {
-	config       *tls.Config
-	requirements *Requirements
-	err          error
-}
-
-// buildTLSConfig builds the TLS config of the TLS options, with the content of their CA files read by the caller.
+// The content of the CA files is read by the caller.
 func buildTLSConfig(tlsOption Options, caFiles [][]byte) (*tls.Config, error) {
 	conf := &tls.Config{
 		NextProtos:             tlsOption.ALPNProtocols,
