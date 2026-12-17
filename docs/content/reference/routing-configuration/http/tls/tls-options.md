@@ -429,6 +429,7 @@ The [`openssl ech`](https://docs.openssl.org/master/man1/openssl-ech/) command (
 An ECH connection starts with the public name as server name, so Traefik terminates it with the TLS option matching the public name — the `default` option unless a router matches the public name.
 The ECH keys must be configured on that option.
 If `minVersion` is set, it must be `VersionTLS13`; when it is omitted, ECH connections still use TLS 1.3 while clients without ECH can negotiate any TLS version allowed by the option's default policy.
+Traefik rejects a TLS option with ECH keys if you set `maxVersion` below `VersionTLS13`.
 
 ```yaml tab="Structured (YAML)"
 # Routing configuration
@@ -483,13 +484,14 @@ spec:
 
     The public name's TLS option supplies the ECH keys. Once the ECH extension is decrypted,
     the handshake re-selects the TLS option matching the protected (decrypted) server name, on both TCP and HTTP/3 connections.
+    If the protected domain's TLS option sets `maxVersion` below `VersionTLS13`, the ECH handshake fails.
     On TCP connections, session tickets remain disabled if they are disabled on either the public name's or the protected domain's TLS option.
     Raw TCP routers (`HostSNI` rules, including passthrough) are still selected using the public name because routing happens before ECH decryption; passthrough routers do not decrypt the connection at all.
 
 A certificate valid for the public name must also be configured: clients validate it whenever ECH is rejected and retried, for example while a key rotation propagates.
 Enabling `sniStrict` without such a certificate breaks this retry mechanism.
 
-#### DNS record
+#### DNS Record
 
 Clients only send ECH once they discover the ECH configuration in the `HTTPS` DNS record of the protected domain (`ech` parameter, see [RFC 9848](https://www.rfc-editor.org/rfc/rfc9848.html)).
 The base64 payload of the `ECHCONFIG` block is the `ECHConfigList` value to publish:
