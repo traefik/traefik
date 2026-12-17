@@ -341,6 +341,7 @@ nav:
               - 'Retry': 'reference/routing-configuration/http/middlewares/retry.md'
               - 'StripPrefix': 'reference/routing-configuration/http/middlewares/stripprefix.md'
               - 'StripPrefixRegex': 'reference/routing-configuration/http/middlewares/stripprefixregex.md'
+              - 'Tap': 'reference/routing-configuration/http/middlewares/tap.md'
               - '<span class="nav-link-with-icon">WAF <img src="https://doc.traefik.io/traefik-hub/img/ps-traefik-hub-logo-light.svg" class="menu-icon" alt="Traefik Hub API Gateway"></span>' : 'reference/routing-configuration/http/middlewares/waf.md'
           - 'TCP' :
               - 'Routing' :
@@ -393,7 +394,8 @@ nav:
         - 'Content-Length': 'security/content-length.md'
         - 'HTTP/2 Header Memory': 'security/http2-header-memory.md'
         - 'Headers with Aliasing Names': 'security/header-aliases.md'
-        - 'Multi-Tenant Kubernetes': 'security/multi-tenant-kubernetes.md'
+        - 'Multi-Tenancy in Kubernetes': 'security/multi-tenant-kubernetes.md'
+        - 'TLS Algorithms': 'security/tls-algorithms.md'
     - 'Deprecation Notices':
         - 'Releases': 'deprecation/releases.md'
         - 'Features': 'deprecation/features.md'

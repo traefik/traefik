@@ -98,6 +98,7 @@ jobs:
 
       - name: Mint a token for traefik/ai
         id: token
+        continue-on-error: true
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           client-id: ${{ vars.AW_DISPATCH_APP_CLIENT_ID }}
@@ -108,6 +109,8 @@ jobs:
 
       # Identifiers only; traefik/ai checks them and reads the rest itself.
       - name: Dispatch in the control repository
+        if: steps.token.outcome == 'success'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           SOURCE_REPO: ${{ github.repository }}

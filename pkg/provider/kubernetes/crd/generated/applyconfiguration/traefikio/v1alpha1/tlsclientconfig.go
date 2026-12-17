@@ -28,6 +28,7 @@ package v1alpha1
 
 import (
 	dynamic "github.com/traefik/traefik/v3/pkg/config/dynamic"
+	tls "github.com/traefik/traefik/v3/pkg/tls"
 )
 
 // TLSClientConfigApplyConfiguration represents a declarative configuration of the TLSClientConfig type for use
@@ -47,11 +48,22 @@ type TLSClientConfigApplyConfiguration struct {
 	RootCAsSecrets []string `json:"rootCAsSecrets,omitempty"`
 	// CertificatesSecrets defines a list of secret storing client certificates for mTLS.
 	CertificatesSecrets []string `json:"certificatesSecrets,omitempty"`
-	// MaxIdleConnsPerHost controls the maximum idle (keep-alive) to keep per-host.
 	// PeerCertURI defines the peer cert URI used to match against SAN URI during the peer certificate verification.
+	//
+	// Deprecated: PeerCertURI is deprecated, please use the PeerCertSANs option instead.
 	PeerCertURI *string `json:"peerCertURI,omitempty"`
+	// PeerCertSANs defines the peer cert Subject Alternative Names used to match against SAN during the peer certificate verification.
+	PeerCertSANs []tls.SAN `json:"peerCertSANs,omitempty"`
 	// Spiffe defines the SPIFFE configuration.
 	Spiffe *dynamic.Spiffe `json:"spiffe,omitempty"`
+	// CipherSuites defines the cipher suites to use when contacting backend servers.
+	CipherSuites []string `json:"cipherSuites,omitempty"`
+	// MinVersion defines the minimum TLS version to use when contacting backend servers.
+	MinVersion *string `json:"minVersion,omitempty"`
+	// MaxVersion defines the maximum TLS version to use when contacting backend servers.
+	MaxVersion *string `json:"maxVersion,omitempty"`
+	// CurvePreferences defines the key exchanges to offer when contacting backend servers.
+	CurvePreferences []string `json:"curvePreferences,omitempty"`
 }
 
 // TLSClientConfigApplyConfiguration constructs a declarative configuration of the TLSClientConfig type for use with
@@ -117,10 +129,56 @@ func (b *TLSClientConfigApplyConfiguration) WithPeerCertURI(value string) *TLSCl
 	return b
 }
 
+// WithPeerCertSANs adds the given value to the PeerCertSANs field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the PeerCertSANs field.
+func (b *TLSClientConfigApplyConfiguration) WithPeerCertSANs(values ...tls.SAN) *TLSClientConfigApplyConfiguration {
+	for i := range values {
+		b.PeerCertSANs = append(b.PeerCertSANs, values[i])
+	}
+	return b
+}
+
 // WithSpiffe sets the Spiffe field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the Spiffe field is set to the value of the last call.
 func (b *TLSClientConfigApplyConfiguration) WithSpiffe(value dynamic.Spiffe) *TLSClientConfigApplyConfiguration {
 	b.Spiffe = &value
+	return b
+}
+
+// WithCipherSuites adds the given value to the CipherSuites field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the CipherSuites field.
+func (b *TLSClientConfigApplyConfiguration) WithCipherSuites(values ...string) *TLSClientConfigApplyConfiguration {
+	for i := range values {
+		b.CipherSuites = append(b.CipherSuites, values[i])
+	}
+	return b
+}
+
+// WithMinVersion sets the MinVersion field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the MinVersion field is set to the value of the last call.
+func (b *TLSClientConfigApplyConfiguration) WithMinVersion(value string) *TLSClientConfigApplyConfiguration {
+	b.MinVersion = &value
+	return b
+}
+
+// WithMaxVersion sets the MaxVersion field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the MaxVersion field is set to the value of the last call.
+func (b *TLSClientConfigApplyConfiguration) WithMaxVersion(value string) *TLSClientConfigApplyConfiguration {
+	b.MaxVersion = &value
+	return b
+}
+
+// WithCurvePreferences adds the given value to the CurvePreferences field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the CurvePreferences field.
+func (b *TLSClientConfigApplyConfiguration) WithCurvePreferences(values ...string) *TLSClientConfigApplyConfiguration {
+	for i := range values {
+		b.CurvePreferences = append(b.CurvePreferences, values[i])
+	}
 	return b
 }

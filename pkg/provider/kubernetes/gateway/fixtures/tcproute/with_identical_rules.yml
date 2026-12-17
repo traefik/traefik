@@ -29,7 +29,7 @@ spec:
 # The route below is the older of the two routes. The creation time makes the decision.
 ---
 kind: TCPRoute
-apiVersion: gateway.networking.k8s.io/v1alpha2
+apiVersion: gateway.networking.k8s.io/v1
 metadata:
   name: tcp-app-first
   namespace: default
@@ -49,7 +49,7 @@ spec:
 
 ---
 kind: TCPRoute
-apiVersion: gateway.networking.k8s.io/v1alpha2
+apiVersion: gateway.networking.k8s.io/v1
 metadata:
   name: tcp-app-second
   namespace: default

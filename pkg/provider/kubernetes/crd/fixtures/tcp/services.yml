@@ -422,3 +422,45 @@ endpoints:
       - 10.10.0.100
     conditions:
       ready: true
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: whoamitcp-nil-ready
+  namespace: default
+
+spec:
+  ports:
+    - name: myapp
+      port: 8000
+
+  selector:
+    app: traefiklabs
+    task: whoamitcp
+
+---
+kind: EndpointSlice
+apiVersion: discovery.k8s.io/v1
+metadata:
+  name: whoamitcp-nil-ready-abc
+  namespace: default
+  labels:
+    kubernetes.io/service-name: whoamitcp-nil-ready
+
+addressType: IPv4
+ports:
+  - name: myapp
+    protocol: TCP
+    port: 8000
+endpoints:
+  - addresses:
+      - 10.10.0.1
+  - addresses:
+      - 10.10.0.2
+    conditions:
+      ready: true
+  - addresses:
+      - 10.10.0.3
+    conditions:
+      ready: false

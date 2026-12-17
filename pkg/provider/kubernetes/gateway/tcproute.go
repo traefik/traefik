@@ -12,25 +12,26 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/provider"
+	"github.com/traefik/traefik/v3/pkg/provider/kubernetes/k8s"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ktypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatev1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 )
 
-func (p *Provider) loadTCPRoutes(ctx context.Context, gateways []gatewayWithListeners, conf *dynamic.Configuration) {
+func (p *Provider) loadTCPRoutes(ctx context.Context, gateways []gatewayWithListeners, conf *dynamic.Configuration, statusReport *StatusReport) {
 	logger := log.Ctx(ctx)
-	routes, err := p.client.ListTCPRoutes()
+	routes, err := p.k8sClient.ListTCPRoutes()
 	if err != nil {
 		logger.Error().Err(err).Msgf("Unable to list TCPRoutes")
 		return
 	}
 
-	// The provider loads the routes in the order that the specification gives,
-	// to make a decision between the routes that match a connection equally well.
-	slices.SortStableFunc(routes, func(a, b *gatev1alpha2.TCPRoute) int { return compareRoutes(a, b) })
+	// TCPRoutes attaching to the same listener all match every connection,
+	// and the specification gives precedence to the oldest one.
+	// https://gateway-api.sigs.k8s.io/guides/api-design/#conflicts
+	slices.SortStableFunc(routes, func(a, b *gatev1.TCPRoute) int { return compareRoutes(a, b) })
 
 	served := make(servedRules)
 
@@ -45,8 +46,9 @@ func (p *Provider) loadTCPRoutes(ctx context.Context, gateways []gatewayWithList
 			continue
 		}
 
-		var parentStatuses []gatev1alpha2.RouteParentStatus
 		for _, match := range routeParentRefs {
+			routeParentRef := dynamic.MakeKubernetesRef(route, fmt.Sprintf("/spec/parentRefs/%d", match.ParentRefIndex))
+
 			acceptedCondition := metav1.Condition{
 				Type:               string(gatev1.RouteConditionAccepted),
 				Status:             metav1.ConditionFalse,
@@ -73,20 +75,26 @@ func (p *Provider) loadTCPRoutes(ctx context.Context, gateways []gatewayWithList
 
 				// The ResolvedRefs condition must be reported for every parentRef,
 				// even when the route does not attach to the listener.
-				routerConfs, condition := p.loadTCPRoute(match.GatewayName, match.GatewayNamespace, listener, route)
+				routerConfs, condition := p.loadTCPRoute(match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef)
 				if resolvedRefCondition == nil || resolvedRefCondition.Status == metav1.ConditionTrue {
 					resolvedRefCondition = new(condition)
 				}
 
 				if accepted && listener.Attached {
-					for _, rc := range routerConfs {
-						router := rc.Conf.TCP.Routers[rc.Name]
-						if servedBy, alreadyServed := served.register(rc.Name, router.EntryPoints, router.Rule); alreadyServed {
-							logger.Warn().Msgf("Traefik does not create router %q, because router %q serves the rule %q on the same entry points", rc.Name, servedBy, router.Rule)
-							continue
-						}
+					// A conflicting route is still reported as accepted and counted in
+					// the listener AttachedRoutes, only its configuration is dropped.
+					// A TCP listener supports no route kind other than TCPRoute, so the
+					// first route to attach to it is the one to bind.
+					if listener.Status.AttachedRoutes == 1 {
+						for _, rc := range routerConfs {
+							router := rc.Conf.TCP.Routers[rc.Name]
+							if servedBy, alreadyServed := served.register(rc.Name, router.EntryPoints, router.Rule); alreadyServed {
+								logger.Warn().Msgf("Traefik does not create router %q, because router %q serves the rule %q on the same entry points", rc.Name, servedBy, router.Rule)
+								continue
+							}
 
-						mergeTCPConfiguration(rc.Conf, conf)
+							mergeTCPConfiguration(rc.Conf, conf)
+						}
 					}
 
 					// Only consider the route attached if the listener is in an "attached" state.
@@ -100,20 +108,11 @@ func (p *Provider) loadTCPRoutes(ctx context.Context, gateways []gatewayWithList
 				parentStatusConditions = append(parentStatusConditions, *resolvedRefCondition)
 			}
 
-			parentStatuses = append(parentStatuses, gatev1alpha2.RouteParentStatus{
+			statusReport.RecordTCPRouteStatus(ktypes.NamespacedName{Namespace: route.Namespace, Name: route.Name}, gatev1.RouteParentStatus{
 				ParentRef:      match.ParentRef,
 				ControllerName: controllerName,
 				Conditions:     parentStatusConditions,
 			})
-		}
-
-		routeStatus := gatev1alpha2.TCPRouteStatus{
-			Parents: parentStatuses,
-		}
-		if err := p.client.UpdateTCPRouteStatus(ctx, ktypes.NamespacedName{Namespace: route.Namespace, Name: route.Name}, gateways, routeStatus); err != nil {
-			logger.Warn().
-				Err(err).
-				Msg("Unable to update TCPRoute status")
 		}
 	}
 }
@@ -124,7 +123,7 @@ type tcpRouteRouter struct {
 	Conf *dynamic.Configuration
 }
 
-func (p *Provider) loadTCPRoute(gatewayName, gatewayNamespace string, listener gatewayListener, route *gatev1alpha2.TCPRoute) ([]tcpRouteRouter, metav1.Condition) {
+func (p *Provider) loadTCPRoute(gatewayName, gatewayNamespace string, listener gatewayListener, route *gatev1.TCPRoute, routeParentRef dynamic.KubernetesRef) ([]tcpRouteRouter, metav1.Condition) {
 	var routers []tcpRouteRouter
 
 	condition := metav1.Condition{
@@ -142,15 +141,23 @@ func (p *Provider) loadTCPRoute(gatewayName, gatewayNamespace string, listener g
 			continue
 		}
 
+		ruleSource := dynamic.MakeKubernetesRef(route, fmt.Sprintf("/spec/rules/%d", ri))
+
 		router := dynamic.TCPRouter{
 			Rule:        `HostSNI("*")`,
 			EntryPoints: []string{listener.EPName},
 			RuleSyntax:  "default",
+			Metadata: k8s.NewMetadata(
+				routeParentRef,
+				ruleSource,
+				listener.ListenerSource,
+			),
 		}
 
 		if listener.Protocol == gatev1.TLSProtocolType && listener.TLS != nil {
 			router.TLS = &dynamic.RouterTCPTLSConfig{
 				Passthrough: listener.TLS.Mode != nil && *listener.TLS.Mode == gatev1.TLSModePassthrough,
+				Options:     listener.TLSOptionsName,
 			}
 		}
 
@@ -187,7 +194,7 @@ func (p *Provider) loadTCPRoute(gatewayName, gatewayNamespace string, listener g
 		}
 
 		var serviceCondition *metav1.Condition
-		router.Service, serviceCondition = p.loadTCPWRRService(routerConf, routerName, rule.BackendRefs, route)
+		router.Service, serviceCondition = p.loadTCPWRRService(routerConf, routerName, rule.BackendRefs, route, ruleSource)
 		if serviceCondition != nil {
 			condition = *serviceCondition
 		}
@@ -200,16 +207,20 @@ func (p *Provider) loadTCPRoute(gatewayName, gatewayNamespace string, listener g
 }
 
 // loadTCPWRRService is generating a WRR service, even when there is only one target.
-func (p *Provider) loadTCPWRRService(conf *dynamic.Configuration, routerName string, backendRefs []gatev1.BackendRef, route *gatev1alpha2.TCPRoute) (string, *metav1.Condition) {
+func (p *Provider) loadTCPWRRService(conf *dynamic.Configuration, routerName string, backendRefs []gatev1.BackendRef, route *gatev1.TCPRoute, ruleSource dynamic.KubernetesRef) (string, *metav1.Condition) {
 	name := routerName + "-wrr"
 	if _, ok := conf.TCP.Services[name]; ok {
 		return name, nil
 	}
 
+	backendsSource := dynamic.MakeKubernetesRef(route, ruleSource.Path+"/backendRefs")
+
 	var wrr dynamic.TCPWeightedRoundRobin
 	var condition *metav1.Condition
 	for bi, backendRef := range backendRefs {
-		svcName, svc, errCondition := p.loadTCPService(routerName, route, bi, backendRef)
+		backendSource := dynamic.MakeKubernetesRef(route, fmt.Sprintf("%s/%d", backendsSource.Path, bi))
+
+		svcName, svc, errCondition := p.loadTCPService(routerName, route, bi, backendRef, backendSource)
 		weight := new(int(ptr.Deref(backendRef.Weight, 1)))
 
 		if errCondition != nil {
@@ -220,6 +231,7 @@ func (p *Provider) loadTCPWRRService(conf *dynamic.Configuration, routerName str
 				LoadBalancer: &dynamic.TCPServersLoadBalancer{
 					Servers: []dynamic.TCPServer{},
 				},
+				Metadata: k8s.NewServiceMetadata(backendsSource),
 			}
 
 			wrr.Services = append(wrr.Services, dynamic.TCPWRRService{
@@ -239,11 +251,11 @@ func (p *Provider) loadTCPWRRService(conf *dynamic.Configuration, routerName str
 		})
 	}
 
-	conf.TCP.Services[name] = &dynamic.TCPService{Weighted: &wrr}
+	conf.TCP.Services[name] = &dynamic.TCPService{Weighted: &wrr, Metadata: k8s.NewServiceMetadata(backendsSource)}
 	return name, condition
 }
 
-func (p *Provider) loadTCPService(routerName string, route *gatev1alpha2.TCPRoute, backendIndex int, backendRef gatev1.BackendRef) (string, *dynamic.TCPService, *metav1.Condition) {
+func (p *Provider) loadTCPService(routerName string, route *gatev1.TCPRoute, backendIndex int, backendRef gatev1.BackendRef, backendSource dynamic.KubernetesRef) (string, *dynamic.TCPService, *metav1.Condition) {
 	kind := ptr.Deref(backendRef.Kind, kindService)
 
 	group := groupCore
@@ -308,18 +320,20 @@ func (p *Provider) loadTCPService(routerName string, route *gatev1alpha2.TCPRout
 		}
 	}
 
-	lb, errCondition := p.loadTCPServers(namespace, route, backendRef)
+	lb, metadata, errCondition := p.loadTCPServers(namespace, route, backendRef)
 	if errCondition != nil {
 		return serviceName, nil, errCondition
 	}
 
-	return serviceName, &dynamic.TCPService{LoadBalancer: lb}, nil
+	metadata.Kubernetes.Sources.Add(backendSource)
+
+	return serviceName, &dynamic.TCPService{LoadBalancer: lb, Metadata: metadata}, nil
 }
 
-func (p *Provider) loadTCPServers(namespace string, route *gatev1alpha2.TCPRoute, backendRef gatev1.BackendRef) (*dynamic.TCPServersLoadBalancer, *metav1.Condition) {
-	backendAddresses, svcPort, err := p.getBackendAddresses(namespace, backendRef)
+func (p *Provider) loadTCPServers(namespace string, route *gatev1.TCPRoute, backendRef gatev1.BackendRef) (*dynamic.TCPServersLoadBalancer, *dynamic.ServiceMetadata, *metav1.Condition) {
+	backendAddresses, svcPort, metadata, err := p.getBackendAddresses(namespace, backendRef)
 	if err != nil {
-		return nil, &metav1.Condition{
+		return nil, nil, &metav1.Condition{
 			Type:               string(gatev1.RouteConditionResolvedRefs),
 			Status:             metav1.ConditionFalse,
 			ObservedGeneration: route.GetGeneration(),
@@ -330,7 +344,7 @@ func (p *Provider) loadTCPServers(namespace string, route *gatev1alpha2.TCPRoute
 	}
 
 	if svcPort.Protocol != corev1.ProtocolTCP {
-		return nil, &metav1.Condition{
+		return nil, nil, &metav1.Condition{
 			Type:               string(gatev1.RouteConditionResolvedRefs),
 			Status:             metav1.ConditionFalse,
 			ObservedGeneration: route.GetGeneration(),
@@ -347,7 +361,7 @@ func (p *Provider) loadTCPServers(namespace string, route *gatev1alpha2.TCPRoute
 			Address: net.JoinHostPort(ba.IP, strconv.Itoa(int(ba.Port))),
 		})
 	}
-	return lb, nil
+	return lb, metadata, nil
 }
 
 func (p *Provider) loadTCPBackendRef(routeNamespace string, backendRef gatev1.BackendRef) (string, error) {
@@ -388,4 +402,9 @@ func mergeTCPConfiguration(from, to *dynamic.Configuration) {
 		to.TCP.Services = map[string]*dynamic.TCPService{}
 	}
 	maps.Copy(to.TCP.Services, from.TCP.Services)
+
+	if to.TCP.ServersTransports == nil {
+		to.TCP.ServersTransports = map[string]*dynamic.TCPServersTransport{}
+	}
+	maps.Copy(to.TCP.ServersTransports, from.TCP.ServersTransports)
 }

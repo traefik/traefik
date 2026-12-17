@@ -39,6 +39,7 @@ func (p *Provider) buildMiddlewares(ctx context.Context, loc *location, hostname
 	p.buildUpstreamVhost(loc)
 	p.buildRateLimit(loc)
 	p.buildLimitConnections(loc)
+	p.buildLimitAllowlist(loc)
 	p.buildCustomHeaders(loc)
 	p.buildSnippetAuth(loc)
 	p.buildRetry(ctx, loc, endpointCount)
@@ -367,6 +368,19 @@ func (p *Provider) buildRateLimit(loc *location) {
 	}
 }
 
+// buildLimitAllowlist collects the client IP ranges exempted from the rate and
+// connection limits. limit-allowlist is the canonical annotation, limit-whitelist
+// its legacy alias.
+func (p *Provider) buildLimitAllowlist(loc *location) {
+	allowlist := ptr.Deref(loc.Config.LimitAllowlist, ptr.Deref(loc.Config.LimitWhitelist, nil))
+
+	for _, cidr := range allowlist {
+		if cidr != "" {
+			loc.LimitAllowlist = append(loc.LimitAllowlist, cidr)
+		}
+	}
+}
+
 func (p *Provider) buildLimitConnections(loc *location) {
 	limit := ptr.Deref(loc.Config.LimitConnections, 0)
 	if limit <= 0 {
@@ -400,6 +414,7 @@ func buildAuthTLSPassCert(srv *server, loc *location) {
 		CAFiles:         caFiles,
 		PassCertificate: srv.clientAuthPassCertificate,
 	}
+	loc.AuthTLSPassCertSources = []dynamic.KubernetesRef{srv.clientAuthSource}
 }
 
 func (p *Provider) buildCustomHeaders(loc *location) {

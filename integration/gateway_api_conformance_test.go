@@ -38,8 +38,6 @@ import (
 	klog "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatev1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
-	gatev1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 	"sigs.k8s.io/gateway-api/conformance"
 	v1 "sigs.k8s.io/gateway-api/conformance/apis/v1"
 	"sigs.k8s.io/gateway-api/conformance/tests"
@@ -115,7 +113,7 @@ func (s *GatewayAPIConformanceSuite) SetupSuite() {
 		// which a single node cannot do for the several port 80 Services the
 		// operator provisions. nodeLoadBalancer assigns their addresses.
 		testcontainers.WithCmdArgs("--disable=servicelb"),
-		k3s.WithManifest("./fixtures/gateway-api-conformance/00-experimental-v1.6.3.yml"),
+		k3s.WithManifest("./fixtures/gateway-api-conformance/00-experimental-v1.7.0.yml"),
 		k3s.WithManifest("./fixtures/gateway-api-conformance/operator/01-operator.yml"),
 		k3s.WithManifest("./fixtures/gateway-api-conformance/operator/02-gatewayclass.yml"),
 		k3s.WithManifest("./fixtures/gateway-api-conformance/operator/03-bootstrap-gateway.yml"),
@@ -148,8 +146,6 @@ func (s *GatewayAPIConformanceSuite) SetupSuite() {
 	s.clientSet, err = kclientset.NewForConfig(s.restConfig)
 	require.NoError(s.T(), err)
 
-	require.NoError(s.T(), gatev1alpha2.Install(s.kubeClient.Scheme()))
-	require.NoError(s.T(), gatev1beta1.Install(s.kubeClient.Scheme()))
 	require.NoError(s.T(), gatev1.Install(s.kubeClient.Scheme()))
 	require.NoError(s.T(), apiextensionsv1.AddToScheme(s.kubeClient.Scheme()))
 
@@ -200,10 +196,10 @@ func (s *GatewayAPIConformanceSuite) TestK8sGatewayAPIConformance() {
 	// fail before the test binary timeout, which would discard the whole run
 	// and its report.
 	timeoutConfig := config.DefaultTimeoutConfig()
-	timeoutConfig.GatewayMustHaveAddress = 30 * time.Second
-	timeoutConfig.GatewayMustHaveCondition = 30 * time.Second
-	timeoutConfig.GWCMustBeAccepted = 30 * time.Second
-	timeoutConfig.ListenerSetMustHaveCondition = 30 * time.Second
+	timeoutConfig.GatewayMustHaveAddress = 60 * time.Second
+	timeoutConfig.GatewayMustHaveCondition = 60 * time.Second
+	timeoutConfig.GWCMustBeAccepted = 60 * time.Second
+	timeoutConfig.ListenerSetMustHaveCondition = 60 * time.Second
 	timeoutConfig.NamespacesMustBeReady = 60 * time.Second
 
 	cSuite, err := ksuite.NewConformanceTestSuite(ksuite.ConformanceOptions{
@@ -242,10 +238,8 @@ func (s *GatewayAPIConformanceSuite) TestK8sGatewayAPIConformance() {
 			},
 			// Here we are concatenating the features supported by the Traefik Gateway API implementation with the
 			// features supported by the Traefik Gateway API operator.
-			// TCPRoute is only supported with the experimental channel enabled,
-			// which is why it is not part of the provider supported features.
-			SupportedFeatures: slices.Concat(gateway.SupportedFeatures(), []features.FeatureName{
-				features.SupportTCPRoute,
+			// The operator enables the experimentalChannel option on the data planes it provisions.
+			SupportedFeatures: slices.Concat(gateway.SupportedFeatures(true), []features.FeatureName{
 				features.GatewayEmptyAddressFeature.Name,
 				features.GatewayInfrastructureFeature.Name,
 				features.GatewayStaticAddressesFeature.Name,

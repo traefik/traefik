@@ -58,12 +58,19 @@ spec:
             - --entrypoints.web8080.transport.respondingTimeouts.readTimeout=1s
             - --entrypoints.web8090.address=:8090
             - --entrypoints.web8090.transport.respondingTimeouts.readTimeout=1s
+            - --entrypoints.tls6443.address=:6443
+            - --entrypoints.tls6443.transport.respondingTimeouts.readTimeout=1s
+            - --entrypoints.tls7443.address=:7443
+            - --entrypoints.tls7443.transport.respondingTimeouts.readTimeout=1s
             - --entrypoints.tls8443.address=:8443
             - --entrypoints.tls8443.transport.respondingTimeouts.readTimeout=1s
             - --entrypoints.tls8883.address=:8883
             - --entrypoints.tls8883.transport.respondingTimeouts.readTimeout=1s
             - --entrypoints.web5300.address=:5300
             - --entrypoints.web5300.transport.respondingTimeouts.readTimeout=1s
+            # A TCP entryPoint peeks at the first bytes to detect TLS as long as no
+            # TCPRoute is programmed on it. The conformance TCP backend speaks first,
+            # so without this timeout the connection blocks until the route shows up.
             - --entrypoints.tcp9300.address=:9300
             - --entrypoints.tcp9300.transport.respondingTimeouts.readTimeout=1s
             - --entrypoints.tcp9301.address=:9301
@@ -83,11 +90,13 @@ spec:
             - --entrypoints.tcp9321.address=:9321
             - --entrypoints.tcp9321.transport.respondingTimeouts.readTimeout=1s
             - --entrypoints.traefik.address=:9000
-            # Routes are reported as accepted before the configuration reload serving
-            # them, while the suite sends traffic as soon as a route is accepted: the
-            # default 2s throttle leaves the previous test routes served in the meantime.
+            # Route statuses are written as soon as the configuration is built, while
+            # the configuration itself waits out the throttling interval before reaching
+            # the routers. Conformance tests probe the data plane right after seeing the
+            # Accepted status, so the default 2s interval loses the race.
             - --providers.providersThrottleDuration=0s
-            - --providers.kubernetesgateway.experimentalChannel
+            # Enables the Experimental Channel features, such as the listener filters.
+            - --providers.kubernetesgateway.experimentalchannel=true
             - --providers.kubernetesgateway.statusaddress.service.namespace=traefik
             - --providers.kubernetesgateway.statusaddress.service.name=traefik
           ports:
@@ -99,6 +108,10 @@ spec:
               containerPort: 8080
             - name: web8090
               containerPort: 8090
+            - name: tls6443
+              containerPort: 6443
+            - name: tls7443
+              containerPort: 7443
             - name: tls8443
               containerPort: 8443
             - name: tls8883
@@ -149,6 +162,9 @@ spec:
     - port: 8090
       name: web8090
       targetPort: web8090
+    - port: 7443
+      name: tls7443
+      targetPort: tls7443
     - port: 8443
       name: tls8443
       targetPort: tls8443

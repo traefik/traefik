@@ -27,7 +27,7 @@ var httpFuncs = matcherBuilderFuncs{
 	"QueryRegexp":  expectNParameters(queryRegexp, 1, 2),
 }
 
-var hostOrIP = regexp.MustCompile(`^(\*\.)?[[:word:]\.\-\:]+$`)
+var hostOrIP = regexp.MustCompile(`^(\*\*?\.)?[[:word:]\.\-\:]+$`)
 
 func expectNParameters(fn func(*matchersTree, ...string) error, n ...int) func(*matchersTree, ...string) error {
 	return func(tree *matchersTree, s ...string) error {
@@ -70,6 +70,9 @@ func method(tree *matchersTree, methods ...string) error {
 	return nil
 }
 
+// wildcardHost is the shape of a wildcard host expression, the bare catch-all aside.
+var wildcardHost = regexp.MustCompile(`^\*\*?\.[^*]+$`)
+
 func host(tree *matchersTree, hosts ...string) error {
 	hostExpr := hosts[0]
 
@@ -82,6 +85,10 @@ func host(tree *matchersTree, hosts ...string) error {
 
 	if !hostOrIP.MatchString(hostExpr) {
 		return fmt.Errorf("invalid value for Host matcher, %q is not a valid hostname", hostExpr)
+	}
+
+	if strings.Contains(hostExpr, "*") && !wildcardHost.MatchString(hostExpr) {
+		return fmt.Errorf("invalid value %q for Host matcher, a wildcard is either the catch-all \"*\" or a \"*.\" or \"**.\" prefix", hostExpr)
 	}
 
 	hostExpr = strings.ToLower(hostExpr)

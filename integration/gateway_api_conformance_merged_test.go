@@ -28,8 +28,6 @@ import (
 	klog "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatev1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
-	gatev1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 	"sigs.k8s.io/gateway-api/conformance"
 	v1 "sigs.k8s.io/gateway-api/conformance/apis/v1"
 	"sigs.k8s.io/gateway-api/conformance/tests"
@@ -66,18 +64,14 @@ func (s *GatewayAPIConformanceMergedSuite) SetupSuite() {
 	// Avoid panic.
 	klog.SetLogger(zap.New())
 
-	provider, err := testcontainers.ProviderDocker.GetProvider()
-	if err != nil {
-		s.T().Fatal(err)
-	}
-
 	ctx := s.T().Context()
+
+	provider, err := testcontainers.ProviderDocker.GetProvider()
+	require.NoError(s.T(), err)
 
 	// Ensure image is available locally.
 	images, err := provider.ListImages(ctx)
-	if err != nil {
-		s.T().Fatal(err)
-	}
+	require.NoError(s.T(), err)
 
 	if !slices.ContainsFunc(images, func(img testcontainers.ImageInfo) bool {
 		return img.Name == traefikImage
@@ -88,18 +82,14 @@ func (s *GatewayAPIConformanceMergedSuite) SetupSuite() {
 	s.k3sContainer, err = k3s.Run(
 		ctx,
 		k3sImage,
-		k3s.WithManifest("./fixtures/gateway-api-conformance/00-experimental-v1.6.3.yml"),
+		k3s.WithManifest("./fixtures/gateway-api-conformance/00-experimental-v1.7.0.yml"),
 		k3s.WithManifest("./fixtures/gateway-api-conformance/merged/01-rbac.yml"),
 		k3s.WithManifest("./fixtures/gateway-api-conformance/merged/02-traefik.yml"),
 		network.WithNetwork(nil, s.network),
 	)
-	if err != nil {
-		s.T().Fatal(err)
-	}
+	require.NoError(s.T(), err)
 
-	if err = s.k3sContainer.LoadImages(ctx, traefikImage); err != nil {
-		s.T().Fatal(err)
-	}
+	require.NoError(s.T(), s.k3sContainer.LoadImages(ctx, traefikImage))
 
 	exitCode, _, err := s.k3sContainer.Exec(ctx, []string{"kubectl", "wait", "-n", traefikNamespace, traefikDeployment, "--for=condition=Available", "--timeout=30s"})
 	if err != nil || exitCode > 0 {
@@ -107,40 +97,19 @@ func (s *GatewayAPIConformanceMergedSuite) SetupSuite() {
 	}
 
 	kubeConfigYaml, err := s.k3sContainer.GetKubeConfig(ctx)
-	if err != nil {
-		s.T().Fatal(err)
-	}
+	require.NoError(s.T(), err)
 
 	s.restConfig, err = clientcmd.RESTConfigFromKubeConfig(kubeConfigYaml)
-	if err != nil {
-		s.T().Fatalf("Error loading Kubernetes config: %v", err)
-	}
+	require.NoError(s.T(), err)
 
 	s.kubeClient, err = client.New(s.restConfig, client.Options{})
-	if err != nil {
-		s.T().Fatalf("Error initializing Kubernetes client: %v", err)
-	}
+	require.NoError(s.T(), err)
 
 	s.clientSet, err = kclientset.NewForConfig(s.restConfig)
-	if err != nil {
-		s.T().Fatalf("Error initializing Kubernetes REST client: %v", err)
-	}
+	require.NoError(s.T(), err)
 
-	if err = gatev1alpha2.Install(s.kubeClient.Scheme()); err != nil {
-		s.T().Fatal(err)
-	}
-
-	if err = gatev1beta1.Install(s.kubeClient.Scheme()); err != nil {
-		s.T().Fatal(err)
-	}
-
-	if err = gatev1.Install(s.kubeClient.Scheme()); err != nil {
-		s.T().Fatal(err)
-	}
-
-	if err = apiextensionsv1.AddToScheme(s.kubeClient.Scheme()); err != nil {
-		s.T().Fatal(err)
-	}
+	require.NoError(s.T(), gatev1.Install(s.kubeClient.Scheme()))
+	require.NoError(s.T(), apiextensionsv1.AddToScheme(s.kubeClient.Scheme()))
 }
 
 func (s *GatewayAPIConformanceMergedSuite) TearDownSuite() {
@@ -162,9 +131,7 @@ func (s *GatewayAPIConformanceMergedSuite) TearDownSuite() {
 		}
 	}
 
-	if err := s.k3sContainer.Terminate(ctx); err != nil {
-		s.T().Fatal(err)
-	}
+	require.NoError(s.T(), s.k3sContainer.Terminate(ctx))
 
 	s.BaseSuite.TearDownSuite()
 }
@@ -181,10 +148,10 @@ func (s *GatewayAPIConformanceMergedSuite) TestK8sGatewayAPIConformanceMerged() 
 	// They are shortened for a status Traefik will never report to fail before
 	// the test binary timeout, which would discard the whole run and its report.
 	timeoutConfig := config.DefaultTimeoutConfig()
-	timeoutConfig.GatewayMustHaveAddress = 30 * time.Second
-	timeoutConfig.GatewayMustHaveCondition = 30 * time.Second
-	timeoutConfig.GWCMustBeAccepted = 30 * time.Second
-	timeoutConfig.ListenerSetMustHaveCondition = 30 * time.Second
+	timeoutConfig.GatewayMustHaveAddress = 60 * time.Second
+	timeoutConfig.GatewayMustHaveCondition = 60 * time.Second
+	timeoutConfig.GWCMustBeAccepted = 60 * time.Second
+	timeoutConfig.ListenerSetMustHaveCondition = 60 * time.Second
 	timeoutConfig.NamespacesMustBeReady = 60 * time.Second
 
 	cSuite, err := ksuite.NewConformanceTestSuite(ksuite.ConformanceOptions{
@@ -217,19 +184,22 @@ func (s *GatewayAPIConformanceMergedSuite) TestK8sGatewayAPIConformanceMerged() 
 				ksuite.GatewayTLSConformanceProfileName,
 				ksuite.GatewayTCPConformanceProfileName,
 			},
-			// TCPRoute is only supported with the experimental channel enabled,
-			// which is why it is not part of the provider supported features.
 			// GatewayInfrastructure gates GatewayInvalidParametersRef, which a single Traefik instance satisfies.
-			SupportedFeatures: slices.Concat(gateway.SupportedFeatures(), []features.FeatureName{
-				features.SupportTCPRoute,
+			// The Traefik instance runs with the experimentalChannel option enabled.
+			SupportedFeatures: slices.Concat(gateway.SupportedFeatures(true), []features.FeatureName{
 				features.SupportGatewayInfrastructure,
 			}),
 			// The following tests are skipped because they require features that a single Traefik instance
 			// cannot satisfy in merged mode cause they enforce having an operator.
 			SkipTests: []string{
 				tests.HTTPRouteMultipleGateways.ShortName,
+				tests.GRPCRouteMultipleGateways.ShortName,
 				tests.TLSRouteHostnameIntersection.ShortName,
 				tests.GatewayInfrastructureMetadata.ShortName,
+				tests.GatewayFrontendClientCertificateValidation.ShortName,
+				tests.GatewayFrontendClientCertificateValidationInsecureFallback.ShortName,
+				tests.GatewayFrontendInvalidDefaultClientCertificateValidation.ShortName,
+				tests.GatewayInvalidFrontendClientCertificateValidation.ShortName,
 			},
 		},
 	})

@@ -13,6 +13,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	httpmuxer "github.com/traefik/traefik/v3/pkg/muxer/http"
+	"github.com/traefik/traefik/v3/pkg/provider/kubernetes/k8s"
 	"github.com/traefik/traefik/v3/pkg/tls"
 	"github.com/traefik/traefik/v3/pkg/types"
 	netv1 "k8s.io/api/networking/v1"
@@ -39,7 +41,7 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 
 	lb := &dynamic.ServersLoadBalancer{}
 	lb.SetDefaults()
-	conf.HTTP.Services[unavailableServiceName] = &dynamic.Service{LoadBalancer: lb}
+	conf.HTTP.Services[unavailableServiceName] = &dynamic.Service{LoadBalancer: lb, Metadata: newServiceMetadata()}
 
 	for _, k := range slices.Sorted(maps.Keys(mc.Certs)) {
 		cp := mc.Certs[k]
@@ -50,57 +52,54 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 	}
 
 	if mc.DefaultBackend != nil {
-		obs := &dynamic.RouterObservabilityConfig{
-			Metadata: &dynamic.ObservabilityMetadata{
-				Ingress: &dynamic.KubernetesMetadata{
-					Kind:      "Ingress",
-					Namespace: mc.DefaultBackend.Namespace,
-				},
-			},
-		}
-
-		var serversTransportName string
+		var (
+			serversTransportName string
+			backendSources       []dynamic.KubernetesRef
+		)
 		if loc := mc.DefaultBackendLocation; loc != nil {
-			obs.Metadata.Ingress.Name = loc.IngressName
+			backendSources = loc.BackendSources
 			if loc.ServersTransport != nil && loc.ServersTransportName != "" {
 				serversTransportName = loc.ServersTransportName
-				conf.HTTP.ServersTransports[loc.ServersTransportName] = loc.ServersTransport
+				addServersTransport(conf, loc)
 			}
 		}
 
-		defaultBackendSvc := buildService(mc.DefaultBackend, serversTransportName)
-		defaultBackendSvc.Observability = buildServiceObservability(mc.DefaultBackend)
-		conf.HTTP.Services[defaultBackendName] = defaultBackendSvc
+		conf.HTTP.Services[defaultBackendName] = buildService(mc.DefaultBackend, serversTransportName, backendSources...)
 
 		rt := &dynamic.Router{
-			EntryPoints:   p.NonTLSEntryPoints,
-			Rule:          `PathPrefix("/")`,
-			RuleSyntax:    "default",
-			Priority:      math.MinInt32,
-			Service:       defaultBackendName,
-			Observability: obs,
+			EntryPoints: p.NonTLSEntryPoints,
+			Rule:        `PathPrefix("/")`,
+			RuleSyntax:  "default",
+			Priority:    math.MinInt32,
+			Service:     defaultBackendName,
+			Metadata:    newMetadata(),
 		}
 		rtTLS := &dynamic.Router{
-			EntryPoints:   p.TLSEntryPoints,
-			Rule:          `PathPrefix("/")`,
-			RuleSyntax:    "default",
-			Priority:      math.MinInt32,
-			Service:       defaultBackendName,
-			TLS:           &dynamic.RouterTLSConfig{},
-			Observability: obs,
+			EntryPoints: p.TLSEntryPoints,
+			Rule:        `PathPrefix("/")`,
+			RuleSyntax:  "default",
+			Priority:    math.MinInt32,
+			Service:     defaultBackendName,
+			TLS:         &dynamic.RouterTLSConfig{},
+			Metadata:    newMetadata(),
 		}
+
+		registered := p.addNonTLSRouter(conf, defaultBackendName, rt)
+		conf.HTTP.Routers[defaultBackendTLSName] = rtTLS
 
 		// Apply the full middleware stack from the ingress location annotations to
 		// both catch-all routers, so options like enable-cors, custom-headers,
 		// rate-limits, redirects, etc. configured on a "spec.defaultBackend only"
 		// ingress reach its catch-all routers.
 		if loc := mc.DefaultBackendLocation; loc != nil {
-			p.applyMiddlewares(mc, loc, defaultBackendName, rt, conf)
+			rt.Metadata = loc.metadata()
+			rtTLS.Metadata = loc.metadata()
+
+			if registered {
+				p.applyMiddlewares(mc, loc, defaultBackendName, rt, conf)
+			}
 			p.applyMiddlewares(mc, loc, defaultBackendTLSName, rtTLS, conf)
 		}
-
-		conf.HTTP.Routers[defaultBackendName] = rt
-		conf.HTTP.Routers[defaultBackendTLSName] = rtTLS
 	}
 
 	for _, pt := range mc.PassthroughBackends {
@@ -115,13 +114,14 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 			lb.Servers = append(lb.Servers, dynamic.TCPServer{Address: ep.Address})
 		}
 
-		conf.TCP.Services[pt.BackendName] = &dynamic.TCPService{LoadBalancer: lb}
+		addTCPService(conf, pt.BackendName, &dynamic.TCPService{LoadBalancer: lb, Metadata: buildServiceMetadata(backend, pt.BackendSources...)})
 		conf.TCP.Routers[pt.RouterKey] = &dynamic.TCPRouter{
 			EntryPoints: p.TLSEntryPoints,
 			Rule:        fmt.Sprintf("HostSNI(%q)", pt.Hostname),
 			RuleSyntax:  "default",
 			Service:     pt.BackendName,
 			TLS:         &dynamic.RouterTCPTLSConfig{Passthrough: true},
+			Metadata:    newMetadata(pt.Sources...),
 		}
 	}
 
@@ -133,9 +133,7 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 
 		for _, loc := range srv.Locations {
 			if loc.ServersTransport != nil && loc.ServersTransportName != "" {
-				if _, exists := conf.HTTP.ServersTransports[loc.ServersTransportName]; !exists {
-					conf.HTTP.ServersTransports[loc.ServersTransportName] = loc.ServersTransport
-				}
+				addServersTransport(conf, loc)
 			}
 
 			backend, ok := mc.Backends[loc.BackendName]
@@ -145,32 +143,21 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 			}
 
 			primarySvcName := loc.BackendName
-			primarySvc := buildServiceWithLocConfig(backend, loc.ServersTransportName, loc.Config)
-			primarySvc.Observability = buildServiceObservability(backend)
-			conf.HTTP.Services[primarySvcName] = primarySvc
-
-			obs := &dynamic.RouterObservabilityConfig{
-				Metadata: &dynamic.ObservabilityMetadata{
-					Ingress: &dynamic.KubernetesMetadata{
-						Kind:      "Ingress",
-						Namespace: loc.Namespace,
-						Name:      loc.IngressName,
-					},
-				},
-			}
+			primarySvc := buildServiceWithLocConfig(backend, loc.ServersTransportName, loc.Config, loc.BackendSources...)
+			addService(conf, primarySvcName, primarySvc)
 
 			routerSvcName := primarySvcName
 			canarySvcName := primarySvcName + "-canary"
+			var routerSources []dynamic.KubernetesRef
 			if loc.Canary != nil {
 				canaryBackend, ok := mc.Backends[loc.Canary.BackendName]
 				if ok {
 					canaryWRRName := primarySvcName + "-wrr"
 
-					canarySvc := buildServiceWithLocConfig(canaryBackend, loc.ServersTransportName, loc.Config)
-					canarySvc.Observability = buildServiceObservability(canaryBackend)
-					conf.HTTP.Services[canarySvcName] = canarySvc
+					canarySvc := buildServiceWithLocConfig(canaryBackend, loc.ServersTransportName, loc.Config, slices.Concat(loc.BackendSources, loc.Canary.BackendSources)...)
+					addService(conf, canarySvcName, canarySvc)
 
-					conf.HTTP.Services[canaryWRRName] = &dynamic.Service{
+					addService(conf, canaryWRRName, &dynamic.Service{
 						Weighted: &dynamic.WeightedRoundRobin{
 							Sticky: buildSticky(loc.Config, "wrr"),
 							Services: []dynamic.WRRService{
@@ -178,8 +165,10 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 								{Name: canarySvcName, Weight: new(loc.Canary.Weight)},
 							},
 						},
-					}
+						Metadata: newServiceMetadata(slices.Concat(loc.BackendSources, loc.Canary.Sources)...),
+					})
 					routerSvcName = canaryWRRName
+					routerSources = loc.Canary.Sources
 				}
 			}
 
@@ -193,11 +182,11 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 			}
 
 			rt := &dynamic.Router{
-				EntryPoints:   p.NonTLSEntryPoints,
-				Rule:          rule,
-				RuleSyntax:    "default",
-				Service:       routerSvcName,
-				Observability: obs,
+				EntryPoints: p.NonTLSEntryPoints,
+				Rule:        rule,
+				RuleSyntax:  "default",
+				Service:     routerSvcName,
+				Metadata:    loc.metadata(slices.Concat(routerSources, loc.UseRegexSources)...),
 			}
 
 			// TODO: in case we want to add the unavailable service only when it is used this should be done here.
@@ -205,12 +194,12 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 				rt.Service = unavailableServiceName
 			}
 
-			conf.HTTP.Routers[routerKey] = rt
+			registered := p.addNonTLSRouter(conf, routerKey, rt)
 
-			if !loc.Error {
+			if !loc.Error && registered {
 				p.applyMiddlewares(mc, loc, routerKey, rt, conf)
-				applyFromToWwwRedirect(loc, routerKey, rt, obs, conf)
-				applyAppRootRedirect(loc, routerKey, rt, obs, conf)
+				applyFromToWwwRedirect(loc, routerKey, rt, conf)
+				applyAppRootRedirect(loc, routerKey, rt, conf)
 			}
 
 			// An ssl-passthrough host is served over TCP on the TLS entryPoints, so it gets no TLS router at all.
@@ -224,7 +213,7 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 					TLS: &dynamic.RouterTLSConfig{
 						Options: srv.TLSOptionName,
 					},
-					Observability: obs,
+					Metadata: loc.metadata(slices.Concat(routerSources, loc.UseRegexSources)...),
 				}
 
 				if srv.TLSOption != nil {
@@ -239,32 +228,33 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 
 				if !loc.Error {
 					p.applyMiddlewares(mc, loc, routerKey+"-tls", rtTLS, conf)
-					applyFromToWwwRedirect(loc, routerKey+"-tls", rtTLS, obs, conf)
-					applyAppRootRedirect(loc, routerKey+"-tls", rtTLS, obs, conf)
+					applyFromToWwwRedirect(loc, routerKey+"-tls", rtTLS, conf)
+					applyAppRootRedirect(loc, routerKey+"-tls", rtTLS, conf)
 				}
 			}
 
 			if loc.Canary != nil && loc.Canary.RequiresCanaryRouter() {
 				canaryKey := routerKey + "-canary"
 				canaryRouter := &dynamic.Router{
-					EntryPoints:   rt.EntryPoints,
-					Rule:          appendCanaryRule(rule, loc.Canary),
-					RuleSyntax:    rt.RuleSyntax,
-					Service:       canarySvcName,
-					Observability: obs,
+					EntryPoints: rt.EntryPoints,
+					Rule:        appendCanaryRule(rule, loc.Canary),
+					RuleSyntax:  rt.RuleSyntax,
+					Service:     canarySvcName,
+					Metadata:    withRouterSources(rt.Metadata, loc.Canary.Sources...),
 				}
-				conf.HTTP.Routers[canaryKey] = canaryRouter
-				p.applyMiddlewares(mc, loc, canaryKey, canaryRouter, conf)
+				if p.addNonTLSRouter(conf, canaryKey, canaryRouter) {
+					p.applyMiddlewares(mc, loc, canaryKey, canaryRouter, conf)
+				}
 
 				if rtTLS != nil {
 					canaryKeyTLS := canaryKey + "-tls"
 					canaryRouterTLS := &dynamic.Router{
-						EntryPoints:   rtTLS.EntryPoints,
-						Rule:          appendCanaryRule(rule, loc.Canary),
-						RuleSyntax:    rtTLS.RuleSyntax,
-						Service:       canarySvcName,
-						TLS:           rtTLS.TLS,
-						Observability: obs,
+						EntryPoints: rtTLS.EntryPoints,
+						Rule:        appendCanaryRule(rule, loc.Canary),
+						RuleSyntax:  rtTLS.RuleSyntax,
+						Service:     canarySvcName,
+						TLS:         rtTLS.TLS,
+						Metadata:    withRouterSources(rtTLS.Metadata, loc.Canary.Sources...),
 					}
 					conf.HTTP.Routers[canaryKeyTLS] = canaryRouterTLS
 					p.applyMiddlewares(mc, loc, canaryKeyTLS, canaryRouterTLS, conf)
@@ -274,24 +264,25 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 			if loc.Canary != nil && loc.Canary.RequiresNonCanaryRouter() {
 				nonCanaryKey := routerKey + "-non-canary"
 				nonCanaryRouter := &dynamic.Router{
-					EntryPoints:   rt.EntryPoints,
-					Rule:          appendNonCanaryRule(rule, loc.Canary),
-					RuleSyntax:    rt.RuleSyntax,
-					Service:       primarySvcName,
-					Observability: obs,
+					EntryPoints: rt.EntryPoints,
+					Rule:        appendNonCanaryRule(rule, loc.Canary),
+					RuleSyntax:  rt.RuleSyntax,
+					Service:     primarySvcName,
+					Metadata:    withRouterSources(rt.Metadata, loc.Canary.Sources...),
 				}
-				conf.HTTP.Routers[nonCanaryKey] = nonCanaryRouter
-				p.applyMiddlewares(mc, loc, nonCanaryKey, nonCanaryRouter, conf)
+				if p.addNonTLSRouter(conf, nonCanaryKey, nonCanaryRouter) {
+					p.applyMiddlewares(mc, loc, nonCanaryKey, nonCanaryRouter, conf)
+				}
 
 				if rtTLS != nil {
 					nonCanaryKeyTLS := nonCanaryKey + "-tls"
 					nonCanaryRouterTLS := &dynamic.Router{
-						EntryPoints:   rtTLS.EntryPoints,
-						Rule:          appendNonCanaryRule(rule, loc.Canary),
-						RuleSyntax:    rtTLS.RuleSyntax,
-						Service:       primarySvcName,
-						TLS:           rtTLS.TLS,
-						Observability: obs,
+						EntryPoints: rtTLS.EntryPoints,
+						Rule:        appendNonCanaryRule(rule, loc.Canary),
+						RuleSyntax:  rtTLS.RuleSyntax,
+						Service:     primarySvcName,
+						TLS:         rtTLS.TLS,
+						Metadata:    withRouterSources(rtTLS.Metadata, loc.Canary.Sources...),
 					}
 					conf.HTTP.Routers[nonCanaryKeyTLS] = nonCanaryRouterTLS
 					p.applyMiddlewares(mc, loc, nonCanaryKeyTLS, nonCanaryRouterTLS, conf)
@@ -303,22 +294,96 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 	return conf
 }
 
-func buildServiceObservability(b *backend) *dynamic.ServiceObservabilityConfig {
-	if b == nil {
-		return nil
+// addNonTLSRouter registers a router on the non-TLS entryPoints,
+// unless non-TLS routers are disabled.
+func (p *Provider) addNonTLSRouter(conf *dynamic.Configuration, key string, rt *dynamic.Router) bool {
+	if p.DisableNonTLSRouters {
+		return false
 	}
-	return &dynamic.ServiceObservabilityConfig{
-		Metadata: &dynamic.ServiceObservabilityMetadata{
-			Kubernetes: &dynamic.KubernetesServiceMetadata{
-				Namespace: b.Namespace,
-				Name:      b.ServiceName,
-				Port:      b.ServicePort,
-			},
-		},
-	}
+	conf.HTTP.Routers[key] = rt
+	return true
 }
 
-func buildService(backend *backend, serversTransportName string) *dynamic.Service {
+// addService registers the service, and keeps the sources of the service it replaces:
+// the locations of an Ingress sharing a backend share its services.
+func addService(conf *dynamic.Configuration, name string, svc *dynamic.Service) {
+	if existing, ok := conf.HTTP.Services[name]; ok && existing.Metadata != nil {
+		svc.Metadata.Merge(existing.Metadata)
+	}
+
+	conf.HTTP.Services[name] = svc
+}
+
+// addTCPService registers the service, and keeps the sources of the service it replaces:
+// the passthrough hosts sharing a backend share its service.
+func addTCPService(conf *dynamic.Configuration, name string, svc *dynamic.TCPService) {
+	if existing, ok := conf.TCP.Services[name]; ok && existing.Metadata != nil {
+		svc.Metadata.Merge(existing.Metadata)
+	}
+
+	conf.TCP.Services[name] = svc
+}
+
+// addServersTransport registers the serversTransport of the location, which the locations of an Ingress share.
+func addServersTransport(conf *dynamic.Configuration, loc *location) {
+	conf.HTTP.ServersTransports[loc.ServersTransportName] = loc.ServersTransport
+}
+
+// newMetadata returns the metadata of an object built for the resource of the first of the given sources.
+func newMetadata(sources ...dynamic.KubernetesRef) *dynamic.Metadata {
+	if len(sources) == 0 {
+		return &dynamic.Metadata{Kubernetes: &dynamic.KubernetesMetadata{}}
+	}
+
+	return k8s.NewMetadata(sources[0], sources[1:]...)
+}
+
+// newServiceMetadata returns the metadata of a service built for the resource of the first of the given sources.
+func newServiceMetadata(sources ...dynamic.KubernetesRef) *dynamic.ServiceMetadata {
+	if len(sources) == 0 {
+		return &dynamic.ServiceMetadata{Kubernetes: &dynamic.KubernetesServiceMetadata{}}
+	}
+
+	return k8s.NewServiceMetadata(sources[0], sources[1:]...)
+}
+
+// withServiceSources returns a copy of metadata with the given parts of Kubernetes resources, or nil when metadata is nil.
+func withServiceSources(metadata *dynamic.ServiceMetadata, sources ...dynamic.KubernetesRef) *dynamic.ServiceMetadata {
+	if metadata == nil {
+		return nil
+	}
+
+	metadata = metadata.DeepCopy()
+	metadata.Kubernetes.Sources.Add(sources...)
+
+	return metadata
+}
+
+// metadata returns the metadata of an object built from the location, and from the given parts of Kubernetes resources.
+func (l *location) metadata(sources ...dynamic.KubernetesRef) *dynamic.Metadata {
+	return newMetadata(slices.Concat(l.Sources, sources)...)
+}
+
+// withRouterSources returns a copy of metadata with the given parts of Kubernetes resources.
+func withRouterSources(metadata *dynamic.Metadata, sources ...dynamic.KubernetesRef) *dynamic.Metadata {
+	metadata = metadata.DeepCopy()
+	metadata.Kubernetes.Sources.Add(sources...)
+
+	return metadata
+}
+
+func buildServiceMetadata(b *backend, sources ...dynamic.KubernetesRef) *dynamic.ServiceMetadata {
+	// The primary resource is the backend Service, or the Ingress declaring the backend when the Service is missing.
+	metadata := withServiceSources(b.Metadata, sources...)
+	if metadata == nil {
+		metadata = newServiceMetadata(sources...)
+	}
+	metadata.Kubernetes.ServicePort = b.ServicePort
+
+	return metadata
+}
+
+func buildService(backend *backend, serversTransportName string, sources ...dynamic.KubernetesRef) *dynamic.Service {
 	lb := &dynamic.ServersLoadBalancer{}
 	lb.SetDefaults()
 
@@ -326,7 +391,10 @@ func buildService(backend *backend, serversTransportName string) *dynamic.Servic
 		lb.ServersTransport = serversTransportName
 	}
 
-	svc := &dynamic.Service{LoadBalancer: lb}
+	svc := &dynamic.Service{
+		LoadBalancer: lb,
+		Metadata:     buildServiceMetadata(backend, sources...),
+	}
 	for _, ep := range backend.Endpoints {
 		svc.LoadBalancer.Servers = append(svc.LoadBalancer.Servers, dynamic.Server{
 			URL:    fmt.Sprintf("http://%s", ep.Address),
@@ -337,7 +405,7 @@ func buildService(backend *backend, serversTransportName string) *dynamic.Servic
 	return svc
 }
 
-func buildServiceWithLocConfig(backend *backend, serversTransportName string, locCfg IngressConfig) *dynamic.Service {
+func buildServiceWithLocConfig(backend *backend, serversTransportName string, locCfg IngressConfig, sources ...dynamic.KubernetesRef) *dynamic.Service {
 	lb := &dynamic.ServersLoadBalancer{}
 	lb.SetDefaults()
 
@@ -353,7 +421,10 @@ func buildServiceWithLocConfig(backend *backend, serversTransportName string, lo
 	}
 
 	scheme := parseBackendProtocol(ptr.Deref(locCfg.BackendProtocol, "HTTP"))
-	svc := &dynamic.Service{LoadBalancer: lb}
+	svc := &dynamic.Service{
+		LoadBalancer: lb,
+		Metadata:     buildServiceMetadata(backend, sources...),
+	}
 	for _, ep := range backend.Endpoints {
 		svc.LoadBalancer.Servers = append(svc.LoadBalancer.Servers, dynamic.Server{
 			URL:    fmt.Sprintf("%s://%s", scheme, ep.Address),
@@ -401,6 +472,17 @@ func appendNonCanaryRule(rule string, c *canaryConfig) string {
 	return fmt.Sprintf("(%s) && (%s)", rule, strings.Join(rules, " || "))
 }
 
+// appendLimitAllowlistRule restricts rule to the allowlisted client IPs.
+// The ClientIP matcher takes a single IP or CIDR, so each entry gets its own matcher.
+func appendLimitAllowlistRule(rule string, allowlist []string) string {
+	matchers := make([]string, 0, len(allowlist))
+	for _, cidr := range allowlist {
+		matchers = append(matchers, fmt.Sprintf("ClientIP(%q)", cidr))
+	}
+
+	return fmt.Sprintf("(%s) && (%s)", rule, strings.Join(matchers, " || "))
+}
+
 // buildSticky returns a Sticky model if the affinity model is set to "cookie" and nil otherwise.
 // It also appends the given nameSuffix to the cookie name if not empty.
 func buildSticky(cfg IngressConfig, nameSuffix string) *dynamic.Sticky {
@@ -429,10 +511,52 @@ func buildSticky(cfg IngressConfig, nameSuffix string) *dynamic.Sticky {
 }
 
 func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, rt *dynamic.Router, conf *dynamic.Configuration) {
+	p.buildMiddlewareChain(mc, loc, routerKey, rt, conf, true)
+
+	// Every router carrying the location middlewares needs its own limit exemption.
+	p.applyLimitAllowlist(mc, loc, routerKey, rt, conf)
+}
+
+// applyLimitAllowlist adds a router matching the allowlisted client IPs, carrying the
+// same middleware chain as rt without the rate and connection limits. Bypassing the
+// limits with a dedicated router keeps the exemption in the routing layer, and covers
+// limit-connections the same way nginx does by emptying the shared counting key.
+func (p *Provider) applyLimitAllowlist(mc *model, loc *location, routerKey string, rt *dynamic.Router, conf *dynamic.Configuration) {
+	if len(loc.LimitAllowlist) == 0 || !loc.hasLimits() {
+		return
+	}
+
+	allowlistKey := routerKey + "-limit-allowlist"
+	allowlistRouter := &dynamic.Router{
+		EntryPoints:   rt.EntryPoints,
+		Rule:          appendLimitAllowlistRule(rt.Rule, loc.LimitAllowlist),
+		RuleSyntax:    rt.RuleSyntax,
+		Service:       rt.Service,
+		TLS:           rt.TLS,
+		Observability: rt.Observability,
+		Metadata:      rt.Metadata.DeepCopy(),
+	}
+
+	// The rule wrapping makes the allowlist rule longer than the rule it exempts, and
+	// the default priority is the rule length: left implicit, the allowlist router
+	// outranks unrelated routers of the same host and steals their traffic.
+	priority := rt.Priority
+	if priority == 0 {
+		priority = httpmuxer.GetRulePriority(rt.Rule)
+	}
+	allowlistRouter.Priority = priority + 1
+
+	conf.HTTP.Routers[allowlistKey] = allowlistRouter
+
+	p.buildMiddlewareChain(mc, loc, allowlistKey, allowlistRouter, conf, false)
+}
+
+func (p *Provider) buildMiddlewareChain(mc *model, loc *location, routerKey string, rt *dynamic.Router, conf *dynamic.Configuration, withLimits bool) {
 	if loc.SSLRedirectOnly && rt.TLS == nil {
 		name := routerKey + "-redirect-scheme"
 		conf.HTTP.Middlewares[name] = &dynamic.Middleware{
 			RedirectScheme: &dynamic.RedirectScheme{Scheme: "https", ForcePermanentRedirect: true},
+			Metadata:       loc.metadata(),
 		}
 		rt.Middlewares = []string{name}
 	}
@@ -450,9 +574,7 @@ func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, 
 		if e.ErrorBackendName != "" {
 			errorSvcName = "default-backend-" + routerKey
 			if errBackend, ok := mc.Backends[e.ErrorBackendName]; ok {
-				errSvc := buildServiceWithLocConfig(errBackend, "", loc.Config)
-				errSvc.Observability = buildServiceObservability(errBackend)
-				conf.HTTP.Services[errorSvcName] = errSvc
+				conf.HTTP.Services[errorSvcName] = buildServiceWithLocConfig(errBackend, "", loc.Config, loc.Sources...)
 			}
 		}
 		headers := http.Header{
@@ -468,37 +590,38 @@ func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, 
 				Service:      errorSvcName,
 				NginxHeaders: &headers,
 			},
+			Metadata: loc.metadata(),
 		}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	if loc.AppRoot != nil {
 		name := routerKey + "-app-root"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{AppRoot: loc.AppRoot}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{AppRoot: loc.AppRoot, Metadata: loc.metadata(loc.AppRootSources...)}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	if loc.CORS != nil {
 		name := routerKey + "-cors"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{Headers: loc.CORS}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{Headers: loc.CORS, Metadata: loc.metadata()}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	if loc.Redirect != nil {
 		name := routerKey + "-redirect"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{RedirectRegex: loc.Redirect}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{RedirectRegex: loc.Redirect, Metadata: loc.metadata(loc.UseRegexSources...)}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	if loc.BasicAuth != nil {
 		name := routerKey + "-basic-auth"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{BasicAuth: loc.BasicAuth, URNRefs: loc.AuthURNRefs}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{BasicAuth: loc.BasicAuth, URNRefs: loc.AuthURNRefs, Metadata: loc.metadata()}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	if loc.DigestAuth != nil {
 		name := routerKey + "-digest-auth"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{DigestAuth: loc.DigestAuth, URNRefs: loc.AuthURNRefs}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{DigestAuth: loc.DigestAuth, URNRefs: loc.AuthURNRefs, Metadata: loc.metadata()}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
@@ -508,9 +631,15 @@ func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, 
 	if loc.BasicAuth != nil || loc.DigestAuth != nil {
 		if svc, ok := conf.HTTP.Services[rt.Service]; ok {
 			name := rt.Service + "-remove-authorization-header"
-			conf.HTTP.Middlewares[name] = &dynamic.Middleware{
-				Headers: &dynamic.Headers{CustomRequestHeaders: map[string]string{"Authorization": ""}},
+			middleware := &dynamic.Middleware{
+				Headers:  &dynamic.Headers{CustomRequestHeaders: map[string]string{"Authorization": ""}},
+				Metadata: loc.metadata(),
 			}
+
+			if existing, ok := conf.HTTP.Middlewares[name]; ok && existing.Metadata != nil {
+				middleware.Metadata.Merge(existing.Metadata)
+			}
+			conf.HTTP.Middlewares[name] = middleware
 
 			// The TLS and non-TLS routers of a location share the same service.
 			if !slices.Contains(svc.Middlewares, name) {
@@ -521,71 +650,74 @@ func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, 
 
 	if loc.Buffering != nil {
 		name := routerKey + "-buffering"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{Buffering: loc.Buffering}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{Buffering: loc.Buffering, Metadata: loc.metadata()}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	if loc.IPAllowList != nil {
 		name := routerKey + "-allowed-source-range"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{IPAllowList: loc.IPAllowList}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{IPAllowList: loc.IPAllowList, Metadata: loc.metadata()}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	if loc.RewriteTarget != nil {
 		name := routerKey + "-rewrite-target"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{RewriteTarget: loc.RewriteTarget}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{RewriteTarget: loc.RewriteTarget, Metadata: loc.metadata()}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
-	if loc.RateLimitRPM != nil {
-		name := routerKey + "-limit-rpm"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{RateLimit: loc.RateLimitRPM}
-		rt.Middlewares = append(rt.Middlewares, name)
-	}
-	if loc.RateLimitRPS != nil {
-		name := routerKey + "-limit-rps"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{RateLimit: loc.RateLimitRPS}
-		rt.Middlewares = append(rt.Middlewares, name)
-	}
+	if withLimits {
+		if loc.RateLimitRPM != nil {
+			name := routerKey + "-limit-rpm"
+			conf.HTTP.Middlewares[name] = &dynamic.Middleware{RateLimit: loc.RateLimitRPM, Metadata: loc.metadata()}
+			rt.Middlewares = append(rt.Middlewares, name)
+		}
+		if loc.RateLimitRPS != nil {
+			name := routerKey + "-limit-rps"
+			conf.HTTP.Middlewares[name] = &dynamic.Middleware{RateLimit: loc.RateLimitRPS, Metadata: loc.metadata()}
+			rt.Middlewares = append(rt.Middlewares, name)
+		}
 
-	if loc.LimitConnections != nil {
-		name := routerKey + "-limit-connections"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{InFlightReq: loc.LimitConnections}
-		rt.Middlewares = append(rt.Middlewares, name)
+		if loc.LimitConnections != nil {
+			name := routerKey + "-limit-connections"
+			conf.HTTP.Middlewares[name] = &dynamic.Middleware{InFlightReq: loc.LimitConnections, Metadata: loc.metadata()}
+			rt.Middlewares = append(rt.Middlewares, name)
+		}
 	}
 
 	// The middleware is attached to the plaintext router as well, and not only to the TLS one:
 	// it owns the Ssl-Client-* headers, and is what removes the values a client supplied for them.
 	if loc.AuthTLSPassCert != nil {
 		name := routerKey + "-pass-certificate-to-upstream"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{AuthTLSPassCertificateToUpstream: loc.AuthTLSPassCert}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{AuthTLSPassCertificateToUpstream: loc.AuthTLSPassCert, Metadata: loc.metadata(loc.AuthTLSPassCertSources...)}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	if len(loc.ResolvedCustomHeaders) > 0 {
 		name := routerKey + "-custom-headers"
 		conf.HTTP.Middlewares[name] = &dynamic.Middleware{
-			Headers: &dynamic.Headers{CustomResponseHeaders: loc.ResolvedCustomHeaders},
+			Headers:  &dynamic.Headers{CustomResponseHeaders: loc.ResolvedCustomHeaders},
+			Metadata: loc.metadata(),
 		}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	if loc.SnippetAuth != nil {
 		name := routerKey + "-snippet"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{Snippet: loc.SnippetAuth}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{Snippet: loc.SnippetAuth, Metadata: loc.metadata(loc.ServerSnippetSources...)}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	// Apply upstream-vhost after auth so auth-signin uses the original request host.
 	if loc.UpstreamVhost != nil {
 		name := routerKey + "-vhost"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{UpstreamVHost: loc.UpstreamVhost}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{UpstreamVHost: loc.UpstreamVhost, Metadata: loc.metadata()}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
 	if loc.Retry != nil {
 		name := routerKey + "-retry"
-		conf.HTTP.Middlewares[name] = &dynamic.Middleware{Retry: loc.Retry}
+		conf.HTTP.Middlewares[name] = &dynamic.Middleware{Retry: loc.Retry, Metadata: loc.metadata()}
 		rt.Middlewares = append(rt.Middlewares, name)
 	}
 
@@ -601,7 +733,7 @@ func (p *Provider) applyMiddlewares(mc *model, loc *location, routerKey string, 
 	}
 }
 
-func applyFromToWwwRedirect(loc *location, routerKey string, rt *dynamic.Router, obs *dynamic.RouterObservabilityConfig, conf *dynamic.Configuration) {
+func applyFromToWwwRedirect(loc *location, routerKey string, rt *dynamic.Router, conf *dynamic.Configuration) {
 	if loc.FromToWwwRedirect == nil {
 		return
 	}
@@ -616,6 +748,7 @@ func applyFromToWwwRedirect(loc *location, routerKey string, rt *dynamic.Router,
 			Replacement: fmt.Sprintf("$1://%s$2/$3", f.TargetHostname),
 			StatusCode:  new(http.StatusPermanentRedirect),
 		},
+		Metadata: loc.metadata(),
 	}
 
 	// The redirect router does not carry the location middlewares (auth included),
@@ -628,13 +761,14 @@ func applyFromToWwwRedirect(loc *location, routerKey string, rt *dynamic.Router,
 		Middlewares:   []string{mwName},
 		Service:       unavailableServiceName,
 		TLS:           rt.TLS,
-		Observability: obs,
+		Observability: rt.Observability,
+		Metadata:      rt.Metadata.DeepCopy(),
 	}
 }
 
 // applyAppRootRedirect registers the extra router matching "/" for the app-root
 // middleware. The middleware itself is registered by applyMiddlewares.
-func applyAppRootRedirect(loc *location, routerKey string, rt *dynamic.Router, obs *dynamic.RouterObservabilityConfig, conf *dynamic.Configuration) {
+func applyAppRootRedirect(loc *location, routerKey string, rt *dynamic.Router, conf *dynamic.Configuration) {
 	if loc.AppRoot == nil || loc.AppRootExtraRouterRule == "" {
 		return
 	}
@@ -649,7 +783,8 @@ func applyAppRootRedirect(loc *location, routerKey string, rt *dynamic.Router, o
 		Middlewares:   []string{routerKey + "-app-root"},
 		Service:       unavailableServiceName,
 		TLS:           rt.TLS,
-		Observability: obs,
+		Observability: rt.Observability,
+		Metadata:      rt.Metadata.DeepCopy(),
 	}
 }
 
@@ -715,13 +850,13 @@ func (p *Provider) addAuthTLSErrorRouters(ctx context.Context, mc *model, srv *s
 		routerKey += "-" + srv.Hostname
 		routerKeyTLS += "-" + srv.Hostname
 	}
-	conf.HTTP.Routers[routerKey] = &dynamic.Router{
+	p.addNonTLSRouter(conf, routerKey, &dynamic.Router{
 		EntryPoints: p.NonTLSEntryPoints,
 		Rule:        rule,
 		RuleSyntax:  "default",
 		Priority:    priority,
 		Service:     forbiddenServiceName,
-	}
+	})
 	conf.HTTP.Routers[routerKeyTLS] = &dynamic.Router{
 		EntryPoints: p.TLSEntryPoints,
 		Rule:        rule,
