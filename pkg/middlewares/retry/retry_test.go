@@ -358,6 +358,63 @@ func TestRetryContextDone(t *testing.T) {
 	}
 }
 
+func TestRetryContextCanceledDuringBackoff(t *testing.T) {
+	testCases := []struct {
+		desc            string
+		config          dynamic.Retry
+		writeStatusCode int
+		wantStatusCode  int
+	}{
+		{
+			desc:            "canceled after a retriable status code was suppressed",
+			config:          dynamic.Retry{Attempts: 3, InitialInterval: ptypes.Duration(time.Hour), Status: []string{"503"}},
+			writeStatusCode: http.StatusServiceUnavailable,
+			wantStatusCode:  http.StatusServiceUnavailable,
+		},
+		{
+			desc:           "canceled after the next handler returned without writing",
+			config:         dynamic.Retry{Attempts: 3, InitialInterval: ptypes.Duration(time.Hour)},
+			wantStatusCode: http.StatusBadGateway,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+
+			var callCount int
+			next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				callCount++
+
+				if test.writeStatusCode != 0 {
+					// The context is still live here, so this response is
+					// suppressed in favor of a retry.
+					rw.WriteHeader(test.writeStatusCode)
+				}
+
+				// Canceling now stops the back-off before another attempt
+				// can write a response.
+				cancel()
+			})
+
+			retryListener := &countingRetryListener{}
+			retry, err := New(t.Context(), WrapHandler(next), test.config, retryListener, "traefikTest")
+			require.NoError(t, err)
+
+			recorder := httptest.NewRecorder()
+			retry.ServeHTTP(recorder, testhelpers.MustNewRequest(http.MethodGet, "http://test", http.NoBody).WithContext(ctx))
+
+			assert.Equal(t, test.wantStatusCode, recorder.Code)
+			assert.Equal(t, http.StatusText(test.wantStatusCode)+"\n", recorder.Body.String())
+			assert.Equal(t, 1, callCount)
+			assert.Equal(t, 0, retryListener.timesCalled)
+		})
+	}
+}
+
 func TestRetryWithFlush(t *testing.T) {
 	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		rw.WriteHeader(http.StatusOK)

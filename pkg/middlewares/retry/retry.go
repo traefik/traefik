@@ -189,6 +189,7 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	tracer := tracing.TracerFromContext(initialCtx)
 
 	var currentSpan trace.Span
+	var lastRetryResponseWriter *responseWriter
 	operation := func() error {
 		if tracer != nil && observability.DetailedTracingEnabled(req.Context()) {
 			if currentSpan != nil {
@@ -219,6 +220,7 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		}
 
 		retryResponseWriter := newResponseWriter(req.Context(), rw, statusCodes, start, r.timeout, r.disableRetryOnNetworkError)
+		lastRetryResponseWriter = retryResponseWriter
 
 		retryReq := req
 		if !r.disableRetryOnNetworkError {
@@ -249,6 +251,17 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	err := backoff.RetryNotify(operation, backOff, notify)
 	if err != nil {
 		logger.Debug().Err(err).Msg("Final retry attempt failed")
+
+		// The back-off stopped before a response was written (for example, the
+		// request context was canceled after a retriable response had been
+		// suppressed), so write a response instead of returning and letting the
+		// server send an implicit 200.
+		statusCode := http.StatusBadGateway
+		if lastRetryResponseWriter != nil && lastRetryResponseWriter.suppressedCode != 0 {
+			statusCode = lastRetryResponseWriter.suppressedCode
+		}
+
+		http.Error(rw, http.StatusText(statusCode), statusCode)
 	}
 
 	if currentSpan != nil {
@@ -290,6 +303,7 @@ type responseWriter struct {
 	ctx            context.Context
 	responseWriter http.ResponseWriter
 	headers        http.Header
+	suppressedCode int
 
 	disableRetryOnNetworkError bool
 	statusCodeRange            types.HTTPCodeRanges
@@ -338,6 +352,7 @@ func (r *responseWriter) WriteHeader(code int) {
 	// proxy (e.g. an auth middleware returning 401) must flow through to the client.
 	if canRetry && !r.disableRetryOnNetworkError && r.proxyReached.Load() && !r.wroteRequest.Load() {
 		r.shouldNotWrite = true
+		r.suppressedCode = code
 		return
 	}
 
@@ -357,6 +372,7 @@ func (r *responseWriter) WriteHeader(code int) {
 	}
 
 	if r.shouldNotWrite {
+		r.suppressedCode = code
 		return
 	}
 
