@@ -429,49 +429,6 @@ func (p *Provider) BuildConfiguration(ctx context.Context, client *Client) *dyna
 			})
 		}
 
-		var cipherSuites []string
-		if serversTransport.Spec.CipherSuites != nil {
-			for _, cipher := range serversTransport.Spec.CipherSuites {
-				if _, exists := tls.CipherSuites[cipher]; exists {
-					cipherSuites = append(cipherSuites, cipher)
-				} else {
-					logger.Error().Msgf("cipher suite not supported: %s, falling back to default CipherSuite.", cipher)
-					cipherSuites = nil
-					break
-				}
-			}
-		}
-
-		var minVersion string
-		var minVersionID uint16
-		if serversTransport.Spec.MinVersion != "" {
-			if id, exists := tls.MinVersion[serversTransport.Spec.MinVersion]; exists {
-				minVersion = serversTransport.Spec.MinVersion
-				minVersionID = id
-			} else {
-				logger.Error().Msgf("invalid TLS minimum version: %s", serversTransport.Spec.MinVersion)
-			}
-		}
-
-		var maxVersion string
-		var maxVersionID uint16
-		if serversTransport.Spec.MaxVersion != "" {
-			if id, exists := tls.MaxVersion[serversTransport.Spec.MaxVersion]; exists {
-				maxVersion = serversTransport.Spec.MaxVersion
-				maxVersionID = id
-			} else {
-				logger.Error().Msgf("invalid TLS maximum version: %s", serversTransport.Spec.MaxVersion)
-			}
-		}
-
-		if serversTransport.Spec.MinVersion != "" && serversTransport.Spec.MaxVersion != "" {
-			if minVersionID >= maxVersionID {
-				log.Error().Msgf("CipherSuite MinVersion, %s, above or equal to the MaxVersion, %s. Falling back to default MaxVersion and MinVersion", serversTransport.Spec.MinVersion, serversTransport.Spec.MaxVersion)
-				minVersion = "VersionTLS12"
-				maxVersion = ""
-			}
-		}
-
 		forwardingTimeout := &dynamic.ForwardingTimeouts{}
 		forwardingTimeout.SetDefaults()
 
@@ -532,9 +489,10 @@ func (p *Provider) BuildConfiguration(ctx context.Context, client *Client) *dyna
 			InsecureSkipVerify:  serversTransport.Spec.InsecureSkipVerify,
 			RootCAs:             rootCAs,
 			Certificates:        certs,
-			CipherSuites:        cipherSuites,
-			MinVersion:          minVersion,
-			MaxVersion:          maxVersion,
+			CipherSuites:        serversTransport.Spec.CipherSuites,
+			MinVersion:          serversTransport.Spec.MinVersion,
+			MaxVersion:          serversTransport.Spec.MaxVersion,
+			CurvePreferences:    serversTransport.Spec.CurvePreferences,
 			DisableHTTP2:        serversTransport.Spec.DisableHTTP2,
 			MaxIdleConnsPerHost: serversTransport.Spec.MaxIdleConnsPerHost,
 			ForwardingTimeouts:  forwardingTimeout,
@@ -651,6 +609,10 @@ func (p *Provider) BuildConfiguration(ctx context.Context, client *Client) *dyna
 				RootCAs:            rootCAs,
 				Certificates:       certs,
 				PeerCertURI:        serversTransportTCP.Spec.TLS.PeerCertURI,
+				CipherSuites:       serversTransportTCP.Spec.TLS.CipherSuites,
+				MinVersion:         serversTransportTCP.Spec.TLS.MinVersion,
+				MaxVersion:         serversTransportTCP.Spec.TLS.MaxVersion,
+				CurvePreferences:   serversTransportTCP.Spec.TLS.CurvePreferences,
 			}
 
 			tcpServerTransport.TLS.Spiffe = serversTransportTCP.Spec.TLS.Spiffe

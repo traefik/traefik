@@ -46,6 +46,8 @@ type ServersTransportSpec struct {
 	MinVersion string `json:"minVersion,omitempty"`
 	// MaxVersion defines the maximum TLS version to use when contacting backend servers.
 	MaxVersion string `json:"maxVersion,omitempty"`
+	// CurvePreferences defines the key exchanges to offer when contacting backend servers.
+	CurvePreferences []string `json:"curvePreferences,omitempty"`
 	// MaxIdleConnsPerHost controls the maximum idle (keep-alive) to keep per-host.
 	// +kubebuilder:validation:Minimum=-1
 	MaxIdleConnsPerHost int `json:"maxIdleConnsPerHost,omitempty"`

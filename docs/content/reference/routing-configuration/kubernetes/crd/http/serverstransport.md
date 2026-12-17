@@ -78,6 +78,7 @@ spec:
 | <a id="opt-serverstransport-cipherSuites" href="#opt-serverstransport-cipherSuites" title="#opt-serverstransport-cipherSuites">`serverstransport.`<br />`cipherSuites`</a> | Defines the cipher suites to use when contacting backend servers. | []      | No |
 | <a id="opt-serverstransport-minVersion" href="#opt-serverstransport-minVersion" title="#opt-serverstransport-minVersion">`serverstransport.`<br />`minVersion`</a> | Defines the minimum TLS version to use when contacting backend servers. | ""      | No |
 | <a id="opt-serverstransport-maxVersion" href="#opt-serverstransport-maxVersion" title="#opt-serverstransport-maxVersion">`serverstransport.`<br />`maxVersion`</a> | Defines the maximum TLS version to use when contacting backend servers. | ""      | No |
+| <a id="opt-serverstransport-curvePreferences" href="#opt-serverstransport-curvePreferences" title="#opt-serverstransport-curvePreferences">`serverstransport.`<br />`curvePreferences`</a> | Defines the key exchanges to offer when contacting backend servers, with the same values as the [TLS options `curvePreferences`](../../../http/tls/tls-options.md#curve-preferences).<br />The connections to a server that supports none of the listed key exchanges fail.<br />To only allow post-quantum key exchanges, also set `minVersion` to `VersionTLS13`. Otherwise, Traefik logs a warning. |  | No |
 
 !!! note "CA Secret"
     The CA secret must contain a base64 encoded certificate under either a tls.ca or a ca.crt key.

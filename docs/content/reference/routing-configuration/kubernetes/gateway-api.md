@@ -263,6 +263,58 @@ spec:
     `Gateway` resources with HTTPS listeners on the same port must declare the same validation, or none.
     Otherwise, the oldest `Gateway` keeps the port, and the HTTPS listeners of the newer ones on that port are reported as `Conflicted` with the `FrontendValidationConflict` reason.
 
+### Listener TLS Options
+
+The TLS settings of an HTTPS or TLS listener in `Terminate` mode can be configured with its `tls.options` field (`spec.listeners[].tls.options`).
+
+| Option                             | Description                                                                 |
+|------------------------------------|-----------------------------------------------------------------------------|
+| <a id="opt-traefik-iotls-min-version" href="#opt-traefik-iotls-min-version" title="#opt-traefik-iotls-min-version">`traefik.io/tls-min-version`</a> | Minimum TLS version accepted from the clients.                              |
+| <a id="opt-traefik-iotls-max-version" href="#opt-traefik-iotls-max-version" title="#opt-traefik-iotls-max-version">`traefik.io/tls-max-version`</a> | Maximum TLS version accepted from the clients.                              |
+| <a id="opt-traefik-iotls-cipher-suites" href="#opt-traefik-iotls-cipher-suites" title="#opt-traefik-iotls-cipher-suites">`traefik.io/tls-cipher-suites`</a> | Comma-separated list of the cipher suites to use.                           |
+| <a id="opt-traefik-iotls-curve-preferences" href="#opt-traefik-iotls-curve-preferences" title="#opt-traefik-iotls-curve-preferences">`traefik.io/tls-curve-preferences`</a> | Comma-separated list of the key exchanges to accept, in order of preference. |
+| <a id="opt-traefik-iotls-sni-strict" href="#opt-traefik-iotls-sni-strict" title="#opt-traefik-iotls-sni-strict">`traefik.io/tls-sni-strict`</a> | When `true`, rejects the connections with no certificate matching the server name. |
+
+The values are the same as the ones of the [TLS options](../http/tls/tls-options.md) `minVersion`, `maxVersion`, `cipherSuites`, `curvePreferences`, and `sniStrict`.
+The settings that the listener does not set keep the Traefik defaults,
+the `default` TLS options are not applied to it.
+
+A listener with an invalid value, or with any other `traefik.io/` option, is not accepted:
+its `Accepted` condition is `False` with the `InvalidTLSConfiguration` reason, and a message naming the faulty option.
+The options of the other implementations are ignored.
+
+```yaml
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: my-gateway
+  namespace: default
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls:
+        certificateRefs:
+          - name: example-com-tls
+        options:
+          traefik.io/tls-min-version: VersionTLS13
+          traefik.io/tls-curve-preferences: X25519MLKEM768
+```
+
+!!! info "Post-Quantum Warning"
+
+    Traefik logs a [warning](../../../migrate/v3.md#post-quantum-warning) for the HTTPS listeners that do not only allow TLS 1.3 and post-quantum key exchanges.
+    To remove it, set `traefik.io/tls-min-version` to `VersionTLS13`, and only list post-quantum key exchanges in `traefik.io/tls-curve-preferences`, as in the example above.
+    The clients that do not support them are then refused.
+
+!!! warning "Gateways sharing an entry point"
+
+    HTTPS listeners of different `Gateway` resources with overlapping hostnames on the same port must declare the same TLS options.
+    Otherwise, the listeners of the oldest `Gateway` are kept, and the ones of the newer `Gateway` resources are reported as `Conflicted` with the `TLSOptionsConflict` reason.
+
 ### Listener Filters
 
 The `filters` field on an HTTP or HTTPS listener (`spec.listeners[].filters`) defines pre-routing filters, as defined by [GEP-5224](https://gateway-api.sigs.k8s.io/geps/gep-5224/).
@@ -1090,5 +1142,46 @@ spec:
       port: 80
 
 ```
+
+## Backend TLS Options
+
+The TLS settings of the connections to a backend can be configured with the `options` of its `BackendTLSPolicy`.
+
+| Option                             | Description                                                    |
+|------------------------------------|----------------------------------------------------------------|
+| <a id="opt-traefik-iotls-min-version-2" href="#opt-traefik-iotls-min-version-2" title="#opt-traefik-iotls-min-version-2">`traefik.io/tls-min-version`</a> | Minimum TLS version to use when contacting the backend.        |
+| <a id="opt-traefik-iotls-max-version-2" href="#opt-traefik-iotls-max-version-2" title="#opt-traefik-iotls-max-version-2">`traefik.io/tls-max-version`</a> | Maximum TLS version to use when contacting the backend.        |
+| <a id="opt-traefik-iotls-cipher-suites-2" href="#opt-traefik-iotls-cipher-suites-2" title="#opt-traefik-iotls-cipher-suites-2">`traefik.io/tls-cipher-suites`</a> | Comma-separated list of the cipher suites to use.              |
+| <a id="opt-traefik-iotls-curve-preferences-2" href="#opt-traefik-iotls-curve-preferences-2" title="#opt-traefik-iotls-curve-preferences-2">`traefik.io/tls-curve-preferences`</a> | Comma-separated list of the key exchanges to offer.            |
+
+The values are the same as the ones of the [ServersTransport](../http/load-balancing/serverstransport.md) options `minVersion`, `maxVersion`, `cipherSuites`, and `curvePreferences`.
+
+A `BackendTLSPolicy` with an invalid value, or with any other `traefik.io/` option, is not accepted, and the routes to its backend are not served.
+The options of the other implementations are ignored.
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: myservice
+  namespace: default
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: myservice
+  validation:
+    hostname: myservice.example.com
+    wellKnownCACertificates: System
+  options:
+    traefik.io/tls-min-version: VersionTLS13
+    traefik.io/tls-curve-preferences: X25519MLKEM768
+```
+
+!!! info "Post-Quantum Warning"
+
+    Traefik logs a [warning](../../../migrate/v3.md#post-quantum-warning) for the backends of a `BackendTLSPolicy` that does not only allow TLS 1.3 and post-quantum key exchanges.
+    To remove it, set `traefik.io/tls-min-version` to `VersionTLS13`, and only list post-quantum key exchanges in `traefik.io/tls-curve-preferences`, as in the example above.
+    The backends that do not support them are then refused.
 
 {% include-markdown "includes/traefik-for-business-applications.md" %}

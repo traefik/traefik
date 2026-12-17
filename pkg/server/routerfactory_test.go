@@ -51,7 +51,7 @@ func TestReuseService(t *testing.T) {
 		),
 	)
 
-	transportManager := service.NewTransportManager(nil)
+	transportManager := service.NewTransportManager(nil, false)
 	transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {}})
 
 	managerFactory := service.NewManagerFactory(staticConfig, nil, nil, transportManager, proxyBuilderMock{}, nil, nil)
@@ -177,7 +177,7 @@ func TestServerResponseEmptyBackend(t *testing.T) {
 				},
 			}
 
-			transportManager := service.NewTransportManager(nil)
+			transportManager := service.NewTransportManager(nil, false)
 			transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {}})
 
 			managerFactory := service.NewManagerFactory(staticConfig, nil, nil, transportManager, proxyBuilderMock{}, nil, nil)
@@ -223,7 +223,7 @@ func TestInternalServices(t *testing.T) {
 		),
 	)
 
-	transportManager := service.NewTransportManager(nil)
+	transportManager := service.NewTransportManager(nil, false)
 	transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {}})
 
 	managerFactory := service.NewManagerFactory(staticConfig, nil, nil, transportManager, nil, nil, nil)
@@ -272,7 +272,7 @@ func TestRecursionService(t *testing.T) {
 		),
 	)
 
-	transportManager := service.NewTransportManager(nil)
+	transportManager := service.NewTransportManager(nil, false)
 	transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {}})
 
 	tlsManager := tls.NewManager(nil)
