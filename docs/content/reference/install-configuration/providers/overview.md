@@ -68,6 +68,7 @@ Below is the list of the currently supported providers in Traefik.
 | <a id="opt-ZooKeeper" href="#opt-ZooKeeper" title="#opt-ZooKeeper">[ZooKeeper](./kv/zk.md)</a> | KV           | KV                   | `zookeeper`         |
 | <a id="opt-Redis" href="#opt-Redis" title="#opt-Redis">[Redis](./kv/redis.md)</a> | KV           | KV                   | `redis`             |
 | <a id="opt-HTTP" href="#opt-HTTP" title="#opt-HTTP">[HTTP](./others/http.md)</a> | Manual       | JSON/YAML format          | `http`              |
+| <a id="opt-REST" href="#opt-REST" title="#opt-REST">[REST](./others/rest.md)</a> | Manual       | JSON format          | `rest`              |
 
 !!! info "More Providers"
 
