@@ -40,10 +40,11 @@ The same ordering problem is discussed in [golang/go#77947](https://github.com/g
 
 ## Mitigation
 
-Traefik Proxy has no per-entry point option that suppresses only `SETTINGS_NO_RFC7540_PRIORITIES` while retaining HTTP/2, and it keeps the current default of advertising the setting.
+Traefik Proxy has no entry point option that suppresses only `SETTINGS_NO_RFC7540_PRIORITIES` while retaining HTTP/2, and it keeps the current default of advertising the setting.
 Suppressing only this advertisement requires an upstream change in Go.
 The `DisableClientPriority` field on Go's `http.Server` controls how the server schedules streams and does not suppress the setting.
 
 If the intermediary is outside your control, configure the affected hostname to negotiate HTTP/1.1 while the intermediary issue is investigated.
 You can restrict the ALPN protocols with the [`alpnProtocols`](../routing-configuration/http/tls/tls-options.md#alpn-protocols) TLS option.
-The reproduction in the original report only identifies the tested proxy behavior; other reports of `net::ERR_HTTP2_PROTOCOL_ERROR` require their own client-side evidence.
+This page covers one HTTP/2 interoperability issue between a browser and an intermediary.
+If the symptoms differ, use client-side diagnostics to identify the cause of `net::ERR_HTTP2_PROTOCOL_ERROR`.

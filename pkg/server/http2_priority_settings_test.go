@@ -52,7 +52,7 @@ func TestHTTP2LatePrioritySettingDocumentation(t *testing.T) {
 		"0x9",
 		"first SETTINGS frame",
 		"access log",
-		"no per-entry point option",
+		"no entry point option",
 		"upstream change in Go",
 		"HTTP/1.1",
 	} {
