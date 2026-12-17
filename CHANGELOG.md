@@ -1,3 +1,11 @@
+## [v2.11.67](https://github.com/traefik/traefik/tree/v2.11.67) (2026-12-17)
+[All Commits](https://github.com/traefik/traefik/compare/v2.11.66...v2.11.67)
+
+**Bug fixes:**
+- **[acme]** Bump github.com/go-acme/lego/v5 to v5.10.3 ([#14549](https://github.com/traefik/traefik/pull/14549) @rtribotte)
+- **[docker]** Bump github.com/docker/cli to v29.10.2 ([#14514](https://github.com/traefik/traefik/pull/14514) @jnoordsij)
+- **[tls, server, tcp]** Apply the entryPoint readTimeout to the TLS handshake of TCP routers ([#14431](https://github.com/traefik/traefik/pull/14431) @rtribotte)
+
 ## [v3.7.22](https://github.com/traefik/traefik/tree/v3.7.22) (2026-12-10)
 [All Commits](https://github.com/traefik/traefik/compare/v3.7.21...v3.7.22)
 
