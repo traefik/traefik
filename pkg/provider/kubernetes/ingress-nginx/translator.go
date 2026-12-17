@@ -13,6 +13,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	"github.com/traefik/traefik/v3/pkg/muxer"
 	httpmuxer "github.com/traefik/traefik/v3/pkg/muxer/http"
 	"github.com/traefik/traefik/v3/pkg/provider/kubernetes/k8s"
 	"github.com/traefik/traefik/v3/pkg/tls"
@@ -125,6 +126,8 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 		}
 	}
 
+	wildcardHosts := modelWildcardHosts(mc)
+
 	for _, srv := range mc.Servers {
 		if srv.AuthTLSError != "" {
 			p.addAuthTLSErrorRouters(ctx, mc, srv, conf)
@@ -173,6 +176,7 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 			}
 
 			rule := buildRule(srv.Hostname, loc)
+			priority := exactHostPriority(srv.Hostname, rule, wildcardHosts)
 
 			var routerKey string
 			if loc.IsIngressDefaultBackend {
@@ -185,6 +189,7 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 				EntryPoints: p.NonTLSEntryPoints,
 				Rule:        rule,
 				RuleSyntax:  "default",
+				Priority:    priority,
 				Service:     routerSvcName,
 				Metadata:    loc.metadata(slices.Concat(routerSources, loc.UseRegexSources)...),
 			}
@@ -209,6 +214,7 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 					EntryPoints: p.TLSEntryPoints,
 					Rule:        rule,
 					RuleSyntax:  "default",
+					Priority:    priority,
 					Service:     routerSvcName,
 					TLS: &dynamic.RouterTLSConfig{
 						Options: srv.TLSOptionName,
@@ -233,12 +239,18 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 				}
 			}
 
+			derivedPriority := priority
+			if derivedPriority != 0 {
+				derivedPriority++
+			}
+
 			if loc.Canary != nil && loc.Canary.RequiresCanaryRouter() {
 				canaryKey := routerKey + "-canary"
 				canaryRouter := &dynamic.Router{
 					EntryPoints: rt.EntryPoints,
 					Rule:        appendCanaryRule(rule, loc.Canary),
 					RuleSyntax:  rt.RuleSyntax,
+					Priority:    derivedPriority,
 					Service:     canarySvcName,
 					Metadata:    withRouterSources(rt.Metadata, loc.Canary.Sources...),
 				}
@@ -252,6 +264,7 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 						EntryPoints: rtTLS.EntryPoints,
 						Rule:        appendCanaryRule(rule, loc.Canary),
 						RuleSyntax:  rtTLS.RuleSyntax,
+						Priority:    derivedPriority,
 						Service:     canarySvcName,
 						TLS:         rtTLS.TLS,
 						Metadata:    withRouterSources(rtTLS.Metadata, loc.Canary.Sources...),
@@ -267,6 +280,7 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 					EntryPoints: rt.EntryPoints,
 					Rule:        appendNonCanaryRule(rule, loc.Canary),
 					RuleSyntax:  rt.RuleSyntax,
+					Priority:    derivedPriority,
 					Service:     primarySvcName,
 					Metadata:    withRouterSources(rt.Metadata, loc.Canary.Sources...),
 				}
@@ -280,6 +294,7 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 						EntryPoints: rtTLS.EntryPoints,
 						Rule:        appendNonCanaryRule(rule, loc.Canary),
 						RuleSyntax:  rtTLS.RuleSyntax,
+						Priority:    derivedPriority,
 						Service:     primarySvcName,
 						TLS:         rtTLS.TLS,
 						Metadata:    withRouterSources(rtTLS.Metadata, loc.Canary.Sources...),
@@ -899,6 +914,46 @@ func buildHostRule(host string, aliases []string) string {
 	}
 
 	return hostRules[0]
+}
+
+// wildcardHostPriorityOffset is larger than any rule length, so the routers of an exact host outrank the routers of a wildcard host covering it whatever the length of their rules.
+const wildcardHostPriorityOffset = 1 << 20
+
+// exactHostPriority returns the priority of a router of an exact host that a wildcard host covers.
+// ingress-nginx selects the server block by name before looking at its locations, so an exact host must win over every wildcard host covering it.
+func exactHostPriority(host, rule string, wildcardHosts []string) int {
+	if host == "" || strings.Contains(host, "*") || !hostCoveredByWildcard(host, wildcardHosts) {
+		return 0
+	}
+
+	return httpmuxer.GetRulePriority(rule) + wildcardHostPriorityOffset
+}
+
+func hostCoveredByWildcard(host string, wildcardHosts []string) bool {
+	return slices.ContainsFunc(wildcardHosts, func(wildcard string) bool {
+		return wildcard == "*" || muxer.DomainMatchHostExpression(host, wildcard)
+	})
+}
+
+// modelWildcardHosts returns the wildcard host expressions of the servers and of their aliases.
+func modelWildcardHosts(mc *model) []string {
+	var hosts []string
+	for _, srv := range mc.Servers {
+		if strings.Contains(srv.Hostname, "*") {
+			hosts = append(hosts, srv.Hostname)
+		}
+
+		for _, loc := range srv.Locations {
+			for _, alias := range loc.Aliases {
+				if strings.Contains(alias, "*") {
+					hosts = append(hosts, alias)
+				}
+			}
+		}
+	}
+
+	slices.Sort(hosts)
+	return slices.Compact(hosts)
 }
 
 func buildRule(host string, loc *location) string {
