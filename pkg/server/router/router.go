@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/containous/alice"
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/config/runtime"
@@ -49,6 +50,7 @@ type Manager struct {
 	tlsManager          *tls.Manager
 	parser              httpmuxer.SyntaxParser
 	providersPrecedence []string
+	configuredProviders map[string]struct{}
 }
 
 // NewManager creates a new Manager.
@@ -69,7 +71,76 @@ func NewManager(conf *runtime.Configuration,
 		tlsManager:          tlsManager,
 		parser:              parser,
 		providersPrecedence: providersPrecedence,
+		configuredProviders: configuredProviders(conf),
 	}
+}
+
+func configuredProviders(conf *runtime.Configuration) map[string]struct{} {
+	providers := make(map[string]struct{})
+	if conf == nil {
+		return providers
+	}
+
+	add := func(name string) {
+		if _, pvd, ok := strings.Cut(name, "@"); ok {
+			providers[pvd] = struct{}{}
+		}
+	}
+
+	for name := range conf.Routers {
+		add(name)
+	}
+	for name := range conf.Middlewares {
+		add(name)
+	}
+	for name := range conf.Services {
+		add(name)
+	}
+	for name := range conf.Models {
+		add(name)
+	}
+	for name := range conf.TCPRouters {
+		add(name)
+	}
+	for name := range conf.TCPMiddlewares {
+		add(name)
+	}
+	for name := range conf.TCPServices {
+		add(name)
+	}
+	for name := range conf.UDPRouters {
+		add(name)
+	}
+	for name := range conf.UDPServices {
+		add(name)
+	}
+
+	return providers
+}
+
+func (m *Manager) isPendingMiddlewareError(err error) bool {
+	var notFound *middleware.MiddlewareNotFoundError
+	if !errors.As(err, &notFound) {
+		return false
+	}
+
+	_, pvd, ok := strings.Cut(notFound.Name, "@")
+	if !ok || pvd == "internal" {
+		return false
+	}
+
+	_, providerConfigured := m.configuredProviders[pvd]
+	return !providerConfigured
+}
+
+func (m *Manager) addRouterError(logger zerolog.Logger, router *runtime.RouterInfo, err error) {
+	router.AddError(err, true)
+	if m.isPendingMiddlewareError(err) {
+		logger.Debug().Err(err).Msg("Waiting for the provider configuration defining the middleware")
+		return
+	}
+
+	logger.Error().Err(err).Send()
 }
 
 // ParseRouterTree sets up router tree and validates router configuration.
@@ -268,8 +339,7 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, entryPointName str
 
 		handler, err := m.buildRouterHandler(ctxRouter, entryPointName, routerName, routerConfig)
 		if err != nil {
-			routerConfig.AddError(err, true)
-			logger.Error().Err(err).Send()
+			m.addRouterError(logger, routerConfig, err)
 			continue
 		}
 
@@ -511,6 +581,8 @@ func (m *Manager) buildChildRoutersMuxer(ctx context.Context, entryPointName str
 	childMuxer.SetDefaultHandler(http.NotFoundHandler())
 
 	childCount := 0
+	pendingChildCount := 0
+	var pendingChildErr error
 	for _, childName := range childRefs {
 		childRouter, exists := m.conf.Routers[childName]
 		if !exists {
@@ -533,8 +605,11 @@ func (m *Manager) buildChildRoutersMuxer(ctx context.Context, entryPointName str
 		// Build the child router handler.
 		childHandler, err := m.buildRouterHandler(ctxChild, entryPointName, childName, childRouter)
 		if err != nil {
-			childRouter.AddError(err, true)
-			logger.Error().Err(err).Send()
+			m.addRouterError(logger, childRouter, err)
+			if m.isPendingMiddlewareError(err) {
+				pendingChildCount++
+				pendingChildErr = err
+			}
 			continue
 		}
 
@@ -550,6 +625,9 @@ func (m *Manager) buildChildRoutersMuxer(ctx context.Context, entryPointName str
 
 	// Prevent empty muxer.
 	if childCount == 0 {
+		if pendingChildCount > 0 && pendingChildCount == len(childRefs) {
+			return nil, fmt.Errorf("no child routers could be added to muxer (%d skipped): %w", len(childRefs), pendingChildErr)
+		}
 		return nil, fmt.Errorf("no child routers could be added to muxer (%d skipped)", len(childRefs))
 	}
 

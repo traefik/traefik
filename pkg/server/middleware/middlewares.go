@@ -48,6 +48,15 @@ import (
 	"github.com/traefik/traefik/v3/pkg/server/recursion"
 )
 
+// MiddlewareNotFoundError reports that a middleware reference cannot be resolved.
+type MiddlewareNotFoundError struct {
+	Name string
+}
+
+func (e *MiddlewareNotFoundError) Error() string {
+	return fmt.Sprintf("middleware %q does not exist", e.Name)
+}
+
 // Builder the middleware builder.
 type Builder struct {
 	configs        map[string]*runtime.MiddlewareInfo
@@ -74,7 +83,7 @@ func (b *Builder) BuildMiddlewareChain(ctx context.Context, middlewares []string
 		chain = chain.Append(func(next http.Handler) (http.Handler, error) {
 			constructorContext := provider.AddInContext(ctx, middlewareName)
 			if midInf, ok := b.configs[middlewareName]; !ok || midInf.Middleware == nil {
-				return nil, fmt.Errorf("middleware %q does not exist", middlewareName)
+				return nil, &MiddlewareNotFoundError{Name: middlewareName}
 			}
 
 			var err error
