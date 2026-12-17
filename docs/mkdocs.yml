@@ -273,6 +273,7 @@ nav:
           - 'ECS': 'reference/install-configuration/providers/others/ecs.md'
           - 'HTTP': 'reference/install-configuration/providers/others/http.md'
       - 'EntryPoints': 'reference/install-configuration/entrypoints.md'
+      - 'HTTP/2 Troubleshooting': 'reference/install-configuration/http2-troubleshooting.md'
       - 'API & Dashboard': 'reference/install-configuration/api-dashboard.md'
       - 'TLS':
           - 'Certificate Resolvers':
