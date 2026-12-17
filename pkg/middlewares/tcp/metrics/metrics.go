@@ -117,7 +117,7 @@ func (m *metricsMiddleware) ServeTCP(conn tcp.WriteCloser) {
 
 	// Only the connections whose TLS is terminated by Traefik are TLS connections here,
 	// the passthrough ones are forwarded without their TLS parameters being known.
-	tlsConn, ok := conn.(*tls.Conn)
+	tlsConn, ok := conn.(tlsConnection)
 	if !ok {
 		conn := &bytesMetricsConn{
 			WriteCloser:   conn,
@@ -130,7 +130,7 @@ func (m *metricsMiddleware) ServeTCP(conn tcp.WriteCloser) {
 	}
 
 	mConn := &tlsMetricsConn{
-		Conn:                           tlsConn,
+		tlsConnection:                  tlsConn,
 		tlsConnectionsCounter:          m.tlsConnectionsCounter,
 		tlsOpenConnectionsGauge:        m.tlsOpenConnectionsGauge,
 		tlsReceivedBytesCounter:        m.tlsReceivedBytesCounter,
@@ -193,12 +193,21 @@ func (c *bytesMetricsConn) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// tlsConnection is a connection whose TLS is terminated by Traefik.
+// It is not asserted as a *tls.Conn,
+// as the TLS handler wraps it when the handshake is bounded by the entryPoint readTimeout.
+type tlsConnection interface {
+	tcp.WriteCloser
+
+	ConnectionState() tls.ConnectionState
+}
+
 // tlsMetricsConn counts a TLS connection, and counts it as open, once its handshake is done,
 // and then counts the application bytes read from and written to it.
 // The handshake is not forced, as it has to stay driven by the first read or write of the next handlers,
 // and the TLS version and cipher are not known before it.
 type tlsMetricsConn struct {
-	*tls.Conn
+	tlsConnection
 
 	tlsConnectionsCounter          gokitmetrics.Counter
 	tlsOpenConnectionsGauge        gokitmetrics.Gauge
@@ -225,8 +234,8 @@ type tlsMetricsConn struct {
 // When it fails, the handshake state tells whether the failure happened after the handshake,
 // e.g. when the client closes the connection without sending any data.
 func (c *tlsMetricsConn) Read(b []byte) (int, error) {
-	n, err := c.Conn.Read(b)
-	if err == nil || c.Conn.ConnectionState().HandshakeComplete {
+	n, err := c.tlsConnection.Read(b)
+	if err == nil || c.ConnectionState().HandshakeComplete {
 		c.once.Do(c.observe)
 	}
 
@@ -239,8 +248,8 @@ func (c *tlsMetricsConn) Read(b []byte) (int, error) {
 }
 
 func (c *tlsMetricsConn) Write(b []byte) (int, error) {
-	n, err := c.Conn.Write(b)
-	if err == nil || c.Conn.ConnectionState().HandshakeComplete {
+	n, err := c.tlsConnection.Write(b)
+	if err == nil || c.ConnectionState().HandshakeComplete {
 		c.once.Do(c.observe)
 	}
 
@@ -252,7 +261,7 @@ func (c *tlsMetricsConn) Write(b []byte) (int, error) {
 }
 
 func (c *tlsMetricsConn) observe() {
-	state := c.Conn.ConnectionState()
+	state := c.ConnectionState()
 	labels := slices.Concat(c.labels, []string{tlsProtocolVersionLabel, traefiktls.GetVersion(&state), tlsCipherLabel, traefiktls.GetCipherName(&state)})
 
 	c.tlsConnectionsCounter.With(labels...).Add(1)

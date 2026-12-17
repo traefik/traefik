@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
@@ -41,9 +42,11 @@ type Manager struct {
 	tlsManager          *traefiktls.Manager
 	conf                *runtime.Configuration
 	providersPrecedence []string
+	readTimeouts        map[string]time.Duration
 }
 
 // NewManager Creates a new Manager.
+// readTimeouts are the readTimeout configurations, by entryPoint.
 func NewManager(conf *runtime.Configuration,
 	serviceManager *tcpservice.Manager,
 	middlewaresBuilder middlewareBuilder,
@@ -52,6 +55,7 @@ func NewManager(conf *runtime.Configuration,
 	httpsHandlers map[string]http.Handler,
 	tlsManager *traefiktls.Manager,
 	providersPrecedence []string,
+	readTimeouts map[string]time.Duration,
 ) *Manager {
 	return &Manager{
 		serviceManager:      serviceManager,
@@ -62,6 +66,7 @@ func NewManager(conf *runtime.Configuration,
 		tlsManager:          tlsManager,
 		conf:                conf,
 		providersPrecedence: providersPrecedence,
+		readTimeouts:        readTimeouts,
 	}
 }
 
@@ -358,10 +363,13 @@ func (m *Manager) addTCPHandlers(ctx context.Context, entryPointName string, con
 			continue
 		}
 
+		// The TLS handshake is bounded by the entryPoint readTimeout,
+		// as it is for HTTPS routers by the HTTP server.
 		handler = &tcp.TLSHandler{
-			Next:           handler,
-			Config:         tlsConf,
-			TLSOptionsName: tlsOptionsName,
+			Next:             handler,
+			Config:           tlsConf,
+			TLSOptionsName:   tlsOptionsName,
+			HandshakeTimeout: m.readTimeouts[entryPointName],
 		}
 
 		logger.Debug().Msgf("Adding TLS route for %q", routerConfig.Rule)

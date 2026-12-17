@@ -206,6 +206,62 @@ func TestMetricsMiddleware_ServeTCP_tlsWithoutData(t *testing.T) {
 	assert.Empty(t, registry.tlsSentBytes.values)
 }
 
+// The TLS handler gives the next handler a wrapper of the *tls.Conn when the handshake is bounded by a timeout.
+func TestMetricsMiddleware_ServeTCP_tlsHandshakeTimeout(t *testing.T) {
+	cert, err := generate.DefaultCertificate()
+	require.NoError(t, err)
+
+	serverConn, clientConn := net.Pipe()
+	t.Cleanup(func() {
+		_ = serverConn.Close()
+		_ = clientConn.Close()
+	})
+
+	go func() {
+		client := tls.Client(clientConn, &tls.Config{InsecureSkipVerify: true})
+		_, _ = client.Write([]byte("ping"))
+		_, _ = io.ReadFull(client, make([]byte, 5))
+	}()
+
+	registry := newRegistryMock(true)
+
+	next := tcp.HandlerFunc(func(conn tcp.WriteCloser) {
+		_, err := io.ReadFull(conn, make([]byte, 4))
+		assert.NoError(t, err)
+
+		_, err = conn.Write([]byte("hello"))
+		assert.NoError(t, err)
+	})
+
+	handler := &tcp.TLSHandler{
+		Next: NewRouterMiddleware(t.Context(), next, registry, "websecure", "router@file", "service@file", &dynamic.RouterTCPTLSConfig{}),
+		Config: &tls.Config{
+			Certificates: []tls.Certificate{*cert},
+			MaxVersion:   tls.VersionTLS12,
+			CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
+		},
+		HandshakeTimeout: 5 * time.Second,
+	}
+
+	handler.ServeTCP(pipeConn{Conn: serverConn})
+
+	labels := "traefik.entrypoint.name=websecure,traefik.router.name=router@file,traefik.service.name=service@file,network.type=,tls.protocol.version=1.2,tls.cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+
+	assert.Equal(t, map[string]float64{labels: 1}, registry.tlsCounter.values)
+	assert.Equal(t, map[string]float64{labels: 0}, registry.tlsGauge.values)
+	assert.Equal(t, map[string]float64{labels: 4}, registry.tlsReceivedBytes.values)
+	assert.Equal(t, map[string]float64{labels: 5}, registry.tlsSentBytes.values)
+	assert.Equal(t, map[string]int{labels: 1}, registry.tlsConnectionDuration.observations)
+}
+
+type pipeConn struct {
+	net.Conn
+}
+
+func (c pipeConn) CloseWrite() error {
+	return c.Close()
+}
+
 type connMock struct {
 	tcp.WriteCloser
 
