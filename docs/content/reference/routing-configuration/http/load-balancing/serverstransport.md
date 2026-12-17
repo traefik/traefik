@@ -15,8 +15,10 @@ http:
     mytransport:
       serverName: "myhost"
       certificates:
-        - "/path/to/cert1.pem"
-        - "/path/to/cert2.pem"
+        - certFile: "/path/to/cert1.pem"
+          keyFile: "/path/to/key1.pem"
+        - certFile: "/path/to/cert2.pem"
+          keyFile: "/path/to/key2.pem"
       insecureSkipVerify: true
       rootCAs:
         - "/path/to/rootca1.pem"
@@ -113,7 +115,7 @@ labels:
 | Field                                                                                                                                                                                                          | Description                                                                                                                              | Default | Required |
 |:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------|:--------|:---------|
 | <a id="opt-serverName" href="#opt-serverName" title="#opt-serverName">`serverName`</a> | Configures the server name that will be used as the SNI.                                                                                 | ""      | No       |
-| <a id="opt-certificates" href="#opt-certificates" title="#opt-certificates">`certificates`</a> | Defines the list of certificates (as file paths, or data bytes) that will be set as client certificates for mTLS.                        | []      | No       |
+| <a id="opt-certificates" href="#opt-certificates" title="#opt-certificates">`certificates`</a> | Defines the list of certificates that will be set as client certificates for mTLS. Each entry needs a `certFile` and `keyFile` that hold the certificate and key respectively. Their value can be either a file path, or data bytes | []      | No       |
 | <a id="opt-insecureSkipVerify" href="#opt-insecureSkipVerify" title="#opt-insecureSkipVerify">`insecureSkipVerify`</a> | Controls whether the server's certificate chain and host name is verified.                                                               | false   | No       |
 | <a id="opt-rootCAs" href="#opt-rootCAs" title="#opt-rootCAs">`rootCAs`</a> | Set of root certificate authorities to use when verifying server certificates. (for mTLS connections).                                   | []      | No       |
 | <a id="opt-cipherSuites" href="#opt-cipherSuites" title="#opt-cipherSuites">`cipherSuites`</a> | Defines the cipher suites to use when contacting backend servers.                                                                        | []      | No |
