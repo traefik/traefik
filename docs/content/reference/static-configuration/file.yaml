@@ -89,6 +89,7 @@ entryPoints:
               - foobar
               - foobar
       encodedCharacters:
+        denyByDefault: true
         allowEncodedSlash: true
         allowEncodedBackSlash: true
         allowEncodedNullCharacter: true

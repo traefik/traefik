@@ -82,6 +82,7 @@
           main = "foobar"
           sans = ["foobar", "foobar"]
       [entryPoints.EntryPoint0.http.encodedCharacters]
+        denyByDefault = true
         allowEncodedSlash = true
         allowEncodedBackSlash = true
         allowEncodedNullCharacter = true
