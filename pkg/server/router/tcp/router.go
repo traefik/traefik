@@ -24,7 +24,9 @@ import (
 // errClientHelloRead is used as a sentinel error to break the TLS handshake once we have read the ClientHello.
 var errClientHelloRead = errors.New("client hello successfully read")
 
-type tlsConfigWithOptionsName struct {
+type httpsRoute struct {
+	tcp.Handler
+
 	cfg         *tls.Config
 	optionsName string
 }
@@ -55,7 +57,7 @@ type Router struct {
 	httpsTLSConfig *tls.Config // default TLS config
 	// hostHTTPTLSConfig contains TLS configs keyed by SNI.
 	// A nil config is the hint to set up a brokenTLSRouter.
-	hostHTTPTLSConfig map[string]tlsConfigWithOptionsName // TLS configs keyed by SNI
+	hostHTTPTLSConfig map[string]httpsRoute
 
 	// accessLogger logs the connections closed without a router handling them.
 	// It is nil when the TCP access logs are disabled.
@@ -255,10 +257,10 @@ func (r *Router) AddTCPRoute(rule string, priority int, providerName string, tar
 // AddHTTPTLSConfig defines a handler for a given sniHost and sets the matching tlsConfig.
 func (r *Router) AddHTTPTLSConfig(sniHost string, config *tls.Config, optionsName string) {
 	if r.hostHTTPTLSConfig == nil {
-		r.hostHTTPTLSConfig = map[string]tlsConfigWithOptionsName{}
+		r.hostHTTPTLSConfig = map[string]httpsRoute{}
 	}
 
-	r.hostHTTPTLSConfig[sniHost] = tlsConfigWithOptionsName{
+	r.hostHTTPTLSConfig[sniHost] = httpsRoute{
 		cfg:         config,
 		optionsName: optionsName,
 	}
@@ -285,22 +287,21 @@ func (r *Router) SetHTTPForwarder(handler tcp.Handler) {
 func (r *Router) SetHTTPSForwarder(handler tcp.Handler) {
 	defer r.warnUnroutedECHPublicNames()
 
-	for sniHost, tlsConf := range r.hostHTTPTLSConfig {
-		var tcpHandler tcp.Handler
-		if tlsConf.cfg == nil {
-			tcpHandler = &brokenTLSRouter{accessLogger: r.accessLogger, entryPointName: r.entryPointName}
+	for sniHost, route := range r.hostHTTPTLSConfig {
+		if route.cfg == nil {
+			route.Handler = &brokenTLSRouter{accessLogger: r.accessLogger, entryPointName: r.entryPointName}
 		} else {
-			tcpHandler = &tcp.TLSHandler{
+			route.Handler = &tcp.TLSHandler{
 				Next:           handler,
-				Config:         r.withInnerSNIConfigSelection(tlsConf.cfg, tlsConf.optionsName),
-				TLSOptionsName: tlsConf.optionsName,
+				Config:         r.withInnerSNIConfigSelection(route.cfg, route.optionsName),
+				TLSOptionsName: route.optionsName,
 			}
 		}
 
 		rule := fmt.Sprintf(`HostSNI(%q)`, sniHost)
 		// As the hostHTTPTLSConfig contains only one TLS config per SNI,
 		// there is no conflict thus the provider name can be passed as empty as no tie-break is needed.
-		if err := r.muxerHTTPS.AddRoute(rule, "", tcpmuxer.GetRulePriority(rule), "", tcpHandler); err != nil {
+		if err := r.muxerHTTPS.AddRoute(rule, "", tcpmuxer.GetRulePriority(rule), "", &route); err != nil {
 			log.Error().Err(err).Msg("Error while adding route for host")
 		}
 	}
@@ -338,11 +339,12 @@ func (r *Router) matchHTTPSTLSConfig(connData tcpmuxer.ConnData) (*tls.Config, s
 		return r.httpsTLSConfig, traefiktls.DefaultTLSConfigName, nil
 	}
 
-	if tlsHandler, ok := h.(*tcp.TLSHandler); ok {
-		return tlsHandler.Config, tlsHandler.TLSOptionsName, nil
+	route, ok := h.(*httpsRoute)
+	if !ok || route.cfg == nil {
+		return nil, "", errors.New("no TLS configuration for matching HTTPS route")
 	}
 
-	return nil, "", errors.New("matching handler is not a TLSHandler")
+	return route.cfg, route.optionsName, nil
 }
 
 // warnUnroutedECHPublicNames reports ECH keys whose public name is terminated
@@ -415,8 +417,11 @@ func (r *Router) terminatingTLSConfig(connData tcpmuxer.ConnData) (*tls.Config, 
 		return r.httpsTLSConfig, traefiktls.DefaultTLSConfigName, r.httpsTLSConfig != nil
 	}
 
-	if tlsHandler, ok := handler.(*tcp.TLSHandler); ok {
-		return tlsHandler.Config, tlsHandler.TLSOptionsName, true
+	switch h := handler.(type) {
+	case *httpsRoute:
+		return h.cfg, h.optionsName, h.cfg != nil
+	case *tcp.TLSHandler:
+		return h.Config, h.TLSOptionsName, true
 	}
 
 	// Passthrough and broken routers do not terminate TLS here.
@@ -428,8 +433,14 @@ func (r *Router) terminatingTLSConfig(connData tcpmuxer.ConnData) (*tls.Config, 
 // which the pre-handshake peek cannot see. For non-ECH connections the
 // re-selection resolves to the already-pinned options and changes nothing.
 func (r *Router) withInnerSNIConfigSelection(config *tls.Config, tlsOptionsName string) *tls.Config {
-	config = config.Clone()
-	config.GetConfigForClient = func(info *tls.ClientHelloInfo) (*tls.Config, error) {
+	if len(config.EncryptedClientHelloKeys) == 0 {
+		return config
+	}
+
+	// Return the original configs from the callback so open connections
+	// do not retain the router after a reload.
+	handshake := config.Clone()
+	handshake.GetConfigForClient = func(info *tls.ClientHelloInfo) (*tls.Config, error) {
 		connData, err := tcpmuxer.NewConnData(info.ServerName, info.Conn.RemoteAddr(), info.SupportedProtos)
 		if err != nil {
 			return nil, fmt.Errorf("creating connection data from client hello: %w", err)
@@ -444,7 +455,7 @@ func (r *Router) withInnerSNIConfigSelection(config *tls.Config, tlsOptionsName 
 			return nil, fmt.Errorf("no TLS configuration for server name %q", info.ServerName)
 		}
 		if matchedName == tlsOptionsName {
-			return nil, nil
+			return config, nil
 		}
 
 		// The standard library takes session-ticket keys from the pinned config:
@@ -462,7 +473,7 @@ func (r *Router) withInnerSNIConfigSelection(config *tls.Config, tlsOptionsName 
 		return matchedConfig, nil
 	}
 
-	return config
+	return handshake
 }
 
 // acmeTLSALPNHandler returns a special handler to solve ACME-TLS/1 challenges.

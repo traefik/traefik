@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/config/runtime"
+	tcpmuxer "github.com/traefik/traefik/v3/pkg/muxer/tcp"
 	tcpmiddleware "github.com/traefik/traefik/v3/pkg/server/middleware/tcp"
 	"github.com/traefik/traefik/v3/pkg/server/service/tcp"
 	traefiktcp "github.com/traefik/traefik/v3/pkg/tcp"
@@ -665,6 +666,48 @@ func Test_Routing(t *testing.T) {
 			<-stoppedHTTPS
 		})
 	}
+}
+
+func TestRouter_TLSConfigDoesNotRetainRouter(t *testing.T) {
+	t.Parallel()
+
+	router, err := NewRouter(nil, "", nil)
+	require.NoError(t, err)
+
+	plain := &tls.Config{}
+	assert.Same(t, plain, router.withInnerSNIConfigSelection(plain, "default"))
+	assert.Nil(t, plain.GetConfigForClient)
+
+	key, err := traefiktls.NewECHKey("public.example.org")
+	require.NoError(t, err)
+
+	outer := &tls.Config{EncryptedClientHelloKeys: []tls.EncryptedClientHelloKey{*key}}
+	inner := outer.Clone()
+	router.SetHTTPSHandler(nil, outer)
+	router.AddHTTPTLSConfig("hidden.example.org", inner, "hidden@file")
+	router.SetHTTPSForwarder(nil)
+
+	handshake := router.withInnerSNIConfigSelection(outer, "default")
+	require.NotNil(t, handshake.GetConfigForClient)
+
+	// Returning nil would keep the handshake config and its reference to the router.
+	hello := &tls.ClientHelloInfo{ServerName: "public.example.org", Conn: pipeWriteCloser{}}
+	selected, err := handshake.GetConfigForClient(hello)
+	require.NoError(t, err)
+	assert.Same(t, outer, selected)
+
+	hello.ServerName = "hidden.example.org"
+	selected, err = handshake.GetConfigForClient(hello)
+	require.NoError(t, err)
+	assert.Same(t, inner, selected)
+
+	data, err := tcpmuxer.NewConnData(hello.ServerName, hello.Conn.RemoteAddr(), nil)
+	require.NoError(t, err)
+	selected, _, err = router.HTTP3TLSConfigMatcherFunc()(data)
+	require.NoError(t, err)
+	assert.Same(t, inner, selected)
+	assert.Nil(t, outer.GetConfigForClient)
+	assert.Nil(t, inner.GetConfigForClient)
 }
 
 func Test_Router_acmeTLSALPNHandlerTimeout(t *testing.T) {
