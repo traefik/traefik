@@ -12,7 +12,7 @@ type TraefikCmdConfiguration struct {
 	static.Configuration `export:"true"`
 
 	// ConfigFile is the path to the configuration file.
-	ConfigFile string `description:"Configuration file to use. If specified all other flags are ignored." export:"true"`
+	ConfigFile string `description:"Configuration file to use. Command-line flags are applied on top of the file values." export:"true"`
 }
 
 // NewTraefikConfiguration creates a TraefikCmdConfiguration with default values.

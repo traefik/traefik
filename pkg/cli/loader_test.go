@@ -104,13 +104,84 @@ providers:
 			require.NoError(t, os.WriteFile(path, []byte(test.content), 0o600))
 
 			conf := cmd.NewTraefikConfiguration()
-			ok, err := (&cli.FileLoader{}).Load([]string{"--configFile=" + path}, &paersercli.Command{Configuration: conf})
+			loader := &cli.FileLoader{}
+			ok, err := loader.Load([]string{"--configFile=" + path}, &paersercli.Command{Configuration: conf})
 			require.NoError(t, err)
-			require.True(t, ok)
+			require.False(t, ok)
+			assert.Equal(t, path, loader.GetFilename())
 
 			assertCrossProviderNamespaces(t, test.expected, conf)
 		})
 	}
+}
+
+func TestLoaders_PluginConfigurationFromFileFlagsAndEnvironment(t *testing.T) {
+	const fileConfig = `
+experimental:
+  plugins:
+    badger:
+      moduleName: example.com/badger
+      version: v1.0.0
+`
+
+	t.Run("flags complete the file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "traefik.yml")
+		require.NoError(t, os.WriteFile(path, []byte(fileConfig), 0o600))
+
+		conf := cmd.NewTraefikConfiguration()
+		args := []string{
+			"traefik",
+			"--configFile=" + path,
+			"--experimental.plugins.crowdsec.modulename=example.com/crowdsec",
+			"--experimental.plugins.crowdsec.version=v3.0.0",
+		}
+
+		executeLoaders(t, conf, args)
+
+		require.NotNil(t, conf.Experimental)
+		require.Contains(t, conf.Experimental.Plugins, "badger")
+		require.Contains(t, conf.Experimental.Plugins, "crowdsec")
+		assert.Equal(t, "example.com/badger", conf.Experimental.Plugins["badger"].ModuleName)
+		assert.Equal(t, "example.com/crowdsec", conf.Experimental.Plugins["crowdsec"].ModuleName)
+		assert.Equal(t, "v3.0.0", conf.Experimental.Plugins["crowdsec"].Version)
+	})
+
+	t.Run("environment completes the file", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "traefik.yml"), []byte(fileConfig), 0o600))
+
+		t.Setenv("TRAEFIK_EXPERIMENTAL_PLUGINS_SABLIER_MODULENAME", "example.com/sablier")
+		t.Setenv("TRAEFIK_EXPERIMENTAL_PLUGINS_SABLIER_VERSION", "v2.0.0")
+
+		conf := cmd.NewTraefikConfiguration()
+
+		executeLoaders(t, conf, []string{"traefik"})
+
+		require.NotNil(t, conf.Experimental)
+		require.Contains(t, conf.Experimental.Plugins, "badger")
+		require.Contains(t, conf.Experimental.Plugins, "sablier")
+		assert.Equal(t, "example.com/badger", conf.Experimental.Plugins["badger"].ModuleName)
+		assert.Equal(t, "example.com/sablier", conf.Experimental.Plugins["sablier"].ModuleName)
+	})
+}
+
+func executeLoaders(t *testing.T, conf *cmd.TraefikCmdConfiguration, args []string) {
+	t.Helper()
+
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+	os.Args = args
+
+	command := &paersercli.Command{
+		Name:          "traefik",
+		Configuration: conf,
+		Resources:     []paersercli.ResourceLoader{&cli.FileLoader{}, &cli.FlagLoader{}, &cli.EnvLoader{}},
+		Run:           func([]string) error { return nil },
+	}
+	require.NoError(t, paersercli.Execute(command))
 }
 
 func TestFlagLoader_CrossProviderNamespaces(t *testing.T) {
