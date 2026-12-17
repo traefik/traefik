@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -61,7 +62,68 @@ func buildSingleHostProxy(target *url.URL, passHostHeader bool, preservePath boo
 		ErrorHandler:  ErrorHandler,
 	}
 
-	return newH2CUpgradeHandler(proxy)
+	return newH2CUpgradeHandler(&nonBlockingCloseHandler{next: proxy})
+}
+
+// nonBlockingCloseHandler prevents the ReverseProxy from blocking on the
+// deferred Close of an inbound request body that the client has not finished
+// sending. The ReverseProxy registers that defer before it calls Rewrite, so
+// the body has to be wrapped before the request reaches it.
+type nonBlockingCloseHandler struct {
+	next http.Handler
+}
+
+func (h *nonBlockingCloseHandler) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
+	if req.Body != nil && req.Body != http.NoBody {
+		req.Body = &nonBlockingCloseBody{ReadCloser: req.Body}
+	}
+
+	h.next.ServeHTTP(rw, req)
+}
+
+// nonBlockingCloseBody prevents Close from waiting for an unread inbound request
+// body to be fully drained. Once the body has been read to EOF, closing it is
+// immediate and can be done synchronously so that resources are released before
+// Close returns.
+type nonBlockingCloseBody struct {
+	io.ReadCloser
+
+	mu        sync.Mutex
+	sawEOF    bool
+	closeOnce sync.Once
+}
+
+func (b *nonBlockingCloseBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		b.mu.Lock()
+		b.sawEOF = true
+		b.mu.Unlock()
+	}
+
+	return n, err
+}
+
+func (b *nonBlockingCloseBody) Close() error {
+	b.closeOnce.Do(func() {
+		b.mu.Lock()
+		sawEOF := b.sawEOF
+		b.mu.Unlock()
+
+		if sawEOF {
+			// The body has already been fully consumed, closing it cannot block.
+			_ = b.ReadCloser.Close()
+			return
+		}
+
+		// Closing a body that is still being read cannot interrupt that read for
+		// HTTP/1, so do not wait for it here.
+		go func() {
+			_ = b.ReadCloser.Close()
+		}()
+	})
+
+	return nil
 }
 
 func rewriteRequestBuilder(target *url.URL, passHostHeader bool, preservePath bool) func(*httputil.ProxyRequest) {
