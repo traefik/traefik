@@ -73,16 +73,22 @@ func (w *writeDetector) Write(p []byte) (int, error) {
 
 type writeFlusher struct {
 	rw http.ResponseWriter
+
+	// err is set when writing or flushing to the client fails, to tell a client going away apart from a
+	// backend response read error.
+	err error
 }
 
 func (w *writeFlusher) Write(b []byte) (int, error) {
 	n, err := w.rw.Write(b)
 	if err != nil {
+		w.err = err
 		return n, err
 	}
 
 	// ErrNotSupported is ignored to keep flushing a no-op on writers that cannot flush.
 	if err := http.NewResponseController(w.rw).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		w.err = err
 		return n, err
 	}
 
@@ -254,6 +260,14 @@ func (p *ReverseProxy) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	}
 
 	if err := p.roundTrip(rw, req, outReq, reqUpType); err != nil {
+		// A client that goes away while the response body is copied is not an error the proxy can report:
+		// the response status has already been written, and the backend connection is left reusable.
+		var clientErr clientWriteError
+		if errors.As(err, &clientErr) {
+			log.Ctx(req.Context()).Debug().Err(clientErr).Msg("Client went away while writing the response")
+			return
+		}
+
 		proxyhttputil.ErrorHandler(rw, req, err)
 	}
 }
