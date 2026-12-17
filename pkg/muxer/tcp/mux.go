@@ -83,13 +83,22 @@ func NewMuxer(providersPrecedence []string) (*Muxer, error) {
 // Match returns the handler of the first route matching the connection metadata,
 // and whether the match is exactly from the rule HostSNI(*).
 func (m *Muxer) Match(meta ConnData) (tcp.Handler, bool) {
+	handler, catchAll, _ := m.MatchWithSpecificity(meta)
+	return handler, catchAll
+}
+
+// MatchWithSpecificity returns the handler of the first route matching the connection metadata,
+// whether the match is exactly from the rule HostSNI(*), and the specificity of the matched
+// HostSNI rule. The specificity allows comparing routes coming from different muxers,
+// whose priorities are not computed on the same scale.
+func (m *Muxer) MatchWithSpecificity(meta ConnData) (tcp.Handler, bool, int) {
 	for _, route := range m.routes {
 		if route.matchers.match(meta) {
-			return route.handler, route.catchAll
+			return route.handler, route.catchAll, route.hostSNISpecificity(meta.serverName)
 		}
 	}
 
-	return nil, false
+	return nil, false, 0
 }
 
 // GetRulePriority computes the priority for a given rule.
@@ -165,6 +174,7 @@ func (m *Muxer) AddRoute(rule string, syntax string, priority int, providerName 
 		catchAll:         catchAll,
 		priority:         priority,
 		providerPriority: slices.Index(m.providersPrecedence, providerName),
+		hostSNI:          ruleTree.ParsePositiveMatchers([]string{"HostSNI"}),
 	}
 	m.routes = append(m.routes, newRoute)
 
@@ -176,6 +186,19 @@ func (m *Muxer) AddRoute(rule string, syntax string, priority int, providerName 
 // HasRoutes returns whether the muxer has routes.
 func (m *Muxer) HasRoutes() bool {
 	return len(m.routes) > 0
+}
+
+func hostSpecificity(host string) int {
+	switch {
+	case host == "*":
+		return 0
+	case strings.HasPrefix(host, "**."):
+		return 1000 + strings.Count(strings.TrimPrefix(host, "**."), ".")
+	case strings.HasPrefix(host, "*."):
+		return 2000 + strings.Count(strings.TrimPrefix(host, "*."), ".")
+	default:
+		return 3000 + len(host)
+	}
 }
 
 // ParseHostSNI extracts the positive HostSNI matchers values (not negated) declared in a rule.
@@ -247,6 +270,23 @@ type route struct {
 	priority int
 	// providerPriority is used to disambiguate between two (or more) rules that would all match for a given request and have the same priority.
 	providerPriority int
+	// hostSNI contains the positive HostSNI matchers of the rule, used to rank routes from different muxers.
+	hostSNI []string
+}
+
+// hostSNISpecificity ranks the HostSNI matcher matching the server name, giving precedence
+// to exact hostnames over wildcards, and to wildcards with more labels to the right of the star.
+func (r *route) hostSNISpecificity(serverName string) int {
+	var specificity int
+	for _, host := range r.hostSNI {
+		if host != "*" && !muxer.DomainMatchHostExpression(serverName, host) {
+			continue
+		}
+
+		specificity = max(specificity, hostSpecificity(host))
+	}
+
+	return specificity
 }
 
 // matchersTree represents the matchers tree structure.

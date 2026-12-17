@@ -33,7 +33,7 @@ import (
 //
 // The routing precedence is roughly as follows:
 // - TCP over HTTP
-// - HTTPS over TCP-TLS
+// - HTTPS over TCP-TLS, unless the TCP-TLS router matches the server name more specifically
 //
 // Discrepancies for server sending first bytes support:
 // - On v2.6, it is possible as long as you have one and only one TCP Non-TLS HostSNI(`*`) router (so called CatchAllNoTLS) defined.
@@ -419,6 +419,22 @@ func Test_Routing(t *testing.T) {
 				{
 					desc:        "HTTPS TLS 1.2 request should be handled by HTTPS service",
 					checkRouter: checkHTTPSTLS12,
+				},
+			},
+		},
+		{
+			// A wildcard HTTPS router must not shadow a TCP-TLS router matching the SNI exactly.
+			desc:    "TCP TLS router && HTTPS wildcard router",
+			routers: []applyRouter{routerTCPTLS, routerHTTPSWildcard},
+			checks: []checkCase{
+				{
+					desc:          "TCP TLS 1.0 connection should fail",
+					checkRouter:   checkTCPTLS10,
+					expectedError: "wrong TLS version",
+				},
+				{
+					desc:        "TCP TLS 1.2 connection should be handled by TCP service",
+					checkRouter: checkTCPTLS12,
 				},
 			},
 		},
@@ -1051,6 +1067,21 @@ func routerTCPTLS(conf *runtime.Configuration) {
 			Rule:        "HostSNI(`foo.bar`)",
 			TLS: &dynamic.RouterTCPTLSConfig{
 				Options: "tls12",
+			},
+		},
+	}
+}
+
+// routerHTTPSWildcard configures an HTTPS - Host(`**.bar`) router with TLS 1.0 config.
+func routerHTTPSWildcard(conf *runtime.Configuration) {
+	conf.Routers["https-wildcard"] = &runtime.RouterInfo{
+		Router: &dynamic.Router{
+			EntryPoints: []string{"web"},
+			Service:     "http",
+			Rule:        "Host(`**.bar`)",
+			TLS: &dynamic.RouterTLSConfig{
+				Options:         "tls10",
+				ResolvedOptions: "tls10",
 			},
 		},
 	}
