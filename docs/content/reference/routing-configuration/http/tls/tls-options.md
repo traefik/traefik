@@ -404,10 +404,10 @@ It requires at least one key in `echKeys`.
     where each entry references a Kubernetes Secret holding the PEM data under the `tls.ech` key.
     A referenced Secret that cannot be resolved causes the TLS option to be rejected.
 
-Generate a key file for a public name:
+Generate a new key file for a public name:
 
 ```bash
-traefik ech generate example.com > /etc/traefik/ech.pem
+(umask 077 && traefik ech generate example.com > /etc/traefik/ech.pem)
 ```
 
 ```text
@@ -503,5 +503,6 @@ When rotating keys, move the previous key file from `echKeys` to `echDecryptOnly
 !!! warning "Private key material"
 
     ECH files contain private key material. Restrict file access to the Traefik process.
+    If you use inline PEM content with the File provider, keep `providers.file.debugLogGeneratedTemplate` disabled to avoid logging private keys.
 
 {% include-markdown "includes/traefik-for-business-applications.md" %}
