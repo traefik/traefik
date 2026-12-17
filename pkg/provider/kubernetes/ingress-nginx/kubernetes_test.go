@@ -38702,6 +38702,13 @@ func TestLoadIngresses(t *testing.T) {
 			}
 
 			conf := p.BuildConfiguration(t.Context())
+
+			// ingress-nginx bounds the client body by an idle timeout, so the routers lift the entrypoint whole-request readTimeout.
+			for _, router := range test.expected.HTTP.Routers {
+				readTimeout := ptypes.Duration(0)
+				router.RespondingTimeouts = &dynamic.RouterRespondingTimeouts{ReadTimeout: &readTimeout}
+			}
+
 			assert.Equal(t, test.expected, conf)
 
 			for name, middleware := range conf.HTTP.Middlewares {
@@ -38710,6 +38717,48 @@ func TestLoadIngresses(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestIngressNGINXRouterReadTimeout(t *testing.T) {
+	conf := buildIngressNGINXConfiguration(t,
+		"services.yml",
+		"ingressclasses.yml",
+		"ingresses/ingress-with-proxy-read-timeout.yml",
+	)
+	require.NotEmpty(t, conf.HTTP.Routers)
+
+	for name, router := range conf.HTTP.Routers {
+		require.NotNil(t, router.RespondingTimeouts, name)
+		require.NotNil(t, router.RespondingTimeouts.ReadTimeout, name)
+		assert.Equal(t, ptypes.Duration(0), *router.RespondingTimeouts.ReadTimeout, name)
+	}
+
+	transport, ok := conf.HTTP.ServersTransports["default-7-ingress-with-proxy-timeout-26"]
+	require.True(t, ok)
+	assert.Equal(t, ptypes.Duration(30*time.Second), transport.ForwardingTimeouts.ReadTimeout)
+}
+
+func buildIngressNGINXConfiguration(t *testing.T, paths ...string) *dynamic.Configuration {
+	t.Helper()
+
+	k8sObjects := readResources(t, paths)
+	kubeClient := kubefake.NewClientset(k8sObjects...)
+	client := NewClient(kubeClient)
+
+	eventCh, err := client.WatchAll(t.Context(), "", "")
+	require.NoError(t, err)
+	if len(k8sObjects) > 0 {
+		<-eventCh
+	}
+
+	p := Provider{
+		k8sClient:         client,
+		NonTLSEntryPoints: []string{"http"},
+		TLSEntryPoints:    []string{"https"},
+	}
+	p.SetDefaults()
+
+	return p.BuildConfiguration(t.Context())
 }
 
 func TestNginxSizeToBytes(t *testing.T) {
