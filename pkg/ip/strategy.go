@@ -46,14 +46,16 @@ type DepthStrategy struct {
 
 // GetIP returns the selected IP.
 func (s *DepthStrategy) GetIP(req *http.Request) string {
-	xff := req.Header.Get(xForwardedFor)
-	xffs := strings.Split(xff, ",")
+	if s.Depth <= 0 {
+		return ""
+	}
 
+	xffs := parseXForwardedFor(req.Header.Values(xForwardedFor))
 	if len(xffs) < s.Depth {
 		return ""
 	}
 
-	ip := strings.TrimSpace(xffs[len(xffs)-s.Depth])
+	ip := xffs[len(xffs)-s.Depth]
 
 	if s.IPv6Subnet != nil {
 		return getIPv6SubnetIP(ip, *s.IPv6Subnet)
@@ -76,20 +78,27 @@ func (s *PoolStrategy) GetIP(req *http.Request) string {
 		return ""
 	}
 
-	xff := req.Header.Get(xForwardedFor)
-	xffs := strings.Split(xff, ",")
+	xffs := parseXForwardedFor(req.Header.Values(xForwardedFor))
 
 	for _, v := range slices.Backward(xffs) {
-		xffTrimmed := strings.TrimSpace(v)
-		if len(xffTrimmed) == 0 {
-			continue
-		}
-		if contain, _ := s.Checker.Contains(xffTrimmed); !contain {
-			return xffTrimmed
+		if contain, _ := s.Checker.Contains(v); !contain {
+			return v
 		}
 	}
 
 	return ""
+}
+
+func parseXForwardedFor(values []string) []string {
+	var xffs []string
+	for _, header := range values {
+		for ip := range strings.SplitSeq(header, ",") {
+			if trimmed := strings.TrimSpace(ip); trimmed != "" {
+				xffs = append(xffs, trimmed)
+			}
+		}
+	}
+	return xffs
 }
 
 // getIPv6SubnetIP returns the IPv6 subnet IP.
