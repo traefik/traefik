@@ -4359,7 +4359,7 @@ func Test_extractRule(t *testing.T) {
 				Matches: []gatev1alpha2.HTTPRouteMatch{
 					{
 						Path: &gatev1alpha2.HTTPPathMatch{
-							Type:  ptr.To[gatev1alpha2.PathMatchType](gatev1alpha2.PathMatchExact),
+							Type:  new(gatev1alpha2.PathMatchExact),
 							Value: new("/foo`) || PathPrefix(`/"),
 						},
 					},
@@ -4374,7 +4374,7 @@ func Test_extractRule(t *testing.T) {
 					{
 						Headers: []gatev1alpha2.HTTPHeaderMatch{
 							{
-								Type:  ptr.To[gatev1alpha2.HeaderMatchType](gatev1alpha2.HeaderMatchExact),
+								Type:  new(gatev1alpha2.HeaderMatchExact),
 								Name:  "foo",
 								Value: "bar`) || Headers(`x`,`y",
 							},
@@ -4440,7 +4440,7 @@ func Test_extractRule(t *testing.T) {
 				Matches: []gatev1alpha2.HTTPRouteMatch{
 					{
 						Path: &gatev1alpha2.HTTPPathMatch{
-							Type:  ptr.To[gatev1alpha2.PathMatchType](gatev1alpha2.PathMatchExact),
+							Type:  new(gatev1alpha2.PathMatchExact),
 							Value: nil,
 						},
 					},
@@ -4454,7 +4454,7 @@ func Test_extractRule(t *testing.T) {
 				Matches: []gatev1alpha2.HTTPRouteMatch{
 					{
 						Path: &gatev1alpha2.HTTPPathMatch{
-							Type:  ptr.To[gatev1alpha2.PathMatchType](gatev1alpha2.PathMatchExact),
+							Type:  new(gatev1alpha2.PathMatchExact),
 							Value: new("/foo/"),
 						},
 					},
@@ -4468,7 +4468,7 @@ func Test_extractRule(t *testing.T) {
 				Matches: []gatev1alpha2.HTTPRouteMatch{
 					{
 						Path: &gatev1alpha2.HTTPPathMatch{
-							Type:  ptr.To[gatev1alpha2.PathMatchType](gatev1alpha2.PathMatchExact),
+							Type:  new(gatev1alpha2.PathMatchExact),
 							Value: new("/foo/"),
 						},
 					},
@@ -4488,7 +4488,7 @@ func Test_extractRule(t *testing.T) {
 				Matches: []gatev1alpha2.HTTPRouteMatch{
 					{
 						Path: &gatev1alpha2.HTTPPathMatch{
-							Type:  ptr.To[gatev1alpha2.PathMatchType](gatev1alpha2.PathMatchExact),
+							Type:  new(gatev1alpha2.PathMatchExact),
 							Value: new("/foo/"),
 						},
 					},
@@ -4503,14 +4503,14 @@ func Test_extractRule(t *testing.T) {
 				Matches: []gatev1alpha2.HTTPRouteMatch{
 					{
 						Path: &gatev1alpha2.HTTPPathMatch{
-							Type:  ptr.To[gatev1alpha2.PathMatchType](gatev1alpha2.PathMatchExact),
+							Type:  new(gatev1alpha2.PathMatchExact),
 							Value: new("/foo/"),
 						},
 					},
 					{
 						Headers: []gatev1alpha2.HTTPHeaderMatch{
 							{
-								Type:  ptr.To[gatev1alpha2.HeaderMatchType](gatev1alpha2.HeaderMatchExact),
+								Type:  new(gatev1alpha2.HeaderMatchExact),
 								Name:  "my-header",
 								Value: "foo",
 							},
@@ -4526,12 +4526,12 @@ func Test_extractRule(t *testing.T) {
 				Matches: []gatev1alpha2.HTTPRouteMatch{
 					{
 						Path: &gatev1alpha2.HTTPPathMatch{
-							Type:  ptr.To[gatev1alpha2.PathMatchType](gatev1alpha2.PathMatchExact),
+							Type:  new(gatev1alpha2.PathMatchExact),
 							Value: new("/foo/"),
 						},
 						Headers: []gatev1alpha2.HTTPHeaderMatch{
 							{
-								Type:  ptr.To[gatev1alpha2.HeaderMatchType](gatev1alpha2.HeaderMatchExact),
+								Type:  new(gatev1alpha2.HeaderMatchExact),
 								Name:  "my-header",
 								Value: "foo",
 							},
@@ -4548,12 +4548,12 @@ func Test_extractRule(t *testing.T) {
 				Matches: []gatev1alpha2.HTTPRouteMatch{
 					{
 						Path: &gatev1alpha2.HTTPPathMatch{
-							Type:  ptr.To[gatev1alpha2.PathMatchType](gatev1alpha2.PathMatchExact),
+							Type:  new(gatev1alpha2.PathMatchExact),
 							Value: new("/foo/"),
 						},
 						Headers: []gatev1alpha2.HTTPHeaderMatch{
 							{
-								Type:  ptr.To[gatev1alpha2.HeaderMatchType](gatev1alpha2.HeaderMatchExact),
+								Type:  new(gatev1alpha2.HeaderMatchExact),
 								Name:  "my-header",
 								Value: "foo",
 							},
@@ -4570,14 +4570,14 @@ func Test_extractRule(t *testing.T) {
 				Matches: []gatev1alpha2.HTTPRouteMatch{
 					{
 						Path: &gatev1alpha2.HTTPPathMatch{
-							Type:  ptr.To[gatev1alpha2.PathMatchType](gatev1alpha2.PathMatchExact),
+							Type:  new(gatev1alpha2.PathMatchExact),
 							Value: new("/foo/"),
 						},
 					},
 					{
 						Headers: []gatev1alpha2.HTTPHeaderMatch{
 							{
-								Type:  ptr.To[gatev1alpha2.HeaderMatchType](gatev1alpha2.HeaderMatchExact),
+								Type:  new(gatev1alpha2.HeaderMatchExact),
 								Name:  "my-header",
 								Value: "foo",
 							},
