@@ -52,6 +52,7 @@ spec:
   routes:
     - match: Host(`foo.com`) && PathPrefix(`/tobestripped`)
       priority: 12
+      overrideEntryPointMiddlewares: true
       kind: Rule
       services:
         - name: whoami

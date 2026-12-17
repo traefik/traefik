@@ -152,14 +152,15 @@ func (p *Provider) loadIngressRouteConfiguration(ctx context.Context, client *Cl
 			}
 
 			r := &dynamic.Router{
-				Middlewares: mds,
-				Priority:    route.Priority,
-				RuleSyntax:  route.Syntax,
-				EntryPoints: ingressRoute.Spec.EntryPoints,
-				Rule:        route.Match,
-				Service:     serviceName,
-				ParentRefs:  parentRouterNames,
-				Metadata:    k8s.NewMetadata(dynamic.MakeKubernetesRef(ingressRoute, fmt.Sprintf("/spec/routes/%d", ri))),
+				Middlewares:                   mds,
+				OverrideEntryPointMiddlewares: route.OverrideEntryPointMiddlewares,
+				Priority:                      route.Priority,
+				RuleSyntax:                    route.Syntax,
+				EntryPoints:                   ingressRoute.Spec.EntryPoints,
+				Rule:                          route.Match,
+				Service:                       serviceName,
+				ParentRefs:                    parentRouterNames,
+				Metadata:                      k8s.NewMetadata(dynamic.MakeKubernetesRef(ingressRoute, fmt.Sprintf("/spec/routes/%d", ri))),
 			}
 			r.Metadata.Kubernetes.Sources.Add(parentSources...)
 

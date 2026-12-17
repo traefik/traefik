@@ -122,12 +122,13 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Middlewares: map[string]*dynamic.Middleware{},
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
-							Rule:        `Path("/bar")`,
-							EntryPoints: []string{"ep1", "ep2"},
-							Service:     "testing-service1-80",
-							Middlewares: []string{"md1", "md2"},
-							Priority:    42,
-							RuleSyntax:  "v2",
+							Rule:                          `Path("/bar")`,
+							EntryPoints:                   []string{"ep1", "ep2"},
+							Service:                       "testing-service1-80",
+							Middlewares:                   []string{"md1", "md2"},
+							OverrideEntryPointMiddlewares: true,
+							Priority:                      42,
+							RuleSyntax:                    "v2",
 							TLS: &dynamic.RouterTLSConfig{
 								CertResolver: "foobar",
 								Domains: []types.Domain{
@@ -2508,10 +2509,11 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Middlewares: map[string]*dynamic.Middleware{},
 					Routers: map[string]*dynamic.Router{
 						"default-router": {
-							Rule:       `PathPrefix("/")`,
-							RuleSyntax: "default",
-							Priority:   math.MinInt32,
-							Service:    "default-backend",
+							Rule:                          `PathPrefix("/")`,
+							RuleSyntax:                    "default",
+							Priority:                      math.MinInt32,
+							Service:                       "default-backend",
+							OverrideEntryPointMiddlewares: true,
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing", Name: "defaultbackend"},

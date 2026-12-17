@@ -52,6 +52,9 @@ type RouteApplyConfiguration struct {
 	// Middlewares defines the list of references to Middleware resources.
 	// More info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/kubernetes/crd/http/middleware/
 	Middlewares []MiddlewareRefApplyConfiguration `json:"middlewares,omitempty"`
+	// OverrideEntryPointMiddlewares replaces the EntryPoint middleware list with this route's list.
+	// An empty list skips all EntryPoint middlewares for this route.
+	OverrideEntryPointMiddlewares *bool `json:"overrideEntryPointMiddlewares,omitempty"`
 	// Observability defines the observability configuration for a router.
 	// More info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/routing/observability/
 	Observability *RouterObservabilityConfigApplyConfiguration `json:"observability,omitempty"`
@@ -120,6 +123,14 @@ func (b *RouteApplyConfiguration) WithMiddlewares(values ...*MiddlewareRefApplyC
 		}
 		b.Middlewares = append(b.Middlewares, *values[i])
 	}
+	return b
+}
+
+// WithOverrideEntryPointMiddlewares sets the OverrideEntryPointMiddlewares field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the OverrideEntryPointMiddlewares field is set to the value of the last call.
+func (b *RouteApplyConfiguration) WithOverrideEntryPointMiddlewares(value bool) *RouteApplyConfiguration {
+	b.OverrideEntryPointMiddlewares = &value
 	return b
 }
 

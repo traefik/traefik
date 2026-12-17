@@ -133,6 +133,11 @@ spec:
                           description: Tracing enables tracing for this router.
                           type: boolean
                       type: object
+                    overrideEntryPointMiddlewares:
+                      description: |-
+                        OverrideEntryPointMiddlewares replaces the EntryPoint middleware list with this route's list.
+                        An empty list skips all EntryPoint middlewares for this route.
+                      type: boolean
                     priority:
                       description: |-
                         Priority defines the router's priority.

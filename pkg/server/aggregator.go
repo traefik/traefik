@@ -376,7 +376,9 @@ func applyModel(cfg dynamic.Configuration) dynamic.Configuration {
 						cp.TLS = m.TLS.DeepCopy()
 					}
 
-					cp.Middlewares = append(m.Middlewares, cp.Middlewares...)
+					if !cp.OverrideEntryPointMiddlewares {
+						cp.Middlewares = append(m.Middlewares, cp.Middlewares...)
+					}
 
 					if m.DeniedEncodedPathCharacters != nil {
 						// As the denied encoded path characters option is not configurable at the router level,
