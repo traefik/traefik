@@ -9,6 +9,7 @@ import (
 	"net/http/httptrace"
 	"net/textproto"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -794,6 +795,113 @@ func TestGetServiceHandler_Headers(t *testing.T) {
 			assert.Equal(t, http.StatusOK, recorder.Code)
 		})
 	}
+}
+
+func TestGetLoadBalancerServiceHandler_ActiveAndPassiveHealthCheck(t *testing.T) {
+	t.Parallel()
+
+	var trafficStatus atomic.Int32
+	trafficStatus.Store(http.StatusInternalServerError)
+
+	probeGate := make(chan struct{})
+	probeDone := make(chan int, 10)
+	var probeCount atomic.Int32
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			select {
+			case <-probeGate:
+			case <-r.Context().Done():
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			probeDone <- int(probeCount.Add(1))
+			return
+		}
+
+		w.WriteHeader(int(trafficStatus.Load()))
+	}))
+	t.Cleanup(backend.Close)
+
+	serviceInfo := &runtime.ServiceInfo{
+		Service: &dynamic.Service{
+			LoadBalancer: &dynamic.ServersLoadBalancer{
+				Strategy: dynamic.BalancerStrategyWRR,
+				Servers: []dynamic.Server{
+					{URL: backend.URL},
+				},
+				HealthCheck: &dynamic.ServerHealthCheck{
+					Path:              "/health",
+					Interval:          ptypes.Duration(20 * time.Millisecond),
+					UnhealthyInterval: new(ptypes.Duration(20 * time.Millisecond)),
+					Timeout:           ptypes.Duration(time.Second),
+					Passes:            3,
+				},
+				PassiveHealthCheck: &dynamic.PassiveServerHealthCheck{
+					FailureWindow:     ptypes.Duration(time.Second),
+					MaxFailedAttempts: 1,
+				},
+			},
+		},
+	}
+
+	pb := httputil.NewProxyBuilder(&transportManagerMock{}, nil)
+	sm := NewManager(map[string]*runtime.ServiceInfo{
+		"test-service": serviceInfo,
+	}, nil, nil, &transportManagerMock{}, pb)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	handler, err := sm.getLoadBalancerServiceHandler(ctx, "test-service", serviceInfo)
+	require.NoError(t, err)
+	require.NotNil(t, handler)
+
+	// Trigger passive health check removal with a 500 response.
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, testhelpers.MustNewRequest(http.MethodGet, "http://test.example.com/", nil))
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+
+	// Backend is now removed by passive health check.
+	trafficStatus.Store(http.StatusOK)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, testhelpers.MustNewRequest(http.MethodGet, "http://test.example.com/", nil))
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+
+	sm.LaunchHealthCheck(ctx)
+
+	// First two active probes must not restore the backend yet (passes=3).
+	for expectedProbe := 1; expectedProbe <= 2; expectedProbe++ {
+		probeGate <- struct{}{}
+		select {
+		case got := <-probeDone:
+			assert.Equal(t, expectedProbe, got)
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timeout waiting for active health check probe %d", expectedProbe)
+		}
+
+		// Wait one interval so handleHealthCheckResult finishes before sending traffic.
+		time.Sleep(15 * time.Millisecond)
+
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, testhelpers.MustNewRequest(http.MethodGet, "http://test.example.com/", nil))
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	}
+
+	// Third consecutive active probe restores the backend.
+	probeGate <- struct{}{}
+	select {
+	case got := <-probeDone:
+		assert.Equal(t, 3, got)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for third active health check probe")
+	}
+
+	require.Eventually(t, func() bool {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, testhelpers.MustNewRequest(http.MethodGet, "http://test.example.com/", nil))
+		return rec.Code == http.StatusOK
+	}, 2*time.Second, 10*time.Millisecond)
 }
 
 type serviceBuilderFunc func(ctx context.Context, serviceName string) (http.Handler, error)

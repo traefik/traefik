@@ -474,6 +474,38 @@ func (m *Manager) getLoadBalancerServiceHandler(ctx context.Context, serviceName
 		return nil, fmt.Errorf("unsupported load-balancer strategy %q", service.Strategy)
 	}
 
+	servers := shuffle(service.Servers, m.rand)
+	targetURLs := make([]*url.URL, len(servers))
+	healthCheckTargets := make(map[string]*url.URL, len(servers))
+	for i, server := range servers {
+		target, err := url.Parse(server.URL)
+		if err != nil {
+			return nil, fmt.Errorf("error parsing server URL %s: %w", server.URL, err)
+		}
+
+		targetURLs[i] = target
+		healthCheckTargets[server.URL] = target
+	}
+
+	var activeHealthChecker *healthcheck.ServiceHealthChecker
+	if service.HealthCheck != nil {
+		roundTripper, err := m.transportManager.GetRoundTripper(service.ServersTransport)
+		if err != nil {
+			return nil, fmt.Errorf("getting RoundTripper: %w", err)
+		}
+
+		activeHealthChecker = healthcheck.NewServiceHealthChecker(
+			ctx,
+			m.observabilityMgr.MetricsRegistry(),
+			service.HealthCheck,
+			lb,
+			info,
+			roundTripper,
+			healthCheckTargets,
+			serviceName,
+		)
+	}
+
 	var passiveHealthChecker *healthcheck.PassiveServiceHealthChecker
 	if service.PassiveHealthCheck != nil {
 		passiveHealthChecker = healthcheck.NewPassiveHealthChecker(
@@ -481,17 +513,12 @@ func (m *Manager) getLoadBalancerServiceHandler(ctx context.Context, serviceName
 			lb,
 			service.PassiveHealthCheck.MaxFailedAttempts,
 			service.PassiveHealthCheck.FailureWindow,
-			service.HealthCheck != nil,
+			activeHealthChecker,
 			m.observabilityMgr.MetricsRegistry())
 	}
 
-	healthCheckTargets := make(map[string]*url.URL)
-
-	for i, server := range shuffle(service.Servers, m.rand) {
-		target, err := url.Parse(server.URL)
-		if err != nil {
-			return nil, fmt.Errorf("error parsing server URL %s: %w", server.URL, err)
-		}
+	for i, server := range servers {
+		target := targetURLs[i]
 
 		logger.Debug().Int(logs.ServerIndex, i).Str("URL", server.URL).
 			Msg("Creating server")
@@ -534,26 +561,10 @@ func (m *Manager) getLoadBalancerServiceHandler(ctx context.Context, serviceName
 
 		// Servers are considered UP by default.
 		info.UpdateServerStatus(target.String(), runtime.StatusUp)
-
-		healthCheckTargets[server.URL] = target
 	}
 
-	if service.HealthCheck != nil {
-		roundTripper, err := m.transportManager.GetRoundTripper(service.ServersTransport)
-		if err != nil {
-			return nil, fmt.Errorf("getting RoundTripper: %w", err)
-		}
-
-		m.healthCheckers[serviceName] = healthcheck.NewServiceHealthChecker(
-			ctx,
-			m.observabilityMgr.MetricsRegistry(),
-			service.HealthCheck,
-			lb,
-			info,
-			roundTripper,
-			healthCheckTargets,
-			serviceName,
-		)
+	if activeHealthChecker != nil {
+		m.healthCheckers[serviceName] = activeHealthChecker
 	}
 
 	return lb, nil
