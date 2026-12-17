@@ -2487,6 +2487,151 @@ func TestLoadIngresses(t *testing.T) {
 			},
 		},
 		{
+			desc: "App Root of a location with a missing auth secret still redirects /",
+			paths: []string{
+				"services.yml",
+				"ingressclasses.yml",
+				"ingresses/ingress-with-app-root-basicauth-secret-missing.yml",
+			},
+			expected: &dynamic.Configuration{
+				TCP: &dynamic.TCPConfiguration{
+					Routers:  map[string]*dynamic.TCPRouter{},
+					Services: map[string]*dynamic.TCPService{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"default-7-ingress-with-app-root-basicauth-secret-missing-46-rule-0-path-0": {
+							EntryPoints: []string{"http"},
+							Rule:        `Host("app-root-denied.localhost") && (Path("/bar") || PathPrefix("/bar/"))`,
+							RuleSyntax:  "default",
+							Middlewares: []string{"default-7-ingress-with-app-root-basicauth-secret-missing-46-rule-0-path-0-app-root"},
+							Service:     "unavailable-service",
+							Observability: &dynamic.RouterObservabilityConfig{
+								Metadata: &dynamic.ObservabilityMetadata{
+									Ingress: &dynamic.KubernetesMetadata{
+										Kind:      "Ingress",
+										Namespace: "default",
+										Name:      "ingress-with-app-root-basicauth-secret-missing",
+									},
+								},
+							},
+						},
+						"default-7-ingress-with-app-root-basicauth-secret-missing-46-rule-0-path-0-app-root-redirect": {
+							EntryPoints: []string{"http"},
+							Rule:        `Host("app-root-denied.localhost") && Path("/")`,
+							RuleSyntax:  "default",
+							Middlewares: []string{"default-7-ingress-with-app-root-basicauth-secret-missing-46-rule-0-path-0-app-root"},
+							Service:     "unavailable-service",
+							Observability: &dynamic.RouterObservabilityConfig{
+								Metadata: &dynamic.ObservabilityMetadata{
+									Ingress: &dynamic.KubernetesMetadata{
+										Kind:      "Ingress",
+										Namespace: "default",
+										Name:      "ingress-with-app-root-basicauth-secret-missing",
+									},
+								},
+							},
+						},
+						"default-7-ingress-with-app-root-basicauth-secret-missing-46-rule-0-path-0-tls": {
+							EntryPoints: []string{"https"},
+							Rule:        `Host("app-root-denied.localhost") && (Path("/bar") || PathPrefix("/bar/"))`,
+							RuleSyntax:  "default",
+							Middlewares: []string{"default-7-ingress-with-app-root-basicauth-secret-missing-46-rule-0-path-0-tls-app-root"},
+							Service:     "unavailable-service",
+							Observability: &dynamic.RouterObservabilityConfig{
+								Metadata: &dynamic.ObservabilityMetadata{
+									Ingress: &dynamic.KubernetesMetadata{
+										Kind:      "Ingress",
+										Namespace: "default",
+										Name:      "ingress-with-app-root-basicauth-secret-missing",
+									},
+								},
+							},
+							TLS: &dynamic.RouterTLSConfig{
+								Options: "app-root-denied.localhost",
+							},
+						},
+						"default-7-ingress-with-app-root-basicauth-secret-missing-46-rule-0-path-0-tls-app-root-redirect": {
+							EntryPoints: []string{"https"},
+							Rule:        `Host("app-root-denied.localhost") && Path("/")`,
+							RuleSyntax:  "default",
+							Middlewares: []string{"default-7-ingress-with-app-root-basicauth-secret-missing-46-rule-0-path-0-tls-app-root"},
+							Service:     "unavailable-service",
+							Observability: &dynamic.RouterObservabilityConfig{
+								Metadata: &dynamic.ObservabilityMetadata{
+									Ingress: &dynamic.KubernetesMetadata{
+										Kind:      "Ingress",
+										Namespace: "default",
+										Name:      "ingress-with-app-root-basicauth-secret-missing",
+									},
+								},
+							},
+							TLS: &dynamic.RouterTLSConfig{
+								Options: "app-root-denied.localhost",
+							},
+						},
+					},
+					Middlewares: map[string]*dynamic.Middleware{
+						"default-7-ingress-with-app-root-basicauth-secret-missing-46-rule-0-path-0-app-root": {
+							AppRoot: &dynamic.AppRoot{Path: "/foo"},
+						},
+						"default-7-ingress-with-app-root-basicauth-secret-missing-46-rule-0-path-0-tls-app-root": {
+							AppRoot: &dynamic.AppRoot{Path: "/foo"},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"unavailable-service": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Strategy:       "wrr",
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: dynamic.DefaultFlushInterval,
+								},
+							},
+						},
+						"default-7-ingress-with-app-root-basicauth-secret-missing-46-whoami-6-80-2": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Servers: []dynamic.Server{
+									{URL: "http://10.10.0.1:80"},
+									{URL: "http://10.10.0.2:80"},
+								},
+								Strategy:         "wrr",
+								PassHostHeader:   new(true),
+								ServersTransport: "default-7-ingress-with-app-root-basicauth-secret-missing-46",
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: dynamic.DefaultFlushInterval,
+								},
+							},
+							Observability: &dynamic.ServiceObservabilityConfig{
+								Metadata: &dynamic.ServiceObservabilityMetadata{
+									Kubernetes: &dynamic.KubernetesServiceMetadata{
+										Namespace: "default",
+										Name:      "whoami",
+										Port:      "80",
+									},
+								},
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.ServersTransport{
+						"default-7-ingress-with-app-root-basicauth-secret-missing-46": {
+							ForwardingTimeouts: &dynamic.ForwardingTimeouts{
+								DialTimeout:     ptypes.Duration(60 * time.Second),
+								ReadTimeout:     ptypes.Duration(60 * time.Second),
+								WriteTimeout:    ptypes.Duration(60 * time.Second),
+								IdleConnTimeout: ptypes.Duration(60 * time.Second),
+							},
+						},
+					},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{
+						"app-root-denied.localhost": hostTLSOption(),
+					},
+				},
+			},
+		},
+		{
 			desc: "Invalid allowlist-source-range does not let a broader path of the same host serve any client",
 			paths: []string{
 				"services.yml",
