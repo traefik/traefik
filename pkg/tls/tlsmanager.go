@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,6 +107,14 @@ func (m *Manager) UpdateConfigs(ctx context.Context, stores map[string]Store, co
 	m.certs = certs
 
 	for name, config := range configs {
+		// The aggregator adds the built-in default options when no provider defines them,
+		// which happens when only the internal provider has been received during startup.
+		// Warning about it would be misleading, as the user's explicitly configured default
+		// may still be on its way from another provider.
+		if name == DefaultTLSConfigName && reflect.DeepEqual(config, DefaultTLSOptions) {
+			continue
+		}
+
 		if !IsPostQuantumOnly(config.MinVersion, config.CurvePreferences) {
 			log.Ctx(ctx).Warn().Msgf("TLS options %q: the connections can use a key exchange that is not post-quantum, "+
 				"and is exposed to \"harvest now, decrypt later\" attacks. "+

@@ -225,7 +225,7 @@ See [CurveID](https://godoc.org/crypto/tls#CurveID) for more information.
     When the list contains only classical elliptic curves (`CurveP256`, `CurveP384`, `CurveP521`, `X25519`),
     connections use a key exchange that is exposed to "harvest now, decrypt later" attacks,
     where encrypted traffic recorded today is decrypted once quantum computers are available.
-    Traefik logs a warning for every TLS option that does not only allow TLS 1.3 and post-quantum key exchanges, including the default one.
+    Traefik logs a warning for every TLS option that does not only allow TLS 1.3 and post-quantum key exchanges, including an explicitly configured default one.
     See [TLS Algorithms](../../../../security/tls-algorithms.md) for more information.
 
 The following options only accept clients that support a post-quantum hybrid key exchange,
