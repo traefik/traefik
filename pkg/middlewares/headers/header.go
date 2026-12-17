@@ -65,7 +65,7 @@ func (s *Header) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	}
 }
 
-// PostRequestModifyResponseHeaders set or delete response headers.
+// PostRequestModifyResponseHeaders sets, deletes, or defaults response headers.
 // This method is called AFTER the response is generated from the backend
 // and can merge/override headers from the backend response.
 func (s *Header) PostRequestModifyResponseHeaders(res *http.Response) error {
@@ -75,6 +75,14 @@ func (s *Header) PostRequestModifyResponseHeaders(res *http.Response) error {
 			res.Header.Del(header)
 		} else {
 			res.Header.Set(header, value)
+		}
+	}
+
+	if operations := s.headers.ResponseHeader; operations != nil {
+		for header, value := range operations.SetIfAbsent {
+			if len(res.Header.Values(header)) == 0 {
+				res.Header.Set(header, value)
+			}
 		}
 	}
 
@@ -114,7 +122,7 @@ func (s *Header) PostRequestModifyResponseHeaders(res *http.Response) error {
 	return nil
 }
 
-// modifyCustomRequestHeaders sets or deletes custom request headers.
+// modifyCustomRequestHeaders sets, deletes, or defaults custom request headers.
 func (s *Header) modifyCustomRequestHeaders(req *http.Request) {
 	// Note: the header names aliasing the custom request headers (e.g. X_Auth_User) are not handled here,
 	// as the aliasHeadersStrategy entry point option is expected to be enabled to prevent header spoofing.
@@ -133,6 +141,22 @@ func (s *Header) modifyCustomRequestHeaders(req *http.Request) {
 
 		default:
 			req.Header.Set(header, value)
+		}
+	}
+
+	if operations := s.headers.RequestHeader; operations != nil {
+		for header, value := range operations.SetIfAbsent {
+			if strings.EqualFold(header, "Host") {
+				if req.Host == "" {
+					req.Host = value
+				}
+
+				continue
+			}
+
+			if len(req.Header.Values(header)) == 0 {
+				req.Header.Set(header, value)
+			}
 		}
 	}
 }
