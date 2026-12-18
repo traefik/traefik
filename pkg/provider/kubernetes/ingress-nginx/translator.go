@@ -95,8 +95,15 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 		// rate-limits, redirects, etc. configured on a "spec.defaultBackend only"
 		// ingress reach its catch-all routers.
 		if loc := mc.DefaultBackendLocation; loc != nil {
-			p.applyMiddlewares(mc, loc, defaultBackendName, rt, conf)
-			p.applyMiddlewares(mc, loc, defaultBackendTLSName, rtTLS, conf)
+			if loc.Error {
+				rt.Service = unavailableServiceName
+				rtTLS.Service = unavailableServiceName
+				applyDeniedAppRoot(loc, defaultBackendName, rt, conf)
+				applyDeniedAppRoot(loc, defaultBackendTLSName, rtTLS, conf)
+			} else {
+				p.applyMiddlewares(mc, loc, defaultBackendName, rt, conf)
+				p.applyMiddlewares(mc, loc, defaultBackendTLSName, rtTLS, conf)
+			}
 		}
 
 		conf.HTTP.Routers[defaultBackendName] = rt
@@ -207,11 +214,13 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 
 			conf.HTTP.Routers[routerKey] = rt
 
-			if !loc.Error {
+			if loc.Error {
+				applyDeniedAppRoot(loc, routerKey, rt, conf)
+			} else {
 				p.applyMiddlewares(mc, loc, routerKey, rt, conf)
 				applyFromToWwwRedirect(loc, routerKey, rt, obs, conf)
-				applyAppRootRedirect(loc, routerKey, rt, obs, conf)
 			}
+			applyAppRootRedirect(loc, routerKey, rt, obs, conf)
 
 			// An ssl-passthrough host is served over TCP on the TLS entryPoints, so it gets no TLS router at all.
 			var rtTLS *dynamic.Router
@@ -237,11 +246,19 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 
 				conf.HTTP.Routers[routerKey+"-tls"] = rtTLS
 
-				if !loc.Error {
+				if loc.Error {
+					applyDeniedAppRoot(loc, routerKey+"-tls", rtTLS, conf)
+				} else {
 					p.applyMiddlewares(mc, loc, routerKey+"-tls", rtTLS, conf)
 					applyFromToWwwRedirect(loc, routerKey+"-tls", rtTLS, obs, conf)
-					applyAppRootRedirect(loc, routerKey+"-tls", rtTLS, obs, conf)
 				}
+				applyAppRootRedirect(loc, routerKey+"-tls", rtTLS, obs, conf)
+			}
+
+			// The routers of a location in error answer 503 to every request,
+			// so no canary router may take a part of its traffic to a backend.
+			if loc.Error {
+				continue
 			}
 
 			if loc.Canary != nil && loc.Canary.RequiresCanaryRouter() {
@@ -632,8 +649,21 @@ func applyFromToWwwRedirect(loc *location, routerKey string, rt *dynamic.Router,
 	}
 }
 
+// applyDeniedAppRoot keeps the app-root middleware on a router of a location in error.
+// ingress-nginx evaluates app-root at the server scope, before the denied location answers 503:
+// "/" is still redirected, and the middleware passes every other path on to the unavailable service.
+func applyDeniedAppRoot(loc *location, routerKey string, rt *dynamic.Router, conf *dynamic.Configuration) {
+	if loc.AppRoot == nil {
+		return
+	}
+
+	name := routerKey + "-app-root"
+	conf.HTTP.Middlewares[name] = &dynamic.Middleware{AppRoot: loc.AppRoot}
+	rt.Middlewares = []string{name}
+}
+
 // applyAppRootRedirect registers the extra router matching "/" for the app-root
-// middleware. The middleware itself is registered by applyMiddlewares.
+// middleware. The middleware itself is registered by applyMiddlewares, or by applyDeniedAppRoot for a location in error.
 func applyAppRootRedirect(loc *location, routerKey string, rt *dynamic.Router, obs *dynamic.RouterObservabilityConfig, conf *dynamic.Configuration) {
 	if loc.AppRoot == nil || loc.AppRootExtraRouterRule == "" {
 		return
