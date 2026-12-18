@@ -162,6 +162,8 @@ func TestManager_Get(t *testing.T) {
 		"invalidMinimumVersion": {MinVersion: "foobar"},
 		"invalidMaximumVersion": {MaxVersion: "foobar"},
 		"minimumAboveMaximum":   {MinVersion: "VersionTLS13", MaxVersion: "VersionTLS12"},
+		"maximumBelowDefault":   {MaxVersion: "VersionTLS11"},
+		"explicitLegacyRange":   {MinVersion: "VersionTLS10", MaxVersion: "VersionTLS11"},
 	}
 
 	testCases := []struct {
@@ -204,6 +206,16 @@ func TestManager_Get(t *testing.T) {
 			desc:           "Get a tls config with a minimum version above the maximum version",
 			tlsOptionsName: "minimumAboveMaximum",
 			expectedError:  true,
+		},
+		{
+			desc:           "Get a tls config with a maximum version below the default minimum version",
+			tlsOptionsName: "maximumBelowDefault",
+			expectedError:  true,
+		},
+		{
+			desc:               "Get a tls config with an explicit legacy version range",
+			tlsOptionsName:     "explicitLegacyRange",
+			expectedMinVersion: uint16(tls.VersionTLS10),
 		},
 		{
 			desc:           "Get an invalid tls config",
