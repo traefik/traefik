@@ -12,7 +12,7 @@ env:
 jobs:
 
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository != 'traefik/traefik' && vars.CI_RUNNER || 'ubuntu-latest' }}
 
     steps:
       - name: Check out code
@@ -49,7 +49,7 @@ jobs:
           version: "${{ env.GOLANGCI_LINT_VERSION }}"
 
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository != 'traefik/traefik' && vars.CI_RUNNER || 'ubuntu-latest' }}
 
     steps:
       - name: Check out code
@@ -90,7 +90,7 @@ jobs:
         run: make validate-files
 
   validate-generate:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository != 'traefik/traefik' && vars.CI_RUNNER || 'ubuntu-latest' }}
 
     steps:
       - name: Check out code
