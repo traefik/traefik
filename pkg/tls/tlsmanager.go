@@ -533,8 +533,13 @@ func buildTLSConfig(tlsOption Options) (*tls.Config, error) {
 		conf.MaxVersion = maxConst
 	}
 
-	if conf.MinVersion != 0 && conf.MaxVersion != 0 && conf.MinVersion > conf.MaxVersion {
-		return nil, fmt.Errorf("invalid TLS version range: minimum TLS version %s is greater than maximum TLS version %s", tls.VersionName(conf.MinVersion), tls.VersionName(conf.MaxVersion))
+	minVersion := conf.MinVersion
+	if minVersion == 0 {
+		minVersion = tls.VersionTLS12
+	}
+
+	if conf.MaxVersion != 0 && minVersion > conf.MaxVersion {
+		return nil, fmt.Errorf("invalid TLS version range: minimum TLS version %s is greater than maximum TLS version %s", tls.VersionName(minVersion), tls.VersionName(conf.MaxVersion))
 	}
 
 	// Set the list of CipherSuites if set in the config
