@@ -50,8 +50,9 @@ func init() {
 	flag.StringVar(&testNamespace, "namespace", "default", "Namespace for test resources")
 
 	// The Traefik image is loaded from the local Docker daemon into the k3s cluster.
-	// It defaults to the image built by `make build-image-dirty`.
-	flag.StringVar(&traefikImage, "traefik-image", "traefik/traefik:latest", "Traefik container image")
+	// It defaults to the image tagged by `make test-ingress-nginx-e2e`,
+	// as the Traefik Helm chart refuses the latest tag.
+	flag.StringVar(&traefikImage, "traefik-image", "traefik/traefik:ingress-nginx-e2e", "Traefik container image")
 }
 
 func initClusters() error {
