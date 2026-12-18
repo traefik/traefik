@@ -257,8 +257,12 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		// suppressed), so write a response instead of returning and letting the
 		// server send an implicit 200.
 		statusCode := http.StatusBadGateway
-		if lastRetryResponseWriter != nil && lastRetryResponseWriter.suppressedCode != 0 {
+		switch {
+		case lastRetryResponseWriter != nil && lastRetryResponseWriter.suppressedCode != 0:
 			statusCode = lastRetryResponseWriter.suppressedCode
+		case errors.Is(initialCtx.Err(), context.Canceled):
+			// Same as httputil.StatusClientClosedRequest, which cannot be imported here.
+			statusCode = 499
 		}
 
 		http.Error(rw, http.StatusText(statusCode), statusCode)

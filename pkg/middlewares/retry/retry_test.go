@@ -374,7 +374,7 @@ func TestRetryContextCanceledDuringBackoff(t *testing.T) {
 		{
 			desc:           "canceled after the next handler returned without writing",
 			config:         dynamic.Retry{Attempts: 3, InitialInterval: ptypes.Duration(time.Hour)},
-			wantStatusCode: http.StatusBadGateway,
+			wantStatusCode: 499,
 		},
 	}
 
