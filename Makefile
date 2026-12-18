@@ -125,7 +125,7 @@ test-knative-conformance: build-image-dirty
 #? test-ingress-nginx-e2e: Run the e2e tests comparing the ingress-nginx provider with ingress-nginx
 test-ingress-nginx-e2e: build-image-dirty
 	docker tag traefik/traefik:latest traefik/traefik:ingress-nginx-e2e
-	GOOS=$(GOOS) GOARCH=$(GOARCH) go test ./integration/ingressnginx -v -count=1 -timeout=60m -tags ingressNginxE2E $(TESTFLAGS)
+	GOOS=$(GOOS) GOARCH=$(GOARCH) go test ./integration/ingressnginx -v -count=1 -timeout=20m -tags ingressNginxE2E $(TESTFLAGS)
 
 .PHONY: test-ui-unit
 #? test-ui-unit: Run the unit tests for the webui
