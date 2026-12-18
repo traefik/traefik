@@ -54,6 +54,7 @@ const (
 	rewriteSnippetNginxHost   = rewriteSnippetIngressName + ".nginx.local"
 )
 
+// SnippetSuite checks the configuration-snippet and server-snippet directives Traefik supports like ingress-nginx.
 type SnippetSuite struct {
 	BaseSuite
 }

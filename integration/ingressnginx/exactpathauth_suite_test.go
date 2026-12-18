@@ -62,8 +62,8 @@ func (v exactPathAuthVariant) host(c *Cluster) string {
 	return exactPathAuthHost + v.suffix + "." + c.Name + ".local"
 }
 
-// ExactPathAuthSuite checks that an enclosing public Prefix path cannot bypass
-// the authentication configured on an Exact path on the same host.
+// ExactPathAuthSuite checks that an enclosing public Prefix path cannot bypass the authentication
+// configured on an Exact path of the same host, like ingress-nginx.
 type ExactPathAuthSuite struct {
 	BaseSuite
 }

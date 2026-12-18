@@ -50,6 +50,7 @@ const (
 	retryFlakyOffNginxHost   = retryFlakyOffIngressName + ".nginx.local"
 )
 
+// RetrySuite checks the retries to another backend of the proxy-next-upstream annotations like ingress-nginx.
 type RetrySuite struct {
 	BaseSuite
 }

@@ -15,14 +15,6 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-// This suite covers an Ingress that combines an authentication annotation with
-// from-to-www-redirect. ingress-nginx serves the www variant purely as a
-// redirect and never exposes the auth-protected backend without credentials.
-// The migration requirement is that Traefik match that behaviour for the www
-// host — including when the Host header carries a non-numeric or empty port,
-// which some clients and intermediaries send. An unauthenticated request must
-// never reach the protected backend.
-
 const (
 	wwwAuthIngressName = "wwwredir-auth-test"
 	wwwAuthTraefikHost = wwwAuthIngressName + ".traefik.local"
@@ -34,6 +26,9 @@ const (
 	wwwAuthRealm      = "Restricted"
 )
 
+// WWWRedirectAuthSuite checks an Ingress combining basic authentication with from-to-www-redirect.
+// Like ingress-nginx, the www host only redirects and never serves the protected backend without credentials,
+// including when the Host header carries a non-numeric or empty port.
 type WWWRedirectAuthSuite struct {
 	BaseSuite
 }

@@ -42,6 +42,8 @@ const (
 	relativePathWithPathRegexNginxHost   = relativePathWithPathRegexIngressName + ".nginx.local"
 )
 
+// RewriteTargetSuite checks the path rewrite-target forwards to the backend, with and without use-regex,
+// like ingress-nginx.
 type RewriteTargetSuite struct {
 	BaseSuite
 }

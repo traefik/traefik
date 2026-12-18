@@ -88,8 +88,8 @@ func ingressManifest(name, host string, annotations map[string]string, paths str
 	return b.String()
 }
 
-// SamePathRegexSuite checks which location serves an Exact and a Prefix path sharing a path on a
-// host using use-regex.
+// SamePathRegexSuite checks which location serves an Exact and a Prefix path sharing a path
+// on a host using use-regex, like ingress-nginx.
 type SamePathRegexSuite struct {
 	BaseSuite
 }

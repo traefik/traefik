@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
+// ExternalNameSuite checks routing to an ExternalName service, through a numeric or a named port,
+// like ingress-nginx.
 type ExternalNameSuite struct {
 	BaseSuite
 }

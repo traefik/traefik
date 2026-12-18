@@ -26,6 +26,7 @@ const (
 	corsNoCredsNginxHost   = corsNoCredsIngressName + ".nginx.local"
 )
 
+// CORSSuite checks the CORS headers answered to preflight and simple requests like ingress-nginx.
 type CORSSuite struct {
 	BaseSuite
 }

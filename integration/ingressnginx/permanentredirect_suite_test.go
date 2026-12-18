@@ -32,6 +32,7 @@ const (
 	bothRedirectNginxHost   = bothRedirectIngressName + ".nginx.local"
 )
 
+// RedirectSuite checks the status code and the Location of permanent-redirect and temporal-redirect like ingress-nginx.
 type RedirectSuite struct {
 	BaseSuite
 }

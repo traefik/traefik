@@ -94,6 +94,8 @@ type sslPassthroughCerts struct {
 	serverKeyPEM  []byte
 }
 
+// SSLPassthroughSuite checks that ssl-passthrough forwards the TLS connection to the backend without terminating it,
+// and how it combines with the other annotations and Ingresses of the host, like ingress-nginx.
 type SSLPassthroughSuite struct {
 	BaseSuite
 

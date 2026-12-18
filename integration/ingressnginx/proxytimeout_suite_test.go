@@ -36,6 +36,7 @@ const (
 	timeoutSendOnlyNginxHost   = timeoutSendOnlyIngressName + ".nginx.local"
 )
 
+// ProxyTimeoutSuite checks the connect, send and read timeouts to the backend like ingress-nginx.
 type ProxyTimeoutSuite struct {
 	BaseSuite
 }

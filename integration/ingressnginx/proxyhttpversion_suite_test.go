@@ -24,6 +24,7 @@ const (
 	httpVersion11NginxHost   = httpVersion11IngressName + ".nginx.local"
 )
 
+// ProxyHTTPVersionSuite checks that proxy-http-version reaches the backend like ingress-nginx.
 type ProxyHTTPVersionSuite struct {
 	BaseSuite
 }

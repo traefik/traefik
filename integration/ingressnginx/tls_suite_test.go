@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
+// TLSSuite checks how the TLS section of an Ingress is served, including a missing or invalid secret, like ingress-nginx.
 type TLSSuite struct {
 	BaseSuite
 }

@@ -12,12 +12,9 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-// UnsupportedAnnotationsSuite validates the runtime behavior of annotations
-// the migration tool flags as either known-unsupported or unknown.
-//
-//   - denylist-source-range is a known-unsupported annotation: NGINX enforces it,
-//     Traefik ignores it, and the migration tool surfaces the gap.
-//   - A made-up annotation is unknown to both controllers and is ignored.
+// UnsupportedAnnotationsSuite checks the annotations Traefik does not support.
+// denylist-source-range is enforced by ingress-nginx and ignored by Traefik,
+// while an annotation unknown to both controllers is ignored by both.
 type UnsupportedAnnotationsSuite struct {
 	BaseSuite
 }

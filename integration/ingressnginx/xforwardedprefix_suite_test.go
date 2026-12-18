@@ -26,6 +26,7 @@ const (
 	xfpNestedNginxHost   = xfpNestedIngressName + ".nginx.local"
 )
 
+// XForwardedPrefixSuite checks the X-Forwarded-Prefix header that x-forwarded-prefix sends to the backend like ingress-nginx.
 type XForwardedPrefixSuite struct {
 	BaseSuite
 }

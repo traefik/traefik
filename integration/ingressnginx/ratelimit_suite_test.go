@@ -42,6 +42,7 @@ const (
 	rateLimitBothNginxHost   = rateLimitBothIngressName + ".nginx.local"
 )
 
+// RateLimitSuite checks the per-second and per-minute rate limits like ingress-nginx.
 type RateLimitSuite struct {
 	BaseSuite
 }

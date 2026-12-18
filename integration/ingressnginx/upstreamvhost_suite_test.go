@@ -24,6 +24,7 @@ const (
 	customUpstreamHost = "custom.backend.internal"
 )
 
+// UpstreamVhostSuite checks that upstream-vhost sets the Host header sent to the backend like ingress-nginx.
 type UpstreamVhostSuite struct {
 	BaseSuite
 }

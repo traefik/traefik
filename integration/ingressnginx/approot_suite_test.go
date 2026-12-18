@@ -20,6 +20,8 @@ const (
 	appRootNginxHost   = appRootIngressName + ".nginx.local"
 )
 
+// AppRootSuite checks that app-root redirects the root path to the application root like ingress-nginx,
+// including when the target uses variables.
 type AppRootSuite struct {
 	BaseSuite
 }

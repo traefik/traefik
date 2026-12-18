@@ -46,9 +46,9 @@ var serverAliasAuthScenarios = []serverAliasAuthScenario{
 func (sc serverAliasAuthScenario) exactIngressName() string  { return sc.host + "-exact" }
 func (sc serverAliasAuthScenario) publicIngressName() string { return sc.host + "-public" }
 
-// ServerAliasAuthSuite checks that a server-alias declared by one Ingress also
-// serves the paths of the other Ingresses of the host, so an alias cannot be
-// used to reach a protected path through another Ingress's location.
+// ServerAliasAuthSuite checks that a server-alias declared by one Ingress also serves the paths
+// of the other Ingresses of the host, like ingress-nginx,
+// so an alias cannot be used to reach a protected path through another Ingress's location.
 type ServerAliasAuthSuite struct {
 	BaseSuite
 }

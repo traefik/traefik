@@ -25,6 +25,7 @@ const (
 	wwwRedirWWWNginxHost   = "www." + wwwRedirWWWIngressName + ".nginx.local"
 )
 
+// WWWRedirectSuite checks that from-to-www-redirect redirects between the www and the non-www hosts like ingress-nginx.
 type WWWRedirectSuite struct {
 	BaseSuite
 }

@@ -54,6 +54,8 @@ const (
 	authSnippetServerURL = "http://auth-server.default.svc.cluster.local"
 )
 
+// AuthSnippetSuite checks the options shaping the request sent to the external authentication service,
+// auth-method, auth-snippet and the identity headers, like ingress-nginx.
 type AuthSnippetSuite struct {
 	BaseSuite
 }

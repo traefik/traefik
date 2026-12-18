@@ -31,6 +31,7 @@ const (
 	authMapPass = "mappass"
 )
 
+// BasicAuthSuite checks basic authentication, with an auth-file or an auth-map secret, like ingress-nginx.
 type BasicAuthSuite struct {
 	BaseSuite
 }

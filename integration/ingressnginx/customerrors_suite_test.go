@@ -24,6 +24,8 @@ const (
 	customErrorsNoBackendNginxHost   = customErrorsNoBackendIngressName + ".nginx.local"
 )
 
+// CustomErrorsSuite checks that custom-http-errors serves the listed error statuses from the default-backend service,
+// keeping the status code, and lets the other responses through, like ingress-nginx.
 type CustomErrorsSuite struct {
 	BaseSuite
 }

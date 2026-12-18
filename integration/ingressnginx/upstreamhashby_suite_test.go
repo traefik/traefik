@@ -22,6 +22,7 @@ const (
 	noHashByNginxHost   = noHashByIngressName + ".nginx.local"
 )
 
+// UpstreamHashBySuite checks that upstream-hash-by sends the requests with the same hash to the same backend like ingress-nginx.
 type UpstreamHashBySuite struct {
 	BaseSuite
 }

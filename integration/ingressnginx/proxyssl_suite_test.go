@@ -63,6 +63,8 @@ type proxySSLCerts struct {
 	clientKeyPEM  []byte
 }
 
+// ProxySSLSuite checks HTTPS to the backend with the proxy-ssl annotations like ingress-nginx:
+// client certificate, verification of the backend certificate, and the server name sent to the backend.
 type ProxySSLSuite struct {
 	BaseSuite
 

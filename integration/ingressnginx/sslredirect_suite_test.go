@@ -26,6 +26,7 @@ const (
 	sslRedirectExplicitNginxHost   = sslRedirectExplicitIngressName + ".nginx.local"
 )
 
+// SSLRedirectSuite checks the HTTP to HTTPS redirect of ssl-redirect and force-ssl-redirect like ingress-nginx.
 type SSLRedirectSuite struct {
 	BaseSuite
 }

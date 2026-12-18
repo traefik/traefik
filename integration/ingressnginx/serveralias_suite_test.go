@@ -30,6 +30,7 @@ const (
 	multiAlias2NginxHost   = "alias2.nginx.local"
 )
 
+// ServerAliasSuite checks that server-alias serves the Ingress on additional hosts like ingress-nginx.
 type ServerAliasSuite struct {
 	BaseSuite
 }

@@ -38,6 +38,7 @@ const (
 	backendProtocolHTTPSNginxHost   = backendProtocolHTTPSIngressName + ".nginx.local"
 )
 
+// BackendConfigSuite checks that service-upstream and backend-protocol reach the backend like ingress-nginx.
 type BackendConfigSuite struct {
 	BaseSuite
 }

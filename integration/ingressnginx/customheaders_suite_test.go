@@ -20,6 +20,8 @@ const (
 	customHeadersConfigMapName = "custom-headers"
 )
 
+// CustomHeadersSuite checks that custom-headers adds the response headers of a ConfigMap like ingress-nginx,
+// and how a missing ConfigMap is handled.
 type CustomHeadersSuite struct {
 	BaseSuite
 }

@@ -74,6 +74,8 @@ type authTLSCerts struct {
 	invalidClientCert tls.Certificate
 }
 
+// AuthTLSSuite checks client certificate authentication and the Ssl-Client-* headers the backend receives,
+// like ingress-nginx.
 type AuthTLSSuite struct {
 	BaseSuite
 

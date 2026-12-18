@@ -26,8 +26,8 @@ const (
 	classProbeValue        = "conformance"
 )
 
-// IngressClassSuite compares class selection with ingress-nginx when class lookup
-// is forbidden by RBAC or the only readable class belongs to another controller.
+// IngressClassSuite checks the Ingress class selection like ingress-nginx,
+// when the class lookup is forbidden by RBAC or the only readable class belongs to another controller.
 // It uses isolated clusters because BaseSuite creates a matching NGINX IngressClass.
 type IngressClassSuite struct {
 	suite.Suite

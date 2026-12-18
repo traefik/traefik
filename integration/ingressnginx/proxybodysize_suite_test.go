@@ -36,6 +36,7 @@ const (
 	bufferConfigNginxHost   = bufferConfigIngressName + ".nginx.local"
 )
 
+// ProxyBodySizeSuite checks the request body size limit and the buffering annotations like ingress-nginx.
 type ProxyBodySizeSuite struct {
 	BaseSuite
 }

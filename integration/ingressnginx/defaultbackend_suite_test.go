@@ -15,18 +15,10 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-// DefaultBackendSuite checks that an ingress spec.defaultBackend fallthrough
-// behaves like ingress-nginx.
-//
-// Two concerns are covered:
-//
-//   - Path precedence: rule paths carry a path predicate and win; the default
-//     backend is the host-only fallback for paths no rule matches. This is the
-//     same routing logic regardless of any annotation, so it is tested once.
-//   - Behavior inheritance: ingress-nginx applies server-wide behaviors (auth,
-//     access control) to every location in the server, including the default
-//     backend. Traefik should gate the fallthrough the same way it gates the
-//     rule paths.
+// DefaultBackendSuite checks the spec.defaultBackend fallthrough of an Ingress like ingress-nginx.
+// The paths of the rules win, and the default backend serves the paths no rule matches on the host.
+// ingress-nginx applies the server-wide behaviors, such as authentication and access control,
+// to every location of the server, the default backend included.
 type DefaultBackendSuite struct {
 	BaseSuite
 }

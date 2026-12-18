@@ -34,6 +34,8 @@ const (
 	authSigninURL        = "https://login.example.com/oauth2/start"
 )
 
+// ForwardAuthSuite checks external authentication with auth-url like ingress-nginx:
+// allowed and denied requests, the auth response headers forwarded to the backend, and the auth-signin redirect.
 type ForwardAuthSuite struct {
 	BaseSuite
 }

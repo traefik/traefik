@@ -27,6 +27,7 @@ const (
 	affinityExtendedNginxHost   = affinityExtendedIngressName + ".nginx.local"
 )
 
+// SessionAffinitySuite checks cookie-based session affinity and the attributes of its cookie like ingress-nginx.
 type SessionAffinitySuite struct {
 	BaseSuite
 }

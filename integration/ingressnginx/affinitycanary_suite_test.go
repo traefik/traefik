@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
+// AffinityCanarySuite checks session affinity on a host with a canary Ingress,
+// for each affinity-canary-behavior value, like ingress-nginx.
 type AffinityCanarySuite struct {
 	BaseSuite
 }

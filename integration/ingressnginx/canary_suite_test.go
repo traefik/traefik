@@ -73,6 +73,8 @@ var canaryScenarios = map[string]canaryScenario{
 	},
 }
 
+// CanarySuite checks how a canary Ingress takes traffic by weight, header, header value, header pattern or cookie,
+// like ingress-nginx.
 type CanarySuite struct {
 	BaseSuite
 }

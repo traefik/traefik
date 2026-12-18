@@ -30,6 +30,7 @@ const (
 	multiCIDRNginxHost        = multiCIDRIngressName + ".nginx.local"
 )
 
+// WhitelistSuite checks the source IP restriction of whitelist-source-range and allowlist-source-range like ingress-nginx.
 type WhitelistSuite struct {
 	BaseSuite
 }
