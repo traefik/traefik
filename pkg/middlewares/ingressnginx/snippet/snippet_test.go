@@ -307,6 +307,16 @@ func Test_Directives(t *testing.T) {
 			expectedResponseHeaders: map[string]string{"X-Simple": "simple"},
 		},
 		{
+			desc:                    "add_header server snippet adds header with quoted name",
+			serverSnippet:           `add_header "Cache-Control" "private, no-transform";`,
+			expectedResponseHeaders: map[string]string{"Cache-Control": "private, no-transform"},
+		},
+		{
+			desc:                    "add_header configuration snippet adds header with quoted name",
+			configurationSnippet:    `add_header "Cache-Control" "private, no-transform";`,
+			expectedResponseHeaders: map[string]string{"Cache-Control": "private, no-transform"},
+		},
+		{
 			desc:                 "add_header configuration snippet overrides server snippet",
 			serverSnippet:        `add_header X-Server server-value;`,
 			configurationSnippet: `add_header X-Config config-value;`,
