@@ -15,6 +15,9 @@ spec:
       config:
         annotations-risk-level: Critical
         use-forwarded-headers: "true"
+        # Nginx reuses a kept-alive upstream connection by address only,
+        # so a plain HTTP request could reuse a TLS connection opened to the same backend port.
+        upstream-keepalive-connections: "0"
       extraArgs:
         enable-ssl-passthrough: ""
       service:
