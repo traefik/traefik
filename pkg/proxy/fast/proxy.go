@@ -340,7 +340,13 @@ func (p *ReverseProxy) roundTrip(rw http.ResponseWriter, req *http.Request, outR
 		// Sending the responseWriter unlocks the connection readLoop, to handle the response.
 		// The readLoop can have returned while the request was written, for example when the backend closed the
 		// connection. Nothing receives on RWCh anymore, and the error that made it return waits on ErrCh.
+		// Like the standard transport, a client that goes away closes the connection instead of waiting for the
+		// backend to answer or a timeout to fire.
 		select {
+		case <-ctx.Done():
+			co.Close()
+			return ctx.Err()
+
 		case co.RWCh <- rwWithUpgrade{
 			ReqMethod:           req.Method,
 			RW:                  rw,
@@ -365,7 +371,21 @@ func (p *ReverseProxy) roundTrip(rw http.ResponseWriter, req *http.Request, outR
 			continue
 		}
 
-		err = <-co.ErrCh
+		// The readLoop handles the response and reports its result on ErrCh.
+		select {
+		case <-ctx.Done():
+			// Closing the connection makes the readLoop return, the request must not end before as the readLoop
+			// still writes to the responseWriter. The result on ErrCh tells that it is done with it.
+			co.Close()
+			if err = <-co.ErrCh; err != nil {
+				return ctx.Err()
+			}
+
+			// The response completed before the client went away, the closed connection stays out of the pool.
+			return nil
+
+		case err = <-co.ErrCh:
+		}
 
 		if responseHeaderTimer != nil {
 			responseHeaderTimer.Stop()
