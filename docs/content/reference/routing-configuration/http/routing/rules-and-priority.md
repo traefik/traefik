@@ -52,6 +52,12 @@ If no `Host` is set in the request URL (for example, it's an IP address), these 
 
 These matchers will match the request's host in lowercase.
 
+The `Host` matcher ignores a trailing dot on the request host,
+so ``Host(`example.com`)`` matches requests sent to both `example.com` and `example.com.`.
+The `HostRegexp` matcher keeps the trailing dot of the request host,
+so ``HostRegexp(`^example\.com$`)`` doesn't match a request sent to `example.com.`.
+To match both forms with `HostRegexp`, allow an optional trailing dot in the regular expression, for example ``HostRegexp(`^example\.com\.?$`)``.
+
 !!! info "Wildcard subdomain matching"
 
     The `Host` matcher supports a single-level wildcard prefix (`*.example.com`) to match any direct subdomain of `example.com`.
@@ -73,6 +79,7 @@ These matchers will match the request's host in lowercase.
 | <a id="opt-Match-every-request-regardless-of-its-host-see-the-exception-above" href="#opt-Match-every-request-regardless-of-its-host-see-the-exception-above" title="#opt-Match-every-request-regardless-of-its-host-see-the-exception-above">Match every request regardless of its host (see the exception above).</a> | ```Host(`*`)``` |
 | <a id="opt-Match-requests-sent-to-any-subdomain-of-example-com" href="#opt-Match-requests-sent-to-any-subdomain-of-example-com" title="#opt-Match-requests-sent-to-any-subdomain-of-example-com">Match requests sent to any subdomain of `example.com`.</a> | ```HostRegexp(`^.+\.example\.com$`)``` |
 | <a id="opt-Match-requests-with-Host-set-to-either-example-com-or-example-org" href="#opt-Match-requests-with-Host-set-to-either-example-com-or-example-org" title="#opt-Match-requests-with-Host-set-to-either-example-com-or-example-org">Match requests with `Host` set to either `example.com` or `example.org`.</a> | ```HostRegexp(`^example\.(com|org)$`)``` |
+| <a id="opt-Match-requests-with-Host-set-to-example-com-with-or-without-a-trailing-dot" href="#opt-Match-requests-with-Host-set-to-example-com-with-or-without-a-trailing-dot" title="#opt-Match-requests-with-Host-set-to-example-com-with-or-without-a-trailing-dot">Match requests with `Host` set to `example.com`, with or without a trailing dot.</a> | ```HostRegexp(`^example\.com\.?$`)``` |
 | <a id="opt-Match-Host-case-insensitively" href="#opt-Match-Host-case-insensitively" title="#opt-Match-Host-case-insensitively">Match `Host` [case-insensitively](https://en.wikipedia.org/wiki/Case_sensitivity).</a> | ```HostRegexp(`(?i)^example\.(com|org)$`)``` |
 
 ### Method
