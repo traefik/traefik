@@ -13,6 +13,8 @@ workflows:
         - 'actions/checkout@v6.0.1'
         - 'actions/setup-python@v6.2.0'
         - 'ruby/setup-ruby@v1.321.0'
+    '.github/workflows/check_go_toolchain.yaml':
+        - 'actions/checkout@v6.0.1'
     '.github/workflows/close-org-fork-pr.yaml': []
     '.github/workflows/codeql.yml':
         - 'actions/checkout@v6.0.1'
