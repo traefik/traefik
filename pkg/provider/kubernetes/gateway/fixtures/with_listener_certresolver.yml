@@ -25,7 +25,18 @@ metadata:
   namespace: default
 spec:
   gatewayClassName: my-gateway-class
+  allowedListeners:
+    namespaces:
+      from: Same
   listeners:
+    - name: multi
+      protocol: HTTPS
+      port: 443
+      hostname: "*.multi.ts.net"
+      tls:
+        options:
+          traefik.io/tls-certresolver: tailscale
+
     - name: any
       protocol: HTTPS
       port: 443
@@ -218,6 +229,182 @@ spec:
       sectionName: tls-any
   rules:
     - backendRefs:
+        - name: whoami
+          port: 80
+          weight: 1
+          kind: Service
+          group: ""
+
+---
+kind: HTTPRoute
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: http-app-5
+  namespace: default
+spec:
+  parentRefs:
+    - name: my-gateway
+      kind: Gateway
+      group: gateway.networking.k8s.io
+      sectionName: multi
+  hostnames:
+    - one.multi.ts.net
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: whoami
+          port: 80
+          weight: 1
+          kind: Service
+          group: ""
+
+---
+kind: GRPCRoute
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: grpc-app-1
+  namespace: default
+spec:
+  parentRefs:
+    - name: my-gateway
+      kind: Gateway
+      group: gateway.networking.k8s.io
+      sectionName: any
+  hostnames:
+    - grpc.tailnet.ts.net
+  rules:
+    - backendRefs:
+        - name: whoami
+          port: 80
+          weight: 1
+          kind: Service
+          group: ""
+
+# The newer Gateway shares the entry point, and the parent routers, of the older one.
+---
+kind: Gateway
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: newer-gateway
+  namespace: default
+  creationTimestamp: "2024-01-01T00:00:00Z"
+spec:
+  gatewayClassName: my-gateway-class
+  listeners:
+    - name: multi
+      protocol: HTTPS
+      port: 443
+      hostname: "*.multi.ts.net"
+      tls:
+        options:
+          traefik.io/tls-certresolver: tailscale
+
+    # The older Gateway uses a certificate resolver for this hostname.
+    - name: conflict
+      protocol: HTTPS
+      port: 443
+      hostname: exact.tailnet.ts.net
+      tls:
+        certificateRefs:
+          - kind: Secret
+            name: supersecret
+            group: ""
+
+---
+kind: HTTPRoute
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: http-app-6
+  namespace: default
+spec:
+  parentRefs:
+    - name: newer-gateway
+      kind: Gateway
+      group: gateway.networking.k8s.io
+      sectionName: multi
+  hostnames:
+    - two.multi.ts.net
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: whoami
+          port: 80
+          weight: 1
+          kind: Service
+          group: ""
+
+---
+kind: HTTPRoute
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: http-app-7
+  namespace: default
+spec:
+  parentRefs:
+    - name: newer-gateway
+      kind: Gateway
+      group: gateway.networking.k8s.io
+      sectionName: conflict
+  hostnames:
+    - exact.tailnet.ts.net
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: whoami
+          port: 80
+          weight: 1
+          kind: Service
+          group: ""
+
+---
+kind: ListenerSet
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: my-listenerset
+  namespace: default
+spec:
+  parentRef:
+    name: my-gateway
+    namespace: default
+    kind: Gateway
+    group: gateway.networking.k8s.io
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "*.ls.ts.net"
+      tls:
+        options:
+          traefik.io/tls-certresolver: tailscale
+
+---
+kind: HTTPRoute
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: http-app-8
+  namespace: default
+spec:
+  parentRefs:
+    - name: my-listenerset
+      kind: ListenerSet
+      group: gateway.networking.k8s.io
+  hostnames:
+    - app.ls.ts.net
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
         - name: whoami
           port: 80
           weight: 1

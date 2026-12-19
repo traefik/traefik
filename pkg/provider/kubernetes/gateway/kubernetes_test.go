@@ -22946,8 +22946,24 @@ func TestProvider_BuildConfiguration_certResolver(t *testing.T) {
 		k8sClient:     client,
 	}
 
-	conf, _, err := p.BuildConfiguration(t.Context())
+	conf, statusReport, err := p.BuildConfiguration(t.Context())
 	require.NoError(t, err)
+
+	// The newer Gateway declares no certificate resolver for a hostname the older Gateway uses one for.
+	require.Len(t, statusReport.gatewayListeners, 2)
+	require.Len(t, statusReport.gatewayListeners[1].listeners, 2)
+	for _, listener := range statusReport.gatewayListeners[1].listeners {
+		if listener.SectionName != "conflict" {
+			assert.True(t, listener.Attached)
+			continue
+		}
+
+		assert.False(t, listener.Attached)
+
+		conflicted := meta.FindStatusCondition(listener.Status.Conditions, string(gatev1.ListenerConditionConflicted))
+		require.NotNil(t, conflicted)
+		assert.Equal(t, string(listenerReasonTLSOptionsConflict), conflicted.Reason)
+	}
 
 	httpTLS := map[string]*dynamic.RouterTLSConfig{}
 	for _, router := range conf.HTTP.Routers {
@@ -22968,9 +22984,20 @@ func TestProvider_BuildConfiguration_certResolver(t *testing.T) {
 		`Host("secret.tailnet.ts.net")`: {},
 		// No certificate is requested without an exact hostname.
 		`Host("**.wild.ts.net")`: {},
-		`(Host("*")) && !(Host("**.wild.ts.net") || Host("exact.tailnet.ts.net") || Host("secret.tailnet.ts.net"))`: {
+		// The domains are the hostnames of the routes of both Gateways sharing the parent router.
+		`Host("**.multi.ts.net")`: {
 			CertResolver: "tailscale",
-			Domains:      []types.Domain{{Main: "a.tailnet.ts.net"}, {Main: "b.tailnet.ts.net"}},
+			Domains:      []types.Domain{{Main: "one.multi.ts.net"}, {Main: "two.multi.ts.net"}},
+		},
+		// The listener of a ListenerSet.
+		`Host("**.ls.ts.net")`: {
+			CertResolver: "tailscale",
+			Domains:      []types.Domain{{Main: "app.ls.ts.net"}},
+		},
+		// The domains are the hostnames of the HTTPRoutes and of the GRPCRoute.
+		`(Host("*")) && !(Host("**.ls.ts.net") || Host("**.multi.ts.net") || Host("**.wild.ts.net") || Host("exact.tailnet.ts.net") || Host("secret.tailnet.ts.net"))`: {
+			CertResolver: "tailscale",
+			Domains:      []types.Domain{{Main: "a.tailnet.ts.net"}, {Main: "b.tailnet.ts.net"}, {Main: "grpc.tailnet.ts.net"}},
 		},
 	}, httpTLS)
 
