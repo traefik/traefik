@@ -31,6 +31,10 @@ type PhaseCollector struct {
 	// Both server and location apply.
 	HeaderFilterAdditive []action
 
+	// Auth subrequests stop at the first terminating directive because
+	// their header filters are not applied to the main response.
+	stopOnTermination bool
+
 	// blockDepth tracks the current nested block depth for override behavior.
 	blockDepth int
 
@@ -77,7 +81,8 @@ func BuildSnippetActions(block config.IBlock) (*SnippetActions, error) {
 // Rewrite-phase directives (set, rewrite, return) execute immediately.
 // Other directives are collected into the appropriate phase bucket.
 // After a `return` directive terminates, we continue collecting header-phase
-// directives (they're in a different NGINX phase and should still apply).
+// directives (they're in a different NGINX phase and should still apply),
+// unless stopOnTermination is enabled.
 // Returns (terminated, skipToAccess, error).
 func (sa *SnippetActions) Collect(rw http.ResponseWriter, req *http.Request, ctx *actionContext, pc *PhaseCollector) (terminated bool, skipToAccess bool, err error) {
 	if sa == nil {
@@ -90,6 +95,9 @@ func (sa *SnippetActions) Collect(rw http.ResponseWriter, req *http.Request, ctx
 			return false, false, err
 		}
 		if termResult {
+			if pc.stopOnTermination {
+				return true, false, nil
+			}
 			terminated = true
 			// Continue to collect header-phase directives
 			continue
