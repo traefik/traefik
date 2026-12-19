@@ -83,7 +83,7 @@ func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithList
 
 				// The ResolvedRefs condition must be reported for every parentRef,
 				// even when the route does not attach to the listener.
-				routerConfs, condition := p.loadTLSRoute(match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef, hostnames, statusReport)
+				routerConfs, condition := p.loadTLSRoute(logger.WithContext(ctx), match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef, hostnames, statusReport)
 				if resolvedRefCondition == nil || resolvedRefCondition.Status == metav1.ConditionTrue {
 					resolvedRefCondition = new(condition)
 				}
@@ -139,7 +139,7 @@ type tlsRouteRouter struct {
 	Conf *dynamic.Configuration
 }
 
-func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener gatewayListener, route *gatev1.TLSRoute, routeParentRef dynamic.KubernetesRef, hostnames []gatev1.Hostname, statusReport *StatusReport) ([]tlsRouteRouter, metav1.Condition) {
+func (p *Provider) loadTLSRoute(ctx context.Context, gatewayName, gatewayNamespace string, listener gatewayListener, route *gatev1.TLSRoute, routeParentRef dynamic.KubernetesRef, hostnames []gatev1.Hostname, statusReport *StatusReport) ([]tlsRouteRouter, metav1.Condition) {
 	var routers []tlsRouteRouter
 
 	condition := metav1.Condition{
@@ -160,14 +160,24 @@ func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener g
 		ruleSource := dynamic.MakeKubernetesRef(route, fmt.Sprintf("/spec/rules/%d", ri))
 
 		rule, priority := hostSNIRule(hostnames)
+
+		// The certificate resolver reads the domains from the rule, which has none without an exact hostname.
+		certResolver := listener.CertResolver
+		if certResolver != "" && !slices.ContainsFunc(hostnames, func(hostname gatev1.Hostname) bool { return isExactHostname(string(hostname)) }) {
+			log.Ctx(ctx).Warn().Str("certificateResolver", certResolver).
+				Msgf("Traefik does not request a certificate for TLSRoute %s/%s, because it has no exact hostname on listener %s", route.Namespace, route.Name, listener.SectionName)
+
+			certResolver = ""
+		}
 		router := dynamic.TCPRouter{
 			RuleSyntax:  "default",
 			Rule:        rule,
 			Priority:    priority,
 			EntryPoints: []string{listener.EPName},
 			TLS: &dynamic.RouterTCPTLSConfig{
-				Passthrough: listener.TLS != nil && listener.TLS.Mode != nil && *listener.TLS.Mode == gatev1.TLSModePassthrough,
-				Options:     listener.TLSOptionsName,
+				Passthrough:  listener.TLS != nil && listener.TLS.Mode != nil && *listener.TLS.Mode == gatev1.TLSModePassthrough,
+				Options:      listener.TLSOptionsName,
+				CertResolver: certResolver,
 			},
 			Metadata: k8s.NewMetadata(
 				routeParentRef,

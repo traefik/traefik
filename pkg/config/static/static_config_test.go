@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/ping"
 	"github.com/traefik/traefik/v3/pkg/provider/acme"
+	"github.com/traefik/traefik/v3/pkg/provider/kubernetes/gateway"
 	ingressnginx "github.com/traefik/traefik/v3/pkg/provider/kubernetes/ingress-nginx"
 )
 
@@ -622,6 +623,26 @@ func TestSetEffectiveConfiguration_DisableNonTLSRouters(t *testing.T) {
 	conf.SetEffectiveConfiguration()
 
 	assert.Empty(t, conf.Providers.KubernetesIngressNGINX.NonTLSEntryPoints)
+}
+
+func TestSetEffectiveConfiguration_KubernetesGatewayCertResolvers(t *testing.T) {
+	conf := &Configuration{
+		Providers: &Providers{
+			Precedence:        providerNames,
+			KubernetesGateway: &gateway.Provider{},
+		},
+		CertificatesResolvers: map[string]CertificateResolver{
+			"tailscale": {Tailscale: &struct{}{}},
+			"acme":      {ACME: &acme.Configuration{}},
+		},
+	}
+
+	conf.SetEffectiveConfiguration()
+
+	assert.Equal(t, map[string]gateway.CertResolver{
+		"tailscale": {IsTailscale: true},
+		"acme":      {},
+	}, conf.Providers.KubernetesGateway.CertResolvers)
 }
 
 func TestValidateConfiguration_BasePath(t *testing.T) {

@@ -164,6 +164,7 @@ a Tailscale certificate resolver needs to be configured as below.
 
     Defining a certificate resolver does not imply that routers are going to use it automatically.
     Each router or entrypoint that is meant to use the resolver must explicitly [reference](../../../routing-configuration/http/routing/router.md#opt-tls-certResolver) it.
+    With the Kubernetes Gateway API, the listeners reference it with the [`traefik.io/tls-certresolver`](../../../routing-configuration/kubernetes/gateway-api.md#tailscale-certificate-resolver) TLS option.
 
 ## Domain Definition
 

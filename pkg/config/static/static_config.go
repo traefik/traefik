@@ -386,6 +386,13 @@ func (c *Configuration) SetEffectiveConfiguration() {
 		}
 
 		c.Providers.KubernetesGateway.EntryPoints = entryPoints
+
+		certResolvers := make(map[string]gateway.CertResolver)
+		for name, resolver := range c.CertificatesResolvers {
+			certResolvers[name] = gateway.CertResolver{IsTailscale: resolver.Tailscale != nil}
+		}
+
+		c.Providers.KubernetesGateway.CertResolvers = certResolvers
 	}
 
 	// Configure Ingress NGINX provider.

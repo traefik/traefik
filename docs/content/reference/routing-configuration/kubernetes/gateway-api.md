@@ -274,8 +274,9 @@ The TLS settings of an HTTPS or TLS listener in `Terminate` mode can be configur
 | <a id="opt-traefik-iotls-cipher-suites" href="#opt-traefik-iotls-cipher-suites" title="#opt-traefik-iotls-cipher-suites">`traefik.io/tls-cipher-suites`</a> | Comma-separated list of the cipher suites to use.                           |
 | <a id="opt-traefik-iotls-curve-preferences" href="#opt-traefik-iotls-curve-preferences" title="#opt-traefik-iotls-curve-preferences">`traefik.io/tls-curve-preferences`</a> | Comma-separated list of the key exchanges to accept, in order of preference. |
 | <a id="opt-traefik-iotls-sni-strict" href="#opt-traefik-iotls-sni-strict" title="#opt-traefik-iotls-sni-strict">`traefik.io/tls-sni-strict`</a> | When `true`, rejects the connections with no certificate matching the server name. |
+| <a id="opt-traefik-iotls-certresolver" href="#opt-traefik-iotls-certresolver" title="#opt-traefik-iotls-certresolver">`traefik.io/tls-certresolver`</a> | Name of the [Tailscale certificate resolver](#tailscale-certificate-resolver) that provides the certificates of the listener. |
 
-The values are the same as the ones of the [TLS options](../http/tls/tls-options.md) `minVersion`, `maxVersion`, `cipherSuites`, `curvePreferences`, and `sniStrict`.
+The values of the TLS settings are the same as the ones of the [TLS options](../http/tls/tls-options.md) `minVersion`, `maxVersion`, `cipherSuites`, `curvePreferences`, and `sniStrict`.
 The settings that the listener does not set keep the Traefik defaults,
 the `default` TLS options are not applied to it.
 
@@ -314,6 +315,39 @@ spec:
 
     HTTPS listeners of different `Gateway` resources with overlapping hostnames on the same port must declare the same TLS options.
     Otherwise, the listeners of the oldest `Gateway` are kept, and the ones of the newer `Gateway` resources are reported as `Conflicted` with the `TLSOptionsConflict` reason.
+
+#### Tailscale Certificate Resolver
+
+To serve an HTTPS or TLS listener with certificates from the Tailscale daemon,
+set `traefik.io/tls-certresolver` to the name of a [Tailscale certificate resolver](../../install-configuration/tls/certificate-resolvers/tailscale.md) defined in the install configuration.
+The `certificateRefs` field is then optional.
+
+```yaml
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: my-gateway
+  namespace: default
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: machine-name.domains-alias.ts.net
+      tls:
+        options:
+          traefik.io/tls-certresolver: myresolver
+```
+
+Traefik requests a certificate for the `hostname` of the listener when a route is attached to the listener.
+If the listener has no `hostname`, or a wildcard one, Traefik requests a certificate for each exact hostname of the attached `HTTPRoute`, `GRPCRoute`, and `TLSRoute` resources.
+If none of the attached routes has an exact hostname, Traefik requests no certificate and logs a warning.
+
+Only Tailscale certificate resolvers are supported.
+A listener that references an ACME certificate resolver, or a certificate resolver that does not exist, is not accepted:
+its `Accepted` condition is `False` with the `InvalidTLSConfiguration` reason.
 
 ### Listener Filters
 
