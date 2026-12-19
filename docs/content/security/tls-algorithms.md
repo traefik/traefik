@@ -157,6 +157,7 @@ so RSA and ECDSA certificates are not exposed to "harvest now, decrypt later".
 Traefik also serves post-quantum ML-DSA certificates, with the private key in the PKCS #8 seed format.
 The clients that do not support ML-DSA, including all the TLS 1.2 clients, cannot connect.
 As public certificate authorities do not issue ML-DSA certificates yet, they require a private certificate authority.
+ML-DSA client certificates and certificate authorities also work with [client authentication](../reference/routing-configuration/http/tls/tls-options.md#client-authentication-mtls).
 
 ## Connections to the Backends
 

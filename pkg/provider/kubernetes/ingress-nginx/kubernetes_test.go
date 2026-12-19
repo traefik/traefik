@@ -32226,7 +32226,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"default-7-ingress-with-canary-and-limit-allowlist-39-rule-0-path-0-limit-allowlist": {
 							EntryPoints: []string{"http"},
-							Rule:        `(Host("production.localhost") && PathPrefix("/")) && ClientIP("10.0.0.0/24")`,
+							Rule:        `(Host("production.localhost") && PathPrefix("/")) && (ClientIP("10.0.0.0/24"))`,
 							RuleSyntax:  "default",
 							Priority:    48,
 							Service:     "default-7-ingress-with-canary-and-limit-allowlist-39-whoami-6-80-2-wrr",
@@ -32245,7 +32245,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"default-7-ingress-with-canary-and-limit-allowlist-39-rule-0-path-0-tls-limit-allowlist": {
 							EntryPoints: []string{"https"},
-							Rule:        `(Host("production.localhost") && PathPrefix("/")) && ClientIP("10.0.0.0/24")`,
+							Rule:        `(Host("production.localhost") && PathPrefix("/")) && (ClientIP("10.0.0.0/24"))`,
 							RuleSyntax:  "default",
 							Priority:    48,
 							Service:     "default-7-ingress-with-canary-and-limit-allowlist-39-whoami-6-80-2-wrr",
@@ -32306,7 +32306,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"default-7-ingress-with-canary-and-limit-allowlist-39-rule-0-path-0-canary-limit-allowlist": {
 							EntryPoints: []string{"http"},
-							Rule:        `((Host("production.localhost") && PathPrefix("/")) && (HeaderRegexp("Cookie", "(^|;\\s*)foo\\.bar=always(;|$)"))) && ClientIP("10.0.0.0/24")`,
+							Rule:        `((Host("production.localhost") && PathPrefix("/")) && (HeaderRegexp("Cookie", "(^|;\\s*)foo\\.bar=always(;|$)"))) && (ClientIP("10.0.0.0/24"))`,
 							RuleSyntax:  "default",
 							Priority:    112,
 							Service:     "default-7-ingress-with-canary-and-limit-allowlist-39-whoami-6-80-2-canary",
@@ -32325,7 +32325,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"default-7-ingress-with-canary-and-limit-allowlist-39-rule-0-path-0-canary-tls-limit-allowlist": {
 							EntryPoints: []string{"https"},
-							Rule:        `((Host("production.localhost") && PathPrefix("/")) && (HeaderRegexp("Cookie", "(^|;\\s*)foo\\.bar=always(;|$)"))) && ClientIP("10.0.0.0/24")`,
+							Rule:        `((Host("production.localhost") && PathPrefix("/")) && (HeaderRegexp("Cookie", "(^|;\\s*)foo\\.bar=always(;|$)"))) && (ClientIP("10.0.0.0/24"))`,
 							RuleSyntax:  "default",
 							Priority:    112,
 							Service:     "default-7-ingress-with-canary-and-limit-allowlist-39-whoami-6-80-2-canary",
@@ -34155,7 +34155,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"default-7-ingress-with-limit-whitelist-28-rule-0-path-0-limit-allowlist": {
 							EntryPoints: []string{"http"},
-							Rule:        `(Host("whoami.localhost") && Path("/")) && ClientIP("10.0.0.0/24", "192.168.1.1")`,
+							Rule:        `(Host("whoami.localhost") && Path("/")) && (ClientIP("10.0.0.0/24") || ClientIP("192.168.1.1"))`,
 							RuleSyntax:  "default",
 							Priority:    38,
 							Middlewares: []string{"default-7-ingress-with-limit-whitelist-28-rule-0-path-0-limit-allowlist-retry"},
@@ -34172,7 +34172,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"default-7-ingress-with-limit-whitelist-28-rule-0-path-0-tls-limit-allowlist": {
 							EntryPoints: []string{"https"},
-							Rule:        `(Host("whoami.localhost") && Path("/")) && ClientIP("10.0.0.0/24", "192.168.1.1")`,
+							Rule:        `(Host("whoami.localhost") && Path("/")) && (ClientIP("10.0.0.0/24") || ClientIP("192.168.1.1"))`,
 							RuleSyntax:  "default",
 							Priority:    38,
 							Middlewares: []string{"default-7-ingress-with-limit-whitelist-28-rule-0-path-0-tls-limit-allowlist-retry"},
@@ -34387,7 +34387,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"default-7-ingress-with-limit-allowlist-28-rule-0-path-0-limit-allowlist": {
 							EntryPoints: []string{"http"},
-							Rule:        `(Host("whoami.localhost") && Path("/")) && ClientIP("10.0.0.0/24", "192.168.1.1")`,
+							Rule:        `(Host("whoami.localhost") && Path("/")) && (ClientIP("10.0.0.0/24") || ClientIP("192.168.1.1"))`,
 							RuleSyntax:  "default",
 							Priority:    38,
 							Middlewares: []string{"default-7-ingress-with-limit-allowlist-28-rule-0-path-0-limit-allowlist-retry"},
@@ -34404,7 +34404,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"default-7-ingress-with-limit-allowlist-28-rule-0-path-0-tls-limit-allowlist": {
 							EntryPoints: []string{"https"},
-							Rule:        `(Host("whoami.localhost") && Path("/")) && ClientIP("10.0.0.0/24", "192.168.1.1")`,
+							Rule:        `(Host("whoami.localhost") && Path("/")) && (ClientIP("10.0.0.0/24") || ClientIP("192.168.1.1"))`,
 							RuleSyntax:  "default",
 							Priority:    38,
 							Middlewares: []string{"default-7-ingress-with-limit-allowlist-28-rule-0-path-0-tls-limit-allowlist-retry"},
@@ -34774,7 +34774,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"default-backend-limit-allowlist": {
 							EntryPoints: []string{"http"},
-							Rule:        `(PathPrefix("/")) && ClientIP("10.0.0.0/24")`,
+							Rule:        `(PathPrefix("/")) && (ClientIP("10.0.0.0/24"))`,
 							RuleSyntax:  "default",
 							Priority:    math.MinInt32 + 1,
 							Service:     "default-backend",
@@ -34809,7 +34809,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"default-backend-tls-limit-allowlist": {
 							EntryPoints: []string{"https"},
-							Rule:        `(PathPrefix("/")) && ClientIP("10.0.0.0/24")`,
+							Rule:        `(PathPrefix("/")) && (ClientIP("10.0.0.0/24"))`,
 							RuleSyntax:  "default",
 							Priority:    math.MinInt32 + 1,
 							Service:     "default-backend",
@@ -37839,7 +37839,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"default-7-ingress-disable-http-entrypoint-limit-allowlist-47-rule-0-path-0-tls-limit-allowlist": {
 							EntryPoints: []string{"https"},
-							Rule:        `(Host("whoami.localhost") && PathPrefix("/")) && ClientIP("10.0.0.0/24")`,
+							Rule:        `(Host("whoami.localhost") && PathPrefix("/")) && (ClientIP("10.0.0.0/24"))`,
 							RuleSyntax:  "default",
 							Priority:    44,
 							Service:     "default-7-ingress-disable-http-entrypoint-limit-allowlist-47-service1-8-80-2",
