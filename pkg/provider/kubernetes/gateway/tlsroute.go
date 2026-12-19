@@ -83,12 +83,17 @@ func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithList
 
 				// The ResolvedRefs condition must be reported for every parentRef,
 				// even when the route does not attach to the listener.
-				routerConfs, condition := p.loadTLSRoute(logger.WithContext(ctx), match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef, hostnames, statusReport)
+				routerConfs, condition := p.loadTLSRoute(match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef, hostnames, statusReport)
 				if resolvedRefCondition == nil || resolvedRefCondition.Status == metav1.ConditionTrue {
 					resolvedRefCondition = new(condition)
 				}
 
 				if accepted && listener.Attached {
+					if listener.CertResolver != "" && len(routerConfs) > 0 && !hasExactHostname(hostnames) {
+						logger.Warn().Str("certificateResolver", listener.CertResolver).
+							Msgf("Traefik does not request a certificate for the TLSRoute on listener %s, because it has no exact hostname", listener.SectionName)
+					}
+
 					for _, rc := range routerConfs {
 						router := rc.Conf.TCP.Routers[rc.Name]
 						if servedBy, alreadyServed := served.register(rc.Name, router.EntryPoints, router.Rule); alreadyServed {
@@ -133,13 +138,20 @@ func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithList
 	}
 }
 
+// hasExactHostname reports whether one of the given hostnames is not a wildcard.
+func hasExactHostname(hostnames []gatev1.Hostname) bool {
+	return slices.ContainsFunc(hostnames, func(hostname gatev1.Hostname) bool {
+		return isExactHostname(string(hostname))
+	})
+}
+
 // tlsRouteRouter is a router of a TLSRoute, with the configuration of its resources.
 type tlsRouteRouter struct {
 	Name string
 	Conf *dynamic.Configuration
 }
 
-func (p *Provider) loadTLSRoute(ctx context.Context, gatewayName, gatewayNamespace string, listener gatewayListener, route *gatev1.TLSRoute, routeParentRef dynamic.KubernetesRef, hostnames []gatev1.Hostname, statusReport *StatusReport) ([]tlsRouteRouter, metav1.Condition) {
+func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener gatewayListener, route *gatev1.TLSRoute, routeParentRef dynamic.KubernetesRef, hostnames []gatev1.Hostname, statusReport *StatusReport) ([]tlsRouteRouter, metav1.Condition) {
 	var routers []tlsRouteRouter
 
 	condition := metav1.Condition{
@@ -163,12 +175,10 @@ func (p *Provider) loadTLSRoute(ctx context.Context, gatewayName, gatewayNamespa
 
 		// The certificate resolver reads the domains from the rule, which has none without an exact hostname.
 		certResolver := listener.CertResolver
-		if certResolver != "" && !slices.ContainsFunc(hostnames, func(hostname gatev1.Hostname) bool { return isExactHostname(string(hostname)) }) {
-			log.Ctx(ctx).Warn().Str("certificateResolver", certResolver).
-				Msgf("Traefik does not request a certificate for TLSRoute %s/%s, because it has no exact hostname on listener %s", route.Namespace, route.Name, listener.SectionName)
-
+		if !hasExactHostname(hostnames) {
 			certResolver = ""
 		}
+
 		router := dynamic.TCPRouter{
 			RuleSyntax:  "default",
 			Rule:        rule,

@@ -321,6 +321,7 @@ spec:
 To serve an HTTPS or TLS listener with certificates from the Tailscale daemon,
 set `traefik.io/tls-certresolver` to the name of a [Tailscale certificate resolver](../../install-configuration/tls/certificate-resolvers/tailscale.md) defined in the install configuration.
 The `certificateRefs` field is then optional.
+In `Passthrough` mode, Traefik does not terminate the TLS connections, so the option is ignored.
 
 ```yaml
 ---
