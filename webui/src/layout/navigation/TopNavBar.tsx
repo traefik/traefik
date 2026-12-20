@@ -13,7 +13,7 @@ import {
   Text,
   Tooltip,
 } from '@traefik-labs/faency'
-import { useContext, useMemo } from 'react'
+import { useContext, useMemo, useRef } from 'react'
 import { Helmet } from 'react-helmet-async'
 import { FiBookOpen, FiChevronLeft, FiGithub, FiHeart, FiHelpCircle } from 'react-icons/fi'
 import { useLocation } from 'react-router'
@@ -25,6 +25,9 @@ import { VersionContext } from 'contexts/version'
 import { useRouterReturnTo } from 'hooks/use-href-with-return-to'
 import useHubUpgradeButton from 'hooks/use-hub-upgrade-button'
 import { useIsDarkMode } from 'hooks/use-theme'
+import breakpoints from 'utils/breakpoints'
+
+const hubButtonLabels = { idle: 'Upgrade to Traefik Hub', loading: 'Loading…', error: 'Retry loading button' }
 
 const TopNavBarBackLink = () => {
   const { returnTo, returnToLabel } = useRouterReturnTo()
@@ -45,7 +48,7 @@ const TopNavBarBackLink = () => {
 }
 
 export const TopNav = ({ css, noHubButton = false }: { css?: CSS; noHubButton?: boolean }) => {
-  const { version } = useContext(VersionContext)
+  const { version, showHubButton } = useContext(VersionContext)
   const isDarkMode = useIsDarkMode()
 
   const parsedVersion = useMemo(() => {
@@ -59,29 +62,54 @@ export const TopNav = ({ css, noHubButton = false }: { css?: CSS; noHubButton?: 
     return matches ? 'v' + matches[1] : 'master'
   }, [version])
 
-  const { signatureVerified, scriptBlobUrl, isCustomElementDefined } = useHubUpgradeButton()
-
-  const displayUpgradeToHubButton = useMemo(
-    () => !noHubButton && signatureVerified && (!!scriptBlobUrl || isCustomElementDefined),
-    [isCustomElementDefined, noHubButton, scriptBlobUrl, signatureVerified],
-  )
+  const displayUpgradeToHubButton = showHubButton && !noHubButton
+  const { status, scriptBlobUrl, load } = useHubUpgradeButton(displayUpgradeToHubButton)
+  const focusWidget = useRef(false)
 
   return (
     <>
-      {displayUpgradeToHubButton && (
+      {displayUpgradeToHubButton && scriptBlobUrl && (
         <Helmet>
           <meta
             httpEquiv="Content-Security-Policy"
             content="script-src 'self' blob: 'unsafe-inline'; object-src 'none'; base-uri 'self';"
           />
-          <script src={scriptBlobUrl as string} type="module"></script>
+          <script src={scriptBlobUrl} type="module"></script>
         </Helmet>
       )}
       <Flex as="nav" role="navigation" justify="space-between" align="center" css={{ mb: '$6', ...css }}>
         <TopNavBarBackLink />
-        <Flex gap={2} align="center">
-          {displayUpgradeToHubButton && (
-            <Box css={{ fontFamily: '$rubik', fontWeight: '500 !important' }}>
+        <Flex
+          gap={2}
+          align="center"
+          wrap="wrap"
+          justify="end"
+          css={{ [`@media (max-width: ${breakpoints.mobileL})`]: { gap: '$1' } }}
+        >
+          {displayUpgradeToHubButton && status !== 'ready' && (
+            <Button
+              variant="primary"
+              css={{ [`@media (max-width: ${breakpoints.mobileL})`]: { px: '$2', fontSize: '$1' } }}
+              title="Loads the button from traefik.github.io"
+              onClick={(event) => {
+                focusWidget.current = event.currentTarget === document.activeElement
+                load()
+              }}
+              disabled={status === 'loading'}
+            >
+              {hubButtonLabels[status]}
+            </Button>
+          )}
+          {displayUpgradeToHubButton && status === 'ready' && (
+            <Box
+              tabIndex={-1}
+              ref={(wrapper) => {
+                if (!wrapper || !focusWidget.current) return
+                focusWidget.current = false
+                if (document.activeElement === document.body) wrapper.focus()
+              }}
+              css={{ fontFamily: '$rubik', fontWeight: '500 !important' }}
+            >
               <hub-button-app
                 key={`dark-mode-${isDarkMode}`}
                 style={{

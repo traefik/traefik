@@ -16,11 +16,16 @@ const HUB_DEMO_NAV_ICONS: Record<string, ReactNode> = {
   portal: <PortalIcon color="currentColor" width={22} height={22} />,
 }
 
-const useHubDemoRoutesManifest = (): HubDemo.Manifest | null => {
+const useHubDemoRoutesManifest = (enabled: boolean) => {
   const [manifest, setManifest] = useState<HubDemo.Manifest | null>(null)
+  const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
 
   useEffect(() => {
+    if (!enabled && status === 'error') setStatus('idle')
+    if (!enabled || status !== 'idle') return
+
     const fetchManifest = async () => {
+      setStatus('loading')
       try {
         const { verified, scriptContent } = await verifySignature(
           ROUTES_MANIFEST_URL,
@@ -29,7 +34,7 @@ const useHubDemoRoutesManifest = (): HubDemo.Manifest | null => {
         )
 
         if (!verified || !scriptContent) {
-          setManifest(null)
+          setStatus('error')
           return
         }
 
@@ -37,20 +42,21 @@ const useHubDemoRoutesManifest = (): HubDemo.Manifest | null => {
         const jsonString = textDecoder.decode(scriptContent)
         const data: HubDemo.Manifest = JSON.parse(jsonString)
         setManifest(data)
+        setStatus('ready')
       } catch (error) {
         console.error('Failed to load hub demo manifest:', error)
-        setManifest(null)
+        setStatus('error')
       }
     }
 
     fetchManifest()
-  }, [])
+  }, [enabled, status])
 
-  return manifest
+  return { manifest, isLoading: enabled && (status === 'idle' || status === 'loading'), retry: () => setStatus('idle') }
 }
 
-export const useHubDemo = (basePath: string) => {
-  const manifest = useHubDemoRoutesManifest()
+export const useHubDemo = (basePath: string, enabled: boolean) => {
+  const { manifest, isLoading, retry } = useHubDemoRoutesManifest(enabled)
 
   const routes = useMemo(() => {
     if (!manifest) {
@@ -91,5 +97,5 @@ export const useHubDemo = (basePath: string) => {
     }))
   }, [basePath, manifest])
 
-  return { routes, navigationItems }
+  return { routes, navigationItems, isLoading, retry }
 }

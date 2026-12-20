@@ -61,12 +61,26 @@ describe('useHubDemo', () => {
       vi.restoreAllMocks()
     })
 
+    it('should wait until enabled to fetch the manifest', async () => {
+      setupMockVerification(MOCK_ROUTES_MANIFEST)
+      const { result, rerender } = renderHook((enabled) => useHubDemo('/hub', enabled), { initialProps: false })
+
+      expect(mockVerifySignature).not.toHaveBeenCalled()
+      expect(result.current.isLoading).toBe(false)
+      expect(result.current.routes).toBeNull()
+      expect(result.current.navigationItems).toBeNull()
+
+      rerender(true)
+      await waitFor(() => expect(result.current.routes).not.toBeNull())
+      expect(mockVerifySignature).toHaveBeenCalledTimes(1)
+    })
+
     it('should return null when signature verification fails', async () => {
       mockVerifySignature.mockResolvedValue({
         verified: false,
       })
 
-      const { result } = renderHook(() => useHubDemo('/hub'))
+      const { result } = renderHook(() => useHubDemo('/hub', true))
 
       await waitFor(() => {
         expect(mockVerifySignature).toHaveBeenCalled()
@@ -84,7 +98,7 @@ describe('useHubDemo', () => {
         scriptContent: undefined,
       })
 
-      const { result } = renderHook(() => useHubDemo('/hub'))
+      const { result } = renderHook(() => useHubDemo('/hub', true))
 
       await waitFor(() => {
         expect(mockVerifySignature).toHaveBeenCalled()
@@ -101,7 +115,7 @@ describe('useHubDemo', () => {
 
       mockVerifySignature.mockRejectedValue(new Error('Network error'))
 
-      const { result } = renderHook(() => useHubDemo('/hub'))
+      const { result } = renderHook(() => useHubDemo('/hub', true))
 
       await waitFor(() => {
         expect(consoleErrorSpy).toHaveBeenCalledWith('Failed to load hub demo manifest:', expect.any(Error))
@@ -124,7 +138,7 @@ describe('useHubDemo', () => {
         scriptContent: invalidJson.buffer,
       })
 
-      const { result } = renderHook(() => useHubDemo('/hub'))
+      const { result } = renderHook(() => useHubDemo('/hub', true))
 
       await waitFor(() => {
         expect(consoleErrorSpy).toHaveBeenCalledWith('Failed to load hub demo manifest:', expect.any(Error))
@@ -141,7 +155,7 @@ describe('useHubDemo', () => {
     it('should generate routes with correct base path', async () => {
       setupMockVerification(MOCK_ROUTES_MANIFEST)
 
-      const { result } = renderHook(() => useHubDemo('/hub'))
+      const { result } = renderHook(() => useHubDemo('/hub', true))
 
       await waitFor(() => {
         expect(result.current.routes).not.toBeNull()
@@ -156,7 +170,7 @@ describe('useHubDemo', () => {
     it('should generate routes for dynamic segments', async () => {
       setupMockVerification(MOCK_ROUTES_MANIFEST)
 
-      const { result } = renderHook(() => useHubDemo('/hub'))
+      const { result } = renderHook(() => useHubDemo('/hub', true))
 
       await waitFor(() => {
         expect(result.current.routes).not.toBeNull()
@@ -171,7 +185,7 @@ describe('useHubDemo', () => {
     it('should render HubDashboard with correct contentPath for dynamic segments', async () => {
       setupMockVerification(MOCK_ROUTES_MANIFEST)
 
-      const { result } = renderHook(() => useHubDemo('/hub'))
+      const { result } = renderHook(() => useHubDemo('/hub', true))
 
       await waitFor(() => {
         expect(result.current.routes).not.toBeNull()
@@ -193,7 +207,7 @@ describe('useHubDemo', () => {
     it('should update routes when basePath changes', async () => {
       setupMockVerification(MOCK_ROUTES_MANIFEST)
 
-      const { result, rerender } = renderHook(({ basePath }) => useHubDemo(basePath), {
+      const { result, rerender } = renderHook(({ basePath }) => useHubDemo(basePath, true), {
         initialProps: { basePath: '/hub' },
       })
 
@@ -213,7 +227,7 @@ describe('useHubDemo', () => {
     it('should generate navigation items with correct icons', async () => {
       setupMockVerification(MOCK_ROUTES_MANIFEST)
 
-      const { result } = renderHook(() => useHubDemo('/hub'))
+      const { result } = renderHook(() => useHubDemo('/hub', true))
 
       await waitFor(() => {
         expect(result.current.navigationItems).not.toBeNull()
@@ -229,7 +243,7 @@ describe('useHubDemo', () => {
     it('should include activeMatches in navigation items', async () => {
       setupMockVerification(MOCK_ROUTES_MANIFEST)
 
-      const { result } = renderHook(() => useHubDemo('/hub'))
+      const { result } = renderHook(() => useHubDemo('/hub', true))
 
       await waitFor(() => {
         expect(result.current.navigationItems).not.toBeNull()
@@ -241,7 +255,7 @@ describe('useHubDemo', () => {
     it('should update navigation items when basePath changes', async () => {
       setupMockVerification(MOCK_ROUTES_MANIFEST)
 
-      const { result, rerender } = renderHook(({ basePath }) => useHubDemo(basePath), {
+      const { result, rerender } = renderHook(({ basePath }) => useHubDemo(basePath, true), {
         initialProps: { basePath: '/hub' },
       })
 
@@ -270,7 +284,7 @@ describe('useHubDemo', () => {
 
       setupMockVerification(manifestWithUnknownIcon)
 
-      const { result } = renderHook(() => useHubDemo('/hub'))
+      const { result } = renderHook(() => useHubDemo('/hub', true))
 
       await waitFor(() => {
         expect(result.current.navigationItems).not.toBeNull()
@@ -284,7 +298,7 @@ describe('useHubDemo', () => {
     it('should not regenerate routes when manifest and basePath are unchanged', async () => {
       setupMockVerification(MOCK_ROUTES_MANIFEST)
 
-      const { result, rerender } = renderHook(() => useHubDemo('/hub'))
+      const { result, rerender } = renderHook(() => useHubDemo('/hub', true))
 
       await waitFor(() => {
         expect(result.current.routes).not.toBeNull()
