@@ -10,17 +10,32 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPaginationRejectsOverflow(t *testing.T) {
-	request := httptest.NewRequest("GET", "/api/http/routers?per_page=2&page="+strconv.Itoa(math.MaxInt), nil)
+func TestPagination(t *testing.T) {
+	t.Parallel()
 
-	_, err := pagination(request, 2)
-	require.Error(t, err)
-}
+	for _, tc := range []struct {
+		name                   string
+		page, perPage, maximum int
+		want                   pageInfo
+		wantErr                bool
+	}{
+		{name: "overflowing offset", page: math.MaxInt, perPage: 2, maximum: 2, wantErr: true},
+		{name: "overflowing end", page: 2, perPage: math.MaxInt - 1, maximum: math.MaxInt,
+			want: pageInfo{startIndex: math.MaxInt - 1, endIndex: math.MaxInt, nextPage: 1}},
+		{name: "another page", page: 1, perPage: 2, maximum: 3, want: pageInfo{endIndex: 2, nextPage: 2}},
+		{name: "empty first page", page: 1, perPage: 2, maximum: 0, want: pageInfo{nextPage: 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-func TestPaginationNextPageDoesNotOverflow(t *testing.T) {
-	request := httptest.NewRequest("GET", "/api/http/routers?per_page="+strconv.Itoa(math.MaxInt-1)+"&page=2", nil)
-
-	info, err := pagination(request, math.MaxInt)
-	require.NoError(t, err)
-	assert.Equal(t, 1, info.nextPage)
+			url := "/api/http/routers?per_page=" + strconv.Itoa(tc.perPage) + "&page=" + strconv.Itoa(tc.page)
+			info, err := pagination(httptest.NewRequest("GET", url, nil), tc.maximum)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, info)
+		})
+	}
 }
