@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cenkalti/backoff/v4"
+	"github.com/cenkalti/backoff/v7"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/middlewares"
 	"github.com/traefik/traefik/v3/pkg/middlewares/observability"
@@ -189,7 +189,7 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	tracer := tracing.TracerFromContext(initialCtx)
 
 	var currentSpan trace.Span
-	operation := func() error {
+	operation := func() (struct{}, error) {
 		if tracer != nil && observability.DetailedTracingEnabled(req.Context()) {
 			if currentSpan != nil {
 				currentSpan.End()
@@ -215,7 +215,7 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 
 		if attempts == r.attempts {
 			r.next.ServeHTTP(rw, req)
-			return nil
+			return struct{}{}, nil
 		}
 
 		retryResponseWriter := newResponseWriter(rw, statusCodes, start, r.timeout, r.disableRetryOnNetworkError)
@@ -230,15 +230,13 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		// End the operation as soon as the client received something
 		// or when the request is hijacked.
 		if retryResponseWriter.written || retryResponseWriter.hijacked {
-			return nil
+			return struct{}{}, nil
 		}
 
 		attempts++
 
-		return fmt.Errorf("attempt %d failed", attempts-1)
+		return struct{}{}, fmt.Errorf("attempt %d failed", attempts-1)
 	}
-
-	backOff := backoff.WithContext(r.newBackOff(), req.Context())
 
 	notify := func(err error, d time.Duration) {
 		logger.Debug().Msgf("New attempt %d for request: %v", attempts, req.URL)
@@ -246,7 +244,7 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		r.listener.Retried(req, attempts)
 	}
 
-	err := backoff.RetryNotify(operation, backOff, notify)
+	_, err := backoff.Retry(req.Context(), operation, backoff.WithBackOff(r.newBackOff()), backoff.WithNotify(notify))
 	if err != nil {
 		logger.Debug().Err(err).Msg("Final retry attempt failed")
 	}
