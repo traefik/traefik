@@ -52,6 +52,12 @@ If no `Host` is set in the request URL (for example, it's an IP address), these 
 
 These matchers will match the request's host in lowercase.
 
+!!! info "Anchoring the regexp"
+
+    The `HostRegexp` matcher searches for the regexp anywhere in the request host, not only in the whole host.
+    For example, ``HostRegexp(`example\.com`)`` also matches `evilexample.com`.
+    Anchor the regexp with `^` and `$` to match the whole host: ``HostRegexp(`^example\.com$`)``.
+
 !!! info "Wildcard subdomain matching"
 
     The `Host` matcher supports a wildcard prefix to match the subdomains of a domain.
