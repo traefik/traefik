@@ -1368,6 +1368,55 @@ func TestForwardAuthPreserveRequestMethod(t *testing.T) {
 	}
 }
 
+func TestForwardAuthBodyReadingAllocations(t *testing.T) {
+	const maxSize = 1 << 20
+	const maxAllowedBytesPerOp = 64 << 10
+
+	for _, body := range []string{"", "small"} {
+		t.Run("response body "+strconv.Quote(body), func(t *testing.T) {
+			fa := &forwardAuth{maxResponseBodySize: maxSize}
+
+			result := testing.Benchmark(func(b *testing.B) {
+				b.ReportAllocs()
+
+				for b.Loop() {
+					res := &http.Response{Body: io.NopCloser(strings.NewReader(body))}
+					got, err := fa.readResponseBodyBytes(res)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if string(got) != body {
+						b.Fatalf("got %q, want %q", got, body)
+					}
+				}
+			})
+
+			assert.Less(t, result.AllocedBytesPerOp(), int64(maxAllowedBytesPerOp), "%d bytes allocated per op", result.AllocedBytesPerOp())
+		})
+
+		t.Run("request body "+strconv.Quote(body), func(t *testing.T) {
+			fa := &forwardAuth{maxBodySize: maxSize}
+
+			result := testing.Benchmark(func(b *testing.B) {
+				b.ReportAllocs()
+
+				for b.Loop() {
+					req := &http.Request{Body: io.NopCloser(strings.NewReader(body))}
+					got, err := fa.readBodyBytes(req)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if string(got) != body {
+						b.Fatalf("got %q, want %q", got, body)
+					}
+				}
+			})
+
+			assert.Less(t, result.AllocedBytesPerOp(), int64(maxAllowedBytesPerOp), "%d bytes allocated per op", result.AllocedBytesPerOp())
+		})
+	}
+}
+
 func TestForwardAuthMaxResponseBodySize(t *testing.T) {
 	testCases := []struct {
 		desc                string

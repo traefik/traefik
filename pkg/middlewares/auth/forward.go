@@ -414,18 +414,17 @@ func (fa *forwardAuth) readBodyBytes(req *http.Request) ([]byte, error) {
 		return io.ReadAll(req.Body)
 	}
 
-	body := make([]byte, fa.maxBodySize+1)
-	n, err := io.ReadFull(req.Body, body)
-	if errors.Is(err, io.EOF) {
-		return nil, nil
-	}
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+	body, err := io.ReadAll(io.LimitReader(req.Body, fa.maxBodySize+1))
+	if err != nil {
 		return nil, fmt.Errorf("reading body bytes: %w", err)
 	}
-	if errors.Is(err, io.ErrUnexpectedEOF) {
-		return body[:n], nil
+	if int64(len(body)) > fa.maxBodySize {
+		return nil, errBodyTooLarge
 	}
-	return nil, errBodyTooLarge
+	if len(body) == 0 {
+		return nil, nil
+	}
+	return body, nil
 }
 
 func (fa *forwardAuth) readResponseBodyBytes(res *http.Response) ([]byte, error) {
@@ -433,18 +432,17 @@ func (fa *forwardAuth) readResponseBodyBytes(res *http.Response) ([]byte, error)
 		return io.ReadAll(res.Body)
 	}
 
-	body := make([]byte, fa.maxResponseBodySize+1)
-	n, err := io.ReadFull(res.Body, body)
-	if errors.Is(err, io.EOF) {
-		return nil, nil
-	}
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+	body, err := io.ReadAll(io.LimitReader(res.Body, fa.maxResponseBodySize+1))
+	if err != nil {
 		return nil, fmt.Errorf("reading response body bytes: %w", err)
 	}
-	if errors.Is(err, io.ErrUnexpectedEOF) {
-		return body[:n], nil
+	if int64(len(body)) > fa.maxResponseBodySize {
+		return nil, errResponseBodyTooLarge
 	}
-	return nil, errResponseBodyTooLarge
+	if len(body) == 0 {
+		return nil, nil
+	}
+	return body, nil
 }
 
 func writeHeader(req, forwardReq *http.Request, trustForwardHeader bool, allowedHeaders []string) {
