@@ -21,19 +21,20 @@ const (
 type entryPointTracing struct {
 	tracer *tracing.Tracer
 
-	entryPoint string
-	next       http.Handler
+	entryPoint                string
+	trustIncomingTraceContext bool
+	next                      http.Handler
 }
 
 // EntryPointHandler Wraps tracing to alice.Constructor.
-func EntryPointHandler(ctx context.Context, tracer *tracing.Tracer, entryPointName string) alice.Constructor {
+func EntryPointHandler(ctx context.Context, tracer *tracing.Tracer, entryPointName string, trustIncomingTraceContext bool) alice.Constructor {
 	return func(next http.Handler) (http.Handler, error) {
-		return newEntryPoint(ctx, tracer, entryPointName, next), nil
+		return newEntryPoint(ctx, tracer, entryPointName, trustIncomingTraceContext, next), nil
 	}
 }
 
 // newEntryPoint creates a new tracing middleware for incoming requests.
-func newEntryPoint(ctx context.Context, tracer *tracing.Tracer, entryPointName string, next http.Handler) http.Handler {
+func newEntryPoint(ctx context.Context, tracer *tracing.Tracer, entryPointName string, trustIncomingTraceContext bool, next http.Handler) http.Handler {
 	middlewares.GetLogger(ctx, "tracing", entryPointTypeName).Debug().Msg("Creating middleware")
 
 	if tracer == nil {
@@ -41,19 +42,27 @@ func newEntryPoint(ctx context.Context, tracer *tracing.Tracer, entryPointName s
 	}
 
 	return &entryPointTracing{
-		entryPoint: entryPointName,
-		tracer:     tracer,
-		next:       next,
+		entryPoint:                entryPointName,
+		trustIncomingTraceContext: trustIncomingTraceContext,
+		tracer:                    tracer,
+		next:                      next,
 	}
 }
 
 func (e *entryPointTracing) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
+	if !e.trustIncomingTraceContext {
+		tracing.DeleteCarrierHeaders(req.Header)
+	}
+
 	if e.tracer == nil || !TracingEnabled(req.Context()) {
 		e.next.ServeHTTP(rw, req)
 		return
 	}
 
-	tracingCtx := tracing.ExtractCarrierIntoContext(req.Context(), req.Header)
+	tracingCtx := req.Context()
+	if e.trustIncomingTraceContext {
+		tracingCtx = tracing.ExtractCarrierIntoContext(tracingCtx, req.Header)
+	}
 	start := time.Now()
 
 	// Follow semantic conventions defined by OTEL: https://opentelemetry.io/docs/specs/semconv/http/http-spans/#name

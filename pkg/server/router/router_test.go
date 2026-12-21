@@ -2421,7 +2421,7 @@ func TestRespondingTimeoutDeadlineReachesConnection(t *testing.T) {
 	chain := alice.New(
 		func(next http.Handler) (http.Handler, error) { return recovery.New(t.Context(), next) },
 		capture.Wrap,
-		observability.EntryPointHandler(t.Context(), tracing.NewTracer(noop.Tracer{}, nil, nil, nil), "web"),
+		observability.EntryPointHandler(t.Context(), tracing.NewTracer(noop.Tracer{}, nil, nil, nil), "web", true),
 	)
 
 	handler, err := chain.Then(next)

@@ -123,6 +123,7 @@ additionalArguments:
 | <a id="opt-observability-metrics" href="#opt-observability-metrics" title="#opt-observability-metrics">`observability.`<br />`metrics`</a> | Defines whether a router attached to this EntryPoint produces metrics by default. Nonetheless, a router defining its own observability configuration will opt-out from this default.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | true                                                               | No       |
 | <a id="opt-observability-tracing" href="#opt-observability-tracing" title="#opt-observability-tracing">`observability.`<br />`tracing`</a> | Defines whether a router attached to this EntryPoint produces traces by default. Nonetheless, a router defining its own observability configuration will opt-out from this default.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | true                                                               | No       |
 | <a id="opt-observability-traceVerbosity" href="#opt-observability-traceVerbosity" title="#opt-observability-traceVerbosity">`observability.`<br />`traceVerbosity`</a> | Defines the tracing verbosity level for routers attached to this EntryPoint. Possible values: `minimal` (default), `detailed`. Routers can override this value in their own observability configuration. <br /> More information [here](#traceverbosity).                                                                                                                                                                                                                                                                                                                                                                                                                           | minimal                                                            | No       |
+| <a id="opt-observability-trustIncomingTraceContext" href="#opt-observability-trustIncomingTraceContext" title="#opt-observability-trustIncomingTraceContext">`observability.`<br />`trustIncomingTraceContext`</a> | Defines whether incoming trace context headers are trusted for this EntryPoint. When `false`, Traefik ignores incoming trace context headers, starts a new root span, and still propagates the new trace context to upstream services. <br /> More information [here](#trustincomingtracecontext).                                                                                                                                                                                                                                                                                                                                                                                          | true                                                               | No       |
 | <a id="opt-proxyProtocol-trustedIPs" href="#opt-proxyProtocol-trustedIPs" title="#opt-proxyProtocol-trustedIPs">`proxyProtocol.`<br />`trustedIPs`</a> | Enable PROXY protocol with Trusted IPs. <br /> Traefik supports [PROXY protocol](https://www.haproxy.org/download/2.0/doc/proxy-protocol.txt) version 1 and 2. <br /> If PROXY protocol header parsing is enabled for the entry point, this entry point can accept connections with or without PROXY protocol headers. <br /> If the PROXY protocol header is passed, then the version is determined automatically.<br /> More information [here](#proxyprotocol-and-load-balancers).                                                                                                                                                                                               | -                                                                  | No       |
 | <a id="opt-proxyProtocol-insecure" href="#opt-proxyProtocol-insecure" title="#opt-proxyProtocol-insecure">`proxyProtocol.`<br />`insecure`</a> | Enable PROXY protocol trusting every incoming connection. <br /> Every remote client address will be replaced (`trustedIPs`) won't have any effect). <br /> Traefik supports [PROXY protocol](https://www.haproxy.org/download/2.0/doc/proxy-protocol.txt) version 1 and 2. <br /> If PROXY protocol header parsing is enabled for the entry point, this entry point can accept connections with or without PROXY protocol headers. <br /> If the PROXY protocol header is passed, then the version is determined automatically.<br />We recommend to use this option only for tests purposes, not in production.<br /> More information [here](#proxyprotocol-and-load-balancers). | -                                                                  | No       |
 | <a id="opt-reusePort" href="#opt-reusePort" title="#opt-reusePort">`reusePort`</a> | Enable `entryPoints` from the same or different processes listening on the same TCP/UDP port by utilizing the `SO_REUSEPORT` socket option. <br /> It also allows the kernel to act like a load balancer to distribute incoming connections between entry points.<br /> More information [here](#reuseport).                                                                                                                                                                                                                                                                                                                                                                        | false                                                              | No       |
@@ -595,6 +596,36 @@ Possible values are:
 
 - `minimal`: produces a single server span and one client span for each request processed by a router.
 - `detailed`: enables the creation of additional spans for each middleware executed for each request processed by a router.
+
+### trustIncomingTraceContext
+
+`observability.trustIncomingTraceContext` defines whether Traefik trusts incoming trace context headers (`traceparent`,
+`tracestate`, `baggage`, and other configured propagator headers) on this EntryPoint.
+
+By default, this option is `true` and Traefik uses incoming trace context as the parent of its EntryPoint span.
+When set to `false`, Traefik ignores and removes incoming trace context headers, starts a new root span with a new
+trace context, and injects that new trace context into upstream requests.
+
+```yaml tab="File (YAML)"
+entryPoints:
+  websecure:
+    address: ":443"
+    observability:
+      tracing: true
+      trustIncomingTraceContext: false
+```
+
+```toml tab="File (TOML)"
+[entryPoints.websecure]
+  address = ":443"
+  [entryPoints.websecure.observability]
+    tracing = true
+    trustIncomingTraceContext = false
+```
+
+```bash tab="CLI"
+--entryPoints.websecure.observability.trustIncomingTraceContext=false
+```
 
 ## Systemd Socket Activation
 
