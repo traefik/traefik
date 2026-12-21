@@ -1674,16 +1674,25 @@ func buildCertificates(ctx context.Context, client *Client, tlsStore, namespace 
 
 	for _, c := range certificates {
 		configKey := namespace + "/" + c.SecretName
-		if _, tlsExists := tlsConfigs[configKey]; !tlsExists {
-			certAndStores, err := getTLS(client, c.SecretName, namespace)
+		certAndStores, tlsExists := tlsConfigs[configKey]
+		if !tlsExists {
+			var err error
+			certAndStores, err = getTLS(client, c.SecretName, namespace)
 			if err != nil {
 				logger.Error().Err(err).Msgf("Unable to read certificate secret %s/%s, skipping (will retry on next configuration refresh)", namespace, c.SecretName)
 				continue
 			}
 
-			certAndStores.Stores = []string{tlsStore}
 			tlsConfigs[configKey] = certAndStores
 		}
+
+		appendTLSStore(certAndStores, tlsStore)
+	}
+}
+
+func appendTLSStore(cert *tls.CertAndStores, store string) {
+	if !slices.Contains(cert.Stores, store) {
+		cert.Stores = append(cert.Stores, store)
 	}
 }
 
