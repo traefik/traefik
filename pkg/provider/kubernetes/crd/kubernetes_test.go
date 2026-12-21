@@ -18578,6 +18578,69 @@ func TestGlobalNativeLB(t *testing.T) {
 	}
 }
 
+func TestLoadTLSStoreSharedSecret(t *testing.T) {
+	testCases := []struct {
+		desc           string
+		paths          []string
+		expectedCert   types.FileOrContent
+		expectedKey    types.FileOrContent
+		expectedStores []string
+	}{
+		{
+			desc:         "HTTP IngressRoute shares secret with non-default TLSStores",
+			paths:        []string{"services.yml", "with_tls_store_shared_secret.yml"},
+			expectedCert: types.FileOrContent("-----BEGIN CERTIFICATE-----\nHTTP\n-----END CERTIFICATE-----"),
+			expectedKey:  types.FileOrContent("-----BEGIN PRIVATE KEY-----\nHTTP\n-----END PRIVATE KEY-----"),
+			expectedStores: []string{
+				tls.DefaultTLSStoreName,
+				"default-extra-store",
+				"default-second-store",
+			},
+		},
+		{
+			desc:         "TCP IngressRoute shares secret with non-default TLSStore",
+			paths:        []string{"tcp/services.yml", "tcp/with_tls_store_shared_secret.yml"},
+			expectedCert: types.FileOrContent("-----BEGIN CERTIFICATE-----\nTCP\n-----END CERTIFICATE-----"),
+			expectedKey:  types.FileOrContent("-----BEGIN PRIVATE KEY-----\nTCP\n-----END PRIVATE KEY-----"),
+			expectedStores: []string{
+				tls.DefaultTLSStoreName,
+				"default-extra-store",
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			k8sObjects, crdObjects := readResources(t, test.paths)
+
+			kubeClient := kubefake.NewClientset(k8sObjects...)
+			crdClient := traefikcrdfake.NewClientset(crdObjects...)
+
+			client := NewClient(&Provider{}, kubeClient, crdClient)
+
+			stopCh := make(chan struct{})
+
+			eventCh, err := client.WatchAll(nil, stopCh)
+			require.NoError(t, err)
+
+			<-eventCh
+
+			p := Provider{}
+			require.NoError(t, p.Init())
+
+			conf := p.BuildConfiguration(t.Context(), client)
+			require.Len(t, conf.TLS.Certificates, 1)
+
+			cert := conf.TLS.Certificates[0]
+			assert.Equal(t, test.expectedCert, cert.CertFile)
+			assert.Equal(t, test.expectedKey, cert.KeyFile)
+			assert.ElementsMatch(t, test.expectedStores, cert.Stores)
+		})
+	}
+}
+
 func TestAddToConfig(t *testing.T) {
 	service := func(url string, sources ...string) *dynamic.Service {
 		svc := &dynamic.Service{
