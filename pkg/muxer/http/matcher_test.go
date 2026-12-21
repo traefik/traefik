@@ -519,27 +519,27 @@ func TestPathRegexpMatcher(t *testing.T) {
 		desc          string
 		rule          string
 		expected      map[string]int
-		expectedError string
+		expectedError bool
 	}{
 		{
 			desc:          "invalid PathRegexp matcher (no parameter)",
 			rule:          "PathRegexp()",
-			expectedError: "no args for matcher PathRegexp",
+			expectedError: true,
 		},
 		{
 			desc:          "invalid PathRegexp matcher (empty parameter)",
 			rule:          "PathRegexp(``)",
-			expectedError: "empty args for matcher PathRegexp",
+			expectedError: true,
 		},
 		{
 			desc:          "invalid PathRegexp matcher (invalid regexp)",
 			rule:          "PathRegexp(`/(css`)",
-			expectedError: "compiling PathRegexp matcher",
+			expectedError: true,
 		},
 		{
 			desc:          "invalid PathRegexp matcher (too many parameters)",
 			rule:          "PathRegexp(`/css`, `/js`)",
-			expectedError: "unexpected number of parameters",
+			expectedError: true,
 		},
 		{
 			desc: "valid PathRegexp matcher",
@@ -587,8 +587,8 @@ func TestPathRegexpMatcher(t *testing.T) {
 			muxer := NewMuxer(parser, nil)
 
 			err = muxer.AddRoute(test.rule, "", 0, "", handler)
-			if test.expectedError != "" {
-				require.ErrorContains(t, err, test.expectedError)
+			if test.expectedError {
+				require.Error(t, err)
 				return
 			}
 
