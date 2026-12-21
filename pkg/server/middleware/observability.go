@@ -76,7 +76,7 @@ func (o *ObservabilityMgr) BuildEPChain(ctx context.Context, entryPointName stri
 
 	// As the Entry point observability middleware ensures that the tracing is added to the request and logger context,
 	// it needs to be added before the access log middleware to ensure that the trace ID is logged.
-	chain = chain.Append(observability.EntryPointHandler(ctx, o.tracer, entryPointName))
+	chain = chain.Append(observability.EntryPointHandler(ctx, o.tracer, entryPointName, o.trustIncomingTraceContext(entryPointName)))
 
 	// Access log handlers.
 	chain = chain.Append(o.accessLoggerMiddleware.AliceConstructor())
@@ -163,6 +163,19 @@ func (o *ObservabilityMgr) RotateAccessLogs() error {
 	}
 
 	return errors.Join(errs...)
+}
+
+func (o *ObservabilityMgr) trustIncomingTraceContext(entryPointName string) bool {
+	if o == nil {
+		return true
+	}
+
+	ep, ok := o.config.EntryPoints[entryPointName]
+	if !ok || ep == nil || ep.Observability == nil || ep.Observability.TrustIncomingTraceContext == nil {
+		return true
+	}
+
+	return *ep.Observability.TrustIncomingTraceContext
 }
 
 func (o *ObservabilityMgr) observabilityContextHandler(next http.Handler, internal bool, config dynamic.RouterObservabilityConfig, metadata *dynamic.Metadata) http.Handler {

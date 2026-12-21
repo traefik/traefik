@@ -299,6 +299,18 @@ func InjectContextIntoCarrier(req *http.Request) {
 	propagator.Inject(req.Context(), propagation.HeaderCarrier(req.Header))
 }
 
+// DeleteCarrierHeaders removes all propagation headers from the given headers.
+func DeleteCarrierHeaders(headers http.Header) {
+	fields := otel.GetTextMapPropagator().Fields()
+	for key := range headers {
+		if slices.ContainsFunc(fields, func(field string) bool {
+			return strings.EqualFold(field, key)
+		}) {
+			delete(headers, key)
+		}
+	}
+}
+
 func proto(proto string) string {
 	switch proto {
 	case "HTTP/1.0":

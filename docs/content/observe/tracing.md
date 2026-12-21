@@ -91,3 +91,23 @@ labels:
 ```
 
 When the `observability` options are not defined on a router, it inherits the behavior from the [entrypoint's observability configuration](./overview.md), or the global one.
+
+## Per-EntryPoint Incoming Trace Context
+
+By default, Traefik extracts incoming distributed tracing headers (`traceparent`, `tracestate`, `baggage`, ...) and uses them as the parent of the EntryPoint span.
+
+On internet-facing EntryPoints exposed to untrusted clients, set `observability.trustIncomingTraceContext` to `false` to ignore incoming trace context headers.
+Traefik then starts a fresh root span for each request, removes the incoming propagation headers, and still injects the new trace context into upstream requests.
+
+```yaml tab="Structured (YAML)"
+entryPoints:
+  websecure:
+    address: ":443"
+    observability:
+      trustIncomingTraceContext: false
+```
+
+```toml tab="Structured (TOML)"
+[entryPoints.websecure.observability]
+  trustIncomingTraceContext = false
+```

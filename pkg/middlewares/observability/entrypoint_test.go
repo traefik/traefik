@@ -102,7 +102,7 @@ func TestEntryPointMiddleware_tracing(t *testing.T) {
 				TracingEnabled: true,
 			}))
 
-			handler := newEntryPoint(t.Context(), tracing.NewTracer(tracer, []string{"X-Foo"}, []string{"X-Bar"}, []string{"q"}), test.entryPoint, next)
+			handler := newEntryPoint(t.Context(), tracing.NewTracer(tracer, []string{"X-Foo"}, []string{"X-Bar"}, []string{"q"}), test.entryPoint, true, next)
 			handler.ServeHTTP(rw, req)
 
 			require.Len(t, tracer.spans, 1)
