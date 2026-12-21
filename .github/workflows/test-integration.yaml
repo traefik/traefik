@@ -131,8 +131,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           RUN_ID=$(gh api \
-            "/repos/${{ github.repository }}/actions/artifacts?name=integration-test-summary&per_page=1" \
-            --jq '.artifacts[0].workflow_run.id // ""')
+            "/repos/${{ github.repository }}/actions/artifacts?name=integration-test-summary&per_page=100" \
+            --jq '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)][0].id // ""')
           echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
 
       - name: Download previous test timing data
@@ -141,11 +141,14 @@ jobs:
         uses: actions/download-artifact@v7.0.0
         with:
           name: integration-test-summary
+          path: ${{ runner.temp }}/timing
           run-id: ${{ steps.latest_run.outputs.run_id }}
           github-token: ${{ github.token }}
 
       - name: Ensure timing data exists
         run: |
+          mkdir -p "$RUNNER_TEMP/timing"
+          cd "$RUNNER_TEMP/timing"
           [ -f integration-test-summary.xml ] || echo '<?xml version="1.0" encoding="UTF-8"?><testsuites></testsuites>' > integration-test-summary.xml
 
       - name: Generate go test Slice
@@ -155,7 +158,7 @@ jobs:
           packages: ./integration
           total: ${{ matrix.parallel }}
           index: ${{ matrix.index }}
-          junit-summary: ${{ github.workspace }}/integration-test-summary.xml
+          junit-summary: ${{ runner.temp }}/timing/integration-test-summary.xml
 
       - name: Run Integration tests
         run: |
