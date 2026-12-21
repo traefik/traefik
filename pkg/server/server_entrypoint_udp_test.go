@@ -8,7 +8,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 	ptypes "github.com/traefik/paerser/types"
+	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	"github.com/traefik/traefik/v3/pkg/config/runtime"
 	"github.com/traefik/traefik/v3/pkg/config/static"
+	udprouter "github.com/traefik/traefik/v3/pkg/server/router/udp"
+	udpsvc "github.com/traefik/traefik/v3/pkg/server/service/udp"
 	"github.com/traefik/traefik/v3/pkg/udp"
 )
 
@@ -106,6 +110,86 @@ func TestShutdownUDPConn(t *testing.T) {
 	case <-time.Tick(10 * time.Second):
 		// In case we introduce a regression that would make the test wait forever.
 		t.Fatal("Timeout during shutdown")
+	}
+}
+
+func TestUDPEntryPoint_RemoveLastRouterStopsForwarding(t *testing.T) {
+	backend, err := net.ListenPacket("udp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = backend.Close() })
+
+	received := make(chan string, 16)
+	go func() {
+		buf := make([]byte, 1024)
+		for {
+			n, addr, err := backend.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			received <- string(buf[:n])
+			_, _ = backend.WriteTo(buf[:n], addr)
+		}
+	}()
+
+	epConfig := static.EntryPoint{Address: "127.0.0.1:0"}
+	epConfig.SetDefaults()
+	entryPoint, err := NewUDPEntryPoint(&epConfig, "udp-test")
+	require.NoError(t, err)
+	go entryPoint.Start(t.Context())
+	t.Cleanup(func() { _ = entryPoint.listener.Close() })
+
+	conf := &runtime.Configuration{
+		UDPServices: map[string]*runtime.UDPServiceInfo{
+			"echo": {
+				UDPService: &dynamic.UDPService{
+					LoadBalancer: &dynamic.UDPServersLoadBalancer{
+						Servers: []dynamic.UDPServer{{Address: backend.LocalAddr().String()}},
+					},
+				},
+			},
+		},
+		UDPRouters: map[string]*runtime.UDPRouterInfo{
+			"echo": {
+				UDPRouter: &dynamic.UDPRouter{
+					EntryPoints: []string{"udp-test"},
+					Service:     "echo",
+				},
+			},
+		},
+	}
+
+	entryPoints := UDPEntryPoints{"udp-test": entryPoint}
+	buildAndSwitch := func() {
+		manager := udprouter.NewManager(conf, udpsvc.NewManager(conf))
+		entryPoints.Switch(manager.BuildHandlers(t.Context(), []string{"udp-test"}))
+	}
+	buildAndSwitch()
+
+	beforeConn, err := net.Dial("udp", entryPoint.listener.Addr().String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = beforeConn.Close() })
+	require.NoError(t, beforeConn.SetDeadline(time.Now().Add(time.Second)))
+	_, err = beforeConn.Write([]byte("before"))
+	require.NoError(t, err)
+	buf := make([]byte, 1024)
+	n, err := beforeConn.Read(buf)
+	require.NoError(t, err)
+	require.Equal(t, "before", string(buf[:n]))
+	require.Equal(t, "before", <-received)
+
+	conf.UDPRouters = map[string]*runtime.UDPRouterInfo{}
+	buildAndSwitch()
+
+	afterConn, err := net.Dial("udp", entryPoint.listener.Addr().String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = afterConn.Close() })
+	_, err = afterConn.Write([]byte("after"))
+	require.NoError(t, err)
+
+	select {
+	case msg := <-received:
+		t.Fatalf("UDP packet %q was forwarded to the backend after removing the last router", msg)
+	case <-time.After(500 * time.Millisecond):
 	}
 }
 
