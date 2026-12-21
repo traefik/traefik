@@ -42,7 +42,7 @@ type BasicAuthApplyConfiguration struct {
 	// Default: false.
 	RemoveHeader *bool `json:"removeHeader,omitempty"`
 	// HeaderField defines a header field to store the authenticated user.
-	// More info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/middlewares/basicauth/#headerfield
+	// More info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/middlewares/basicauth/#opt-headerField
 	HeaderField *string `json:"headerField,omitempty"`
 }
 

@@ -100,7 +100,7 @@ type WeightedRoundRobin struct {
 // +k8s:deepcopy-gen=true
 
 // HighestRandomWeight holds the highest random weight configuration.
-// More info: https://doc.traefik.io/traefik/v3.8/routing/services/#highest-random-configuration
+// More info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/kubernetes/crd/http/traefikservice/#highest-random-weight
 type HighestRandomWeight struct {
 	// Services defines the list of Kubernetes Service and/or TraefikService to load-balance, with weight.
 	Services []Service `json:"services,omitempty"`
