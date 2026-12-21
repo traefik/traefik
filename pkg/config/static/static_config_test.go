@@ -639,10 +639,7 @@ func TestSetEffectiveConfiguration_KubernetesGatewayCertResolvers(t *testing.T) 
 
 	conf.SetEffectiveConfiguration()
 
-	assert.Equal(t, map[string]gateway.CertResolver{
-		"tailscale": {IsTailscale: true},
-		"acme":      {},
-	}, conf.Providers.KubernetesGateway.CertResolvers)
+	assert.Equal(t, []string{"acme", "tailscale"}, conf.Providers.KubernetesGateway.CertResolvers)
 }
 
 func TestValidateConfiguration_BasePath(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -387,12 +388,7 @@ func (c *Configuration) SetEffectiveConfiguration() {
 
 		c.Providers.KubernetesGateway.EntryPoints = entryPoints
 
-		certResolvers := make(map[string]gateway.CertResolver)
-		for name, resolver := range c.CertificatesResolvers {
-			certResolvers[name] = gateway.CertResolver{IsTailscale: resolver.Tailscale != nil}
-		}
-
-		c.Providers.KubernetesGateway.CertResolvers = certResolvers
+		c.Providers.KubernetesGateway.CertResolvers = slices.Sorted(maps.Keys(c.CertificatesResolvers))
 	}
 
 	// Configure Ingress NGINX provider.

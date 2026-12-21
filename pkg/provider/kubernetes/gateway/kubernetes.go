@@ -129,8 +129,9 @@ type Provider struct {
 	CrossProviderNamespaces  *[]string        `description:"List of namespaces from which Gateway API routes are allowed to declare TraefikService backendRef references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
 	RetryMaxRequestBodyBytes int64            `description:"Defines the maximum request body size (in bytes) buffered for HTTPRoute retries. If negative, the limit is disabled." json:"retryMaxRequestBodyBytes,omitempty" toml:"retryMaxRequestBodyBytes,omitempty" yaml:"retryMaxRequestBodyBytes,omitempty" export:"true"`
 
-	EntryPoints   map[string]Entrypoint   `json:"-" toml:"-" yaml:"-" label:"-" file:"-"`
-	CertResolvers map[string]CertResolver `json:"-" toml:"-" yaml:"-" label:"-" file:"-"`
+	EntryPoints map[string]Entrypoint `json:"-" toml:"-" yaml:"-" label:"-" file:"-"`
+	// CertResolvers is the list of the names of the certificate resolvers of the install configuration.
+	CertResolvers []string `json:"-" toml:"-" yaml:"-" label:"-" file:"-"`
 
 	// groupKindFilterFuncs is the list of allowed Group and Kinds for the Filter ExtensionRef objects.
 	groupKindFilterFuncs map[string]map[string]BuildFilterFunc
@@ -151,11 +152,6 @@ func (p *Provider) SetDefaults() {
 type Entrypoint struct {
 	Address        string
 	HasHTTPTLSConf bool
-}
-
-// CertResolver defines an available certificate resolver.
-type CertResolver struct {
-	IsTailscale bool
 }
 
 // StatusAddress holds the Gateway Status address configuration.
@@ -2633,13 +2629,8 @@ func (p *Provider) listenerCertResolver(options map[gatev1.AnnotationKey]gatev1.
 
 	name := string(value)
 
-	certResolver, ok := p.CertResolvers[name]
-	if !ok {
+	if !slices.Contains(p.CertResolvers, name) {
 		return "", fmt.Errorf("invalid TLS option %q: unknown certificate resolver %q", tlsOptionCertResolver, name)
-	}
-
-	if !certResolver.IsTailscale {
-		return "", fmt.Errorf("invalid TLS option %q: unsupported certificate resolver %q, only the Tailscale certificate resolvers are supported", tlsOptionCertResolver, name)
 	}
 
 	return name, nil

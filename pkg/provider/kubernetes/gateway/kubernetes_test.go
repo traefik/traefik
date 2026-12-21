@@ -22781,12 +22781,9 @@ func Test_loadGatewayListeners_certResolver(t *testing.T) {
 	<-eventCh
 
 	p := Provider{
-		EntryPoints: map[string]Entrypoint{"websecure": {Address: ":443"}},
-		CertResolvers: map[string]CertResolver{
-			"tailscale": {IsTailscale: true},
-			"acme":      {},
-		},
-		k8sClient: client,
+		EntryPoints:   map[string]Entrypoint{"websecure": {Address: ":443"}},
+		CertResolvers: []string{"tailscale", "acme"},
+		k8sClient:     client,
 	}
 
 	certificateRefs := []gatev1.SecretObjectReference{
@@ -22860,14 +22857,12 @@ func Test_loadGatewayListeners_certResolver(t *testing.T) {
 			},
 		},
 		{
-			desc:     "not a Tailscale certificate resolver",
+			desc:     "HTTPS listener with an ACME certificate resolver",
 			protocol: gatev1.HTTPSProtocolType,
 			tls: &gatev1.ListenerTLSConfig{
-				CertificateRefs: certificateRefs,
-				Options:         map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-certresolver": "acme"},
+				Options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-certresolver": "acme"},
 			},
-			expectedReason:  "InvalidTLSConfiguration",
-			expectedMessage: `invalid TLS option "traefik.io/tls-certresolver": unsupported certificate resolver "acme", only the Tailscale certificate resolvers are supported`,
+			expectedCertResolver: "acme",
 		},
 		{
 			desc:     "unknown certificate resolver",
@@ -22942,7 +22937,7 @@ func TestProvider_BuildConfiguration_certResolver(t *testing.T) {
 			"websecure": {Address: ":443"},
 			"tls":       {Address: ":8443"},
 		},
-		CertResolvers: map[string]CertResolver{"tailscale": {IsTailscale: true}},
+		CertResolvers: []string{"tailscale"},
 		k8sClient:     client,
 	}
 
