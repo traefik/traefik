@@ -49,6 +49,9 @@ func (m *Manager) BuildHandlers(rootCtx context.Context, entryPoints []string) m
 		if len(handlers) > 0 {
 			// As UDP support only one router per entrypoint, we only take the first one.
 			entryPointHandlers[entryPointName] = handlers[0]
+		} else {
+			// Keep the entrypoint in the map so that the previous handler gets cleared when switching.
+			entryPointHandlers[entryPointName] = nil
 		}
 	}
 	return entryPointHandlers
