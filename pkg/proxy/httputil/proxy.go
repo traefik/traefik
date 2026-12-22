@@ -31,6 +31,12 @@ const (
 	notAppendXFFKey key = "NotAppendXFF"
 )
 
+// wrongContentLengthErr is the message Go's HTTP/2 server gives the unsentinel error it closes the
+// request body with when the DATA frames add up to less than the announced content-length. The body
+// copy into the backend connection wraps that error into a *net.OpError, which would otherwise be
+// reported as a gateway failure although the client is the one at fault.
+const wrongContentLengthErr = "request declared a Content-Length of "
+
 // SetNotAppendXFF indicates xff should not be appended.
 func SetNotAppendXFF(ctx context.Context) context.Context {
 	return context.WithValue(ctx, notAppendXFFKey, true)
@@ -234,6 +240,8 @@ func ComputeStatusCode(err error) int {
 		return http.StatusBadGateway
 	case errors.Is(err, context.Canceled):
 		return StatusClientClosedRequest
+	case isWrongContentLength(err):
+		return http.StatusBadRequest
 	default:
 		if netErr, ok := errors.AsType[net.Error](err); ok {
 			if netErr.Timeout() {
@@ -245,6 +253,14 @@ func ComputeStatusCode(err error) int {
 	}
 
 	return http.StatusInternalServerError
+}
+
+// isWrongContentLength reports whether err comes from the HTTP/2 server rejecting a request body
+// shorter than the content-length it announces. Go exposes that condition as a plain fmt.Errorf,
+// with no sentinel and no typed error to test, and it surfaces wrapped inside the *net.OpError of
+// the body copy, so the only handle on it is a substring match on its message.
+func isWrongContentLength(err error) bool {
+	return err != nil && strings.Contains(err.Error(), wrongContentLengthErr)
 }
 
 // JoinURLPath computes the joined path and raw path of the given URLs.

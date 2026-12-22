@@ -1,9 +1,12 @@
 package httputil
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -256,6 +259,64 @@ func Test_isTLSConfigError(t *testing.T) {
 
 			actual := isTLSConfigError(test.err)
 			require.Equal(t, test.expected, actual)
+		})
+	}
+}
+
+func TestComputeStatusCode(t *testing.T) {
+	mismatchErr := fmt.Errorf("request declared a Content-Length of %d but only wrote %d bytes", 5, 2)
+
+	testCases := []struct {
+		desc     string
+		err      error
+		expected int
+	}{
+		{
+			desc:     "nil",
+			expected: http.StatusInternalServerError,
+		},
+		{
+			desc:     "EOF",
+			err:      io.EOF,
+			expected: http.StatusBadGateway,
+		},
+		{
+			desc:     "canceled context",
+			err:      context.Canceled,
+			expected: StatusClientClosedRequest,
+		},
+		{
+			desc:     "backend timeout",
+			err:      &net.DNSError{Err: "i/o timeout", IsTimeout: true},
+			expected: http.StatusGatewayTimeout,
+		},
+		{
+			desc:     "unreachable backend",
+			err:      &net.DNSError{Err: "no such host"},
+			expected: http.StatusBadGateway,
+		},
+		{
+			desc:     "http/2 body shorter than the declared content-length",
+			err:      mismatchErr,
+			expected: http.StatusBadRequest,
+		},
+		{
+			desc:     "http/2 body mismatch reported by the copy into the backend connection",
+			err:      &net.OpError{Op: "readfrom", Net: "tcp", Err: mismatchErr},
+			expected: http.StatusBadRequest,
+		},
+		{
+			desc:     "random error",
+			err:      errors.New("random error"),
+			expected: http.StatusInternalServerError,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, test.expected, ComputeStatusCode(test.err))
 		})
 	}
 }
