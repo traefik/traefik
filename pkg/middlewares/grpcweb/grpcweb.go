@@ -15,7 +15,7 @@ const typeName = "GRPCWeb"
 func New(ctx context.Context, next http.Handler, config dynamic.GrpcWeb, name string) http.Handler {
 	middlewares.GetLogger(ctx, name, typeName).Debug().Msg("Creating middleware")
 
-	return grpcweb.WrapHandler(next, grpcweb.WithCorsForRegisteredEndpointsOnly(false), grpcweb.WithOriginFunc(func(origin string) bool {
+	wrapped := grpcweb.WrapHandler(next, grpcweb.WithCorsForRegisteredEndpointsOnly(false), grpcweb.WithOriginFunc(func(origin string) bool {
 		for _, originCfg := range config.AllowOrigins {
 			if originCfg == "*" || originCfg == origin {
 				return true
@@ -23,4 +23,11 @@ func New(ctx context.Context, next http.Handler, config dynamic.GrpcWeb, name st
 		}
 		return false
 	}))
+
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		if wrapped.IsGrpcWebRequest(req) {
+			req.Header.Set("TE", "trailers")
+		}
+		wrapped.ServeHTTP(rw, req)
+	})
 }
