@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,7 +23,10 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	paersercli "github.com/traefik/paerser/cli"
 	ptypes "github.com/traefik/paerser/types"
+	"github.com/traefik/traefik/v3/cmd"
+	"github.com/traefik/traefik/v3/pkg/cli"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/config/static"
 	"github.com/traefik/traefik/v3/pkg/middlewares/requestdecorator"
@@ -253,6 +258,166 @@ func TestReadTimeoutWithFirstByte(t *testing.T) {
 	case <-time.Tick(5 * time.Second):
 		t.Error("Timeout while read")
 	}
+}
+
+func TestReadHeaderTimeout(t *testing.T) {
+	const readHeaderTimeout = 200 * time.Millisecond
+
+	const configWithReadHeaderTimeout = `
+entryPoints:
+  test:
+    address: ":0"
+    transport:
+      lifeCycle:
+        graceTimeOut: 0s
+        requestAcceptGraceTimeout: 0s
+      respondingTimeouts:
+        readTimeout: 0s
+        readHeaderTimeout: 200ms
+        writeTimeout: 0s
+        idleTimeout: 0s
+`
+
+	// On a release without readHeaderTimeout, decode the configuration without it
+	// so that the connection behavior is still what fails the test.
+	const configWithoutReadHeaderTimeout = `
+entryPoints:
+  test:
+    address: ":0"
+    transport:
+      lifeCycle:
+        graceTimeOut: 0s
+        requestAcceptGraceTimeout: 0s
+      respondingTimeouts:
+        readTimeout: 0s
+        writeTimeout: 0s
+        idleTimeout: 0s
+`
+
+	decodeEntryPoint := func(t *testing.T, content string) (*static.EntryPoint, error) {
+		t.Helper()
+
+		path := filepath.Join(t.TempDir(), "traefik.yml")
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+		conf := cmd.NewTraefikConfiguration()
+		_, err := (&cli.FileLoader{}).Load([]string{"--configFile=" + path}, &paersercli.Command{Configuration: conf})
+		if err != nil {
+			return nil, err
+		}
+
+		ep := conf.EntryPoints["test"]
+		require.NotNil(t, ep)
+		return ep, nil
+	}
+
+	loadTestEntryPoint := func(t *testing.T) *static.EntryPoint {
+		t.Helper()
+
+		ep, err := decodeEntryPoint(t, configWithReadHeaderTimeout)
+		if err != nil {
+			ep, err = decodeEntryPoint(t, configWithoutReadHeaderTimeout)
+			require.NoError(t, err)
+		}
+
+		return ep
+	}
+
+	startTestEntryPoint := func(t *testing.T, handler http.Handler) net.Conn {
+		t.Helper()
+
+		ep := loadTestEntryPoint(t)
+
+		entryPoint, err := NewTCPEntryPoint(t.Context(), "", ep, nil, nil, nil)
+		require.NoError(t, err)
+
+		router, err := tcprouter.NewRouter(nil, "", nil)
+		require.NoError(t, err)
+		router.SetHTTPHandler(handler)
+
+		t.Cleanup(func() { entryPoint.Shutdown(context.Background()) })
+
+		conn, err := startEntrypoint(t, entryPoint, router)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
+
+		return conn
+	}
+
+	assertClosedWithoutCompletingRequest := func(t *testing.T, conn net.Conn) {
+		t.Helper()
+
+		require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+		buf := make([]byte, 1024)
+		for {
+			_, err := conn.Read(buf)
+			if err == nil {
+				continue
+			}
+
+			var netErr net.Error
+			if errors.As(err, &netErr) && netErr.Timeout() {
+				t.Fatalf("connection still open after %s without completing the request", 2*time.Second)
+			}
+			return
+		}
+	}
+
+	handler := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			http.Error(rw, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_, _ = rw.Write(body)
+	})
+
+	t.Run("no first byte", func(t *testing.T) {
+		conn := startTestEntryPoint(t, handler)
+		assertClosedWithoutCompletingRequest(t, conn)
+	})
+
+	t.Run("incomplete request headers", func(t *testing.T) {
+		conn := startTestEntryPoint(t, handler)
+		_, err := conn.Write([]byte("GET / HTTP/1.1\r\nHost: example.com\r\n"))
+		require.NoError(t, err)
+		assertClosedWithoutCompletingRequest(t, conn)
+	})
+
+	t.Run("tcp tls handshake timeout configuration", func(t *testing.T) {
+		ep := loadTestEntryPoint(t)
+
+		factory, err := NewRouterFactory(static.Configuration{
+			EntryPoints: static.EntryPoints{"test": ep},
+		}, nil, nil, nil, nil, nil)
+		require.NoError(t, err)
+
+		assert.Equal(t, readHeaderTimeout, factory.readTimeouts["test"])
+	})
+
+	t.Run("request body outlives readHeaderTimeout", func(t *testing.T) {
+		conn := startTestEntryPoint(t, handler)
+
+		_, err := conn.Write([]byte("POST / HTTP/1.1\r\nHost: example.com\r\nContent-Length: 4\r\n\r\n"))
+		require.NoError(t, err)
+		_, err = conn.Write([]byte("a"))
+		require.NoError(t, err)
+
+		time.Sleep(3 * readHeaderTimeout)
+
+		_, err = conn.Write([]byte("bcd"))
+		require.NoError(t, err)
+
+		require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+		resp, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: http.MethodPost})
+		require.NoError(t, err)
+		defer resp.Body.Close()
+
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "abcd", string(body))
+	})
 }
 
 func TestKeepAliveMaxRequests(t *testing.T) {

@@ -64,7 +64,7 @@ func NewRouterFactory(staticConfiguration static.Configuration, managerFactory *
 		allowACMEByPass[name] = ep.AllowACMEByPass || !handlesTLSChallenge
 
 		if ep.Transport != nil && ep.Transport.RespondingTimeouts != nil {
-			readTimeouts[name] = time.Duration(ep.Transport.RespondingTimeouts.ReadTimeout)
+			readTimeouts[name] = effectiveReadTimeout(ep.Transport.RespondingTimeouts)
 		}
 
 		protocol, err := ep.GetProtocol()

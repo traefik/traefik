@@ -296,8 +296,8 @@ func (e *TCPEntryPoint) Start(ctx context.Context) {
 			// Enforce read/write deadlines at the connection level,
 			// because when we're peeking the first byte to determine whether we are doing TLS,
 			// the deadlines at the server level are not taken into account.
-			if e.transportConfiguration.RespondingTimeouts.ReadTimeout > 0 {
-				err := writeCloser.SetReadDeadline(time.Now().Add(time.Duration(e.transportConfiguration.RespondingTimeouts.ReadTimeout)))
+			if timeout := effectiveReadTimeout(e.transportConfiguration.RespondingTimeouts); timeout > 0 {
+				err := writeCloser.SetReadDeadline(time.Now().Add(timeout))
 				if err != nil {
 					logger.Error().Err(err).Msg("Error while setting read deadline")
 				}
@@ -464,13 +464,33 @@ func (ln tcpKeepAliveListener) Accept() (net.Conn, error) {
 	return tc, nil
 }
 
+// effectiveReadTimeout returns the smallest positive readTimeout and readHeaderTimeout.
+// It bounds the reads performed before the HTTP server enforces readHeaderTimeout,
+// such as protocol detection peeks, TLS handshakes, and PROXY protocol headers.
+func effectiveReadTimeout(timeouts *static.RespondingTimeouts) time.Duration {
+	readTimeout := time.Duration(timeouts.ReadTimeout)
+	readHeaderTimeout := time.Duration(timeouts.ReadHeaderTimeout)
+
+	if readTimeout <= 0 {
+		readTimeout = readHeaderTimeout
+	}
+	if readTimeout <= 0 {
+		return 0
+	}
+	if readHeaderTimeout > 0 && readHeaderTimeout < readTimeout {
+		return readHeaderTimeout
+	}
+
+	return readTimeout
+}
+
 func buildProxyProtocolListener(ctx context.Context, entryPoint *static.EntryPoint, listener net.Listener) (net.Listener, error) {
-	timeout := entryPoint.Transport.RespondingTimeouts.ReadTimeout
+	timeout := effectiveReadTimeout(entryPoint.Transport.RespondingTimeouts)
 	// proxyproto use 200ms if ReadHeaderTimeout is set to 0 and not no timeout
 	if timeout == 0 {
 		timeout = -1
 	}
-	proxyListener := &proxyproto.Listener{Listener: listener, ReadHeaderTimeout: time.Duration(timeout)}
+	proxyListener := &proxyproto.Listener{Listener: listener, ReadHeaderTimeout: timeout}
 
 	if entryPoint.ProxyProtocol.Insecure {
 		log.Ctx(ctx).Info().Msg("Enabling ProxyProtocol without trusted IPs: Insecure")
@@ -823,6 +843,7 @@ func newHTTPServer(ctx context.Context, ln net.Listener, configuration *static.E
 		Handler:             handler,
 		ErrorLog:            stdlog.New(logs.NoLevel(log.Logger, zerolog.DebugLevel), "", 0),
 		ReadTimeout:         time.Duration(configuration.Transport.RespondingTimeouts.ReadTimeout),
+		ReadHeaderTimeout:   time.Duration(configuration.Transport.RespondingTimeouts.ReadHeaderTimeout),
 		WriteTimeout:        time.Duration(configuration.Transport.RespondingTimeouts.WriteTimeout),
 		IdleTimeout:         time.Duration(configuration.Transport.RespondingTimeouts.IdleTimeout),
 		MaxHeaderBytes:      configuration.HTTP.MaxHeaderBytes,

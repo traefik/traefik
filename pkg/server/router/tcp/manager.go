@@ -46,7 +46,7 @@ type Manager struct {
 }
 
 // NewManager Creates a new Manager.
-// readTimeouts are the readTimeout configurations, by entryPoint.
+// readTimeouts are the timeouts bounding the TLS handshake, by entryPoint.
 func NewManager(conf *runtime.Configuration,
 	serviceManager *tcpservice.Manager,
 	middlewaresBuilder middlewareBuilder,
@@ -363,7 +363,7 @@ func (m *Manager) addTCPHandlers(ctx context.Context, entryPointName string, con
 			continue
 		}
 
-		// The TLS handshake is bounded by the entryPoint readTimeout,
+		// The TLS handshake is bounded by the entryPoint readTimeout and readHeaderTimeout,
 		// as it is for HTTPS routers by the HTTP server.
 		handler = &tcp.TLSHandler{
 			Next:             handler,
