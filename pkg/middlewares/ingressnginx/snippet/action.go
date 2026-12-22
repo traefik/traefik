@@ -714,7 +714,7 @@ func replaceCaptureGroups(replacement string, matches []string) string {
 // Syntax: rewrite regex replacement [flag];
 // Flags: last, break, redirect, permanent.
 // If the replacement starts with http://, https://, or $scheme, a redirect is returned.
-// If the replacement ends with ?, the original query string is not appended.
+// The original query string is appended to the replacement, unless the replacement ends with ?.
 func createRewriteAction(d config.IDirective) (action, error) {
 	params := d.GetParameters()
 	if len(params) < 2 {
@@ -763,6 +763,22 @@ func createRewriteAction(d config.IDirective) (action, error) {
 		result := replaceCaptureGroups(replacement, matches)
 		result = ingressnginx.ReplaceVariables(result, ctx.req, nil, ctx.vars)
 
+		// The arguments can be overridden with the set directive.
+		args, ok := ctx.vars["$args"]
+		if !ok {
+			args = req.URL.RawQuery
+		}
+
+		if !suppressQueryString && args != "" {
+			switch {
+			case strings.Contains(replacement, "?"):
+				result += "&" + args
+			case !strings.Contains(result, "?"):
+				// A query string coming from a variable, such as $request_uri, is not duplicated.
+				result += "?" + args
+			}
+		}
+
 		// Determine redirect behavior.
 		switch {
 		case flag == "redirect":
@@ -782,17 +798,14 @@ func createRewriteAction(d config.IDirective) (action, error) {
 			return true, nil
 		}
 
-		// Not a redirect: rewrite the request URI in place.
+		// Not a redirect: rewrite the request URI in place, which also defines the arguments.
+		delete(ctx.vars, "$args")
 		if path, query, ok := strings.Cut(result, "?"); ok {
-			// Replacement contains a query string.
 			req.URL.Path = path
 			req.URL.RawQuery = query
 		} else {
 			req.URL.Path = result
-			if suppressQueryString {
-				req.URL.RawQuery = ""
-			}
-			// Otherwise, keep the original query string.
+			req.URL.RawQuery = ""
 		}
 
 		// Here we are sanitizing the URL when the path is not empty,
