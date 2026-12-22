@@ -48,6 +48,7 @@ entryPoints:
         graceTimeOut: 42s
       respondingTimeouts:
         readTimeout: 42s
+        readHeaderTimeout: 42s
         writeTimeout: 42s
         idleTimeout: 42s
       keepAliveMaxTime: 42s

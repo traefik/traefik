@@ -46,6 +46,7 @@
         graceTimeOut = "42s"
       [entryPoints.EntryPoint0.transport.respondingTimeouts]
         readTimeout = "42s"
+        readHeaderTimeout = "42s"
         writeTimeout = "42s"
         idleTimeout = "42s"
     [entryPoints.EntryPoint0.proxyProtocol]
