@@ -69,14 +69,14 @@ _(But if you'd rather configure some of your routes manually, Traefik supports t
 
 ## Supported Backends
 
-- [Docker](https://doc.traefik.io/traefik/providers/docker/) / [Swarm mode](https://doc.traefik.io/traefik/providers/docker/)
-- [Kubernetes](https://doc.traefik.io/traefik/providers/kubernetes-crd/)
-- [ECS](https://doc.traefik.io/traefik/providers/ecs/)
-- [File](https://doc.traefik.io/traefik/providers/file/)
+- [Docker](https://doc.traefik.io/traefik/reference/install-configuration/providers/docker/) / [Swarm mode](https://doc.traefik.io/traefik/reference/install-configuration/providers/swarm/)
+- [Kubernetes](https://doc.traefik.io/traefik/reference/install-configuration/providers/kubernetes/kubernetes-crd/)
+- [ECS](https://doc.traefik.io/traefik/reference/install-configuration/providers/others/ecs/)
+- [File](https://doc.traefik.io/traefik/reference/install-configuration/providers/others/file/)
 
 ## Quickstart
 
-To get your hands on Traefik, you can use the [5-Minute Quickstart](https://doc.traefik.io/traefik/getting-started/quick-start/) in our documentation (you will need Docker).
+To get your hands on Traefik, you can use the [5-Minute Quickstart](https://doc.traefik.io/traefik/getting-started/docker/) in our documentation (you will need Docker).
 
 ## Web UI
 

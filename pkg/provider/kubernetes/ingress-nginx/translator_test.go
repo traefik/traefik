@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/middlewares/redirect"
+	traefikhttp "github.com/traefik/traefik/v3/pkg/muxer/http"
 )
 
 func TestApplyFromToWwwRedirect(t *testing.T) {
@@ -261,4 +262,70 @@ func TestApplyMiddlewaresUpstreamVhostAfterAuth(t *testing.T) {
 	assert.Less(t,
 		slices.Index(rt.Middlewares, "router-snippet"),
 		slices.Index(rt.Middlewares, "router-vhost"))
+}
+
+func TestAppendLimitAllowlistRule(t *testing.T) {
+	testCases := []struct {
+		desc       string
+		allowlist  []string
+		remoteAddr string
+		match      bool
+	}{
+		{
+			desc:       "single entry, allowed",
+			allowlist:  []string{"10.0.0.0/24"},
+			remoteAddr: "10.0.0.5:1234",
+			match:      true,
+		},
+		{
+			desc:       "single entry, not allowed",
+			allowlist:  []string{"10.0.0.0/24"},
+			remoteAddr: "10.0.1.5:1234",
+		},
+		{
+			desc:       "multiple entries, first allowed",
+			allowlist:  []string{"10.0.0.0/24", "192.168.1.1"},
+			remoteAddr: "10.0.0.5:1234",
+			match:      true,
+		},
+		{
+			desc:       "multiple entries, second allowed",
+			allowlist:  []string{"10.0.0.0/24", "192.168.1.1"},
+			remoteAddr: "192.168.1.1:1234",
+			match:      true,
+		},
+		{
+			desc:       "multiple entries, not allowed",
+			allowlist:  []string{"10.0.0.0/24", "192.168.1.1"},
+			remoteAddr: "192.168.1.2:1234",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			parser, err := traefikhttp.NewSyntaxParser()
+			require.NoError(t, err)
+
+			muxer := traefikhttp.NewMuxer(parser, nil)
+
+			rule := appendLimitAllowlistRule(`PathPrefix("/")`, test.allowlist)
+			handler := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				rw.WriteHeader(http.StatusOK)
+			})
+			require.NoError(t, muxer.AddRoute(rule, "", 0, "", handler))
+
+			req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+			req.RemoteAddr = test.remoteAddr
+			rw := httptest.NewRecorder()
+			muxer.ServeHTTP(rw, req)
+
+			if test.match {
+				assert.Equal(t, http.StatusOK, rw.Code)
+			} else {
+				assert.Equal(t, http.StatusNotFound, rw.Code)
+			}
+		})
+	}
 }

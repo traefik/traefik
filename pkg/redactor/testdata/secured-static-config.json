@@ -345,16 +345,10 @@
       },
       "grpc": {
         "endpoint": "foobar",
-        "insecure": true,
-        "headers": {
-          "foobar": "foobar"
-        }
+        "insecure": true
       },
       "http": {
-        "endpoint": "foobar",
-        "headers": {
-          "foobar": "foobar"
-        }
+        "endpoint": "foobar"
       }
     }
   },
@@ -389,16 +383,10 @@
       },
       "grpc": {
         "endpoint": "foobar",
-        "insecure": true,
-        "headers": {
-          "foobar": "foobar"
-        }
+        "insecure": true
       },
       "http": {
-        "endpoint": "foobar",
-        "headers": {
-          "foobar": "foobar"
-        }
+        "endpoint": "foobar"
       }
     }
   },
@@ -411,16 +399,10 @@
     "otlp": {
       "grpc": {
         "endpoint": "foobar",
-        "insecure": true,
-        "headers": {
-          "foobar": "foobar"
-        }
+        "insecure": true
       },
       "http": {
-        "endpoint": "foobar",
-        "headers": {
-          "foobar": "foobar"
-        }
+        "endpoint": "foobar"
       }
     },
     "globalAttributes": {
