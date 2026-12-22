@@ -7,11 +7,13 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/config/static"
+	"github.com/traefik/traefik/v3/pkg/middlewares/capture"
 	proxyhttputil "github.com/traefik/traefik/v3/pkg/proxy/httputil"
 	"github.com/traefik/traefik/v3/pkg/testhelpers"
 )
@@ -541,6 +544,194 @@ func TestTransferEncodingChunked(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "chunk 0\nchunk 1\nchunk 2\n", string(body))
+}
+
+func TestClientStreamReset(t *testing.T) {
+	testCases := []struct {
+		desc           string
+		header         http.Header
+		beforeResponse bool
+	}{
+		{
+			desc:   "chunked response",
+			header: http.Header{"Transfer-Encoding": {"chunked"}},
+		},
+		{
+			desc:           "chunked response, reset before the response",
+			header:         http.Header{"Transfer-Encoding": {"chunked"}},
+			beforeResponse: true,
+		},
+		{
+			desc:   "response with a Content-Length",
+			header: http.Header{"Content-Length": {strconv.Itoa(4 * bufferSize)}},
+		},
+		{
+			desc:   "response ended by the connection close",
+			header: http.Header{"Transfer-Encoding": {"identity"}},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			received := make(chan struct{})
+			reset := make(chan struct{})
+			backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				close(received)
+				if test.beforeResponse {
+					<-reset
+				}
+
+				maps.Copy(rw.Header(), test.header)
+				_, _ = rw.Write(make([]byte, 2*bufferSize))
+				_ = http.NewResponseController(rw).Flush()
+
+				<-reset
+				_, _ = rw.Write(make([]byte, 2*bufferSize))
+			}))
+			t.Cleanup(backend.Close)
+
+			proxy, err := NewProxyBuilder(&transportManagerMock{}, static.FastProxyConfig{}).Build("", testhelpers.MustParseURL(backend.URL), true, false)
+			require.NoError(t, err)
+
+			status := make(chan int, 1)
+			handler, err := capture.Wrap(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				context.AfterFunc(req.Context(), func() { close(reset) })
+
+				proxy.ServeHTTP(rw, req)
+
+				capt, err := capture.FromContext(req.Context())
+				assert.NoError(t, err)
+				status <- capt.StatusCode()
+			}))
+			require.NoError(t, err)
+
+			server := httptest.NewUnstartedServer(handler)
+			server.EnableHTTP2 = true
+			server.StartTLS()
+			t.Cleanup(server.Close)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, http.NoBody)
+			require.NoError(t, err)
+
+			if test.beforeResponse {
+				go func() {
+					<-received
+					cancel()
+				}()
+			}
+
+			res, err := server.Client().Do(req)
+			if test.beforeResponse {
+				require.ErrorIs(t, err, context.Canceled)
+			} else {
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = res.Body.Close() })
+
+				assert.Equal(t, "HTTP/2.0", res.Proto)
+				assert.Equal(t, http.StatusOK, res.StatusCode)
+
+				// Canceling the request resets the stream.
+				cancel()
+			}
+
+			select {
+			case got := <-status:
+				assert.Equal(t, proxyhttputil.StatusClientClosedRequest, got)
+			case <-time.After(10 * time.Second):
+				t.Fatal("request not ended after the stream reset")
+			}
+		})
+	}
+}
+
+func TestClientWriteError(t *testing.T) {
+	testCases := []struct {
+		desc         string
+		header       http.Header
+		writeTimeout time.Duration
+		expected     int
+	}{
+		{
+			desc:         "write timeout, chunked response",
+			header:       http.Header{"Transfer-Encoding": {"chunked"}},
+			writeTimeout: 200 * time.Millisecond,
+			expected:     http.StatusGatewayTimeout,
+		},
+		{
+			desc:         "write timeout, response with a Content-Length",
+			header:       http.Header{"Content-Length": {strconv.Itoa(1 << 30)}},
+			writeTimeout: 200 * time.Millisecond,
+			expected:     http.StatusGatewayTimeout,
+		},
+		{
+			desc:         "write timeout, response ended by the connection close",
+			header:       http.Header{"Transfer-Encoding": {"identity"}},
+			writeTimeout: 200 * time.Millisecond,
+			expected:     http.StatusGatewayTimeout,
+		},
+		{
+			desc:     "connection closed by the client",
+			header:   http.Header{"Transfer-Encoding": {"chunked"}},
+			expected: proxyhttputil.StatusClientClosedRequest,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				maps.Copy(rw.Header(), test.header)
+
+				var err error
+				for err == nil {
+					_, err = rw.Write(make([]byte, bufferSize))
+				}
+			}))
+			t.Cleanup(backend.Close)
+
+			proxy, err := NewProxyBuilder(&transportManagerMock{}, static.FastProxyConfig{}).Build("", testhelpers.MustParseURL(backend.URL), true, false)
+			require.NoError(t, err)
+
+			status := make(chan int, 1)
+			handler, err := capture.Wrap(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				proxy.ServeHTTP(rw, req)
+
+				capt, err := capture.FromContext(req.Context())
+				assert.NoError(t, err)
+				status <- capt.StatusCode()
+			}))
+			require.NoError(t, err)
+
+			server := httptest.NewUnstartedServer(handler)
+			server.Config.WriteTimeout = test.writeTimeout
+			server.Start()
+			t.Cleanup(server.Close)
+
+			res, err := server.Client().Get(server.URL)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = res.Body.Close() })
+
+			assert.Equal(t, "HTTP/1.1", res.Proto)
+
+			// With a write timeout, the client stays connected without reading the body.
+			if test.writeTimeout == 0 {
+				_ = res.Body.Close()
+			}
+
+			select {
+			case got := <-status:
+				assert.Equal(t, test.expected, got)
+			case <-time.After(10 * time.Second):
+				t.Fatal("request not ended after the write error")
+			}
+		})
+	}
 }
 
 func TestConnectRequest(t *testing.T) {
