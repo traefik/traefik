@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/traefik/traefik/v3/pkg/observability/tracing"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -74,6 +75,45 @@ func TestNewService(t *testing.T) {
 				assert.Equal(t, test.expected[i].name, span.name)
 				assert.Equal(t, test.expected[i].attributes, span.attributes)
 			}
+		})
+	}
+}
+
+func TestNewService_serviceNameInContext(t *testing.T) {
+	testCases := []struct {
+		desc           string
+		tracingEnabled bool
+		expected       string
+	}{
+		{
+			desc:           "tracing enabled",
+			tracingEnabled: true,
+			expected:       "myService",
+		},
+		{
+			desc:           "tracing disabled",
+			tracingEnabled: false,
+			expected:       "",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			tracer := tracing.NewTracer(&mockTracer{}, nil, nil, nil)
+			ctx, span := tracer.Start(t.Context(), "EntryPoint", trace.WithSpanKind(trace.SpanKindServer))
+			defer span.End()
+
+			ctx = WithObservability(ctx, Observability{TracingEnabled: test.tracingEnabled})
+			req := httptest.NewRequest(http.MethodGet, "http://www.test.com/", http.NoBody).WithContext(ctx)
+
+			var serviceName string
+			next := http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+				serviceName, _ = ServiceNameFromContext(req.Context())
+			})
+
+			NewService(t.Context(), "myService", next).ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.Equal(t, test.expected, serviceName)
 		})
 	}
 }

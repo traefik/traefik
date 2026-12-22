@@ -45,10 +45,15 @@ func NewService(ctx context.Context, service string, next http.Handler) http.Han
 }
 
 func (t *serviceTracing) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
-	// Store service name in context for use by the RoundTripper client span.
-	req = req.WithContext(WithServiceName(req.Context(), t.service))
+	tracer := tracing.TracerFromContext(req.Context())
 
-	if tracer := tracing.TracerFromContext(req.Context()); tracer != nil && DetailedTracingEnabled(req.Context()) {
+	// The client span is created by the RoundTripper, which only knows the address of the server.
+	// The service name is not stored without tracing, to avoid copying every request.
+	if tracer != nil && TracingEnabled(req.Context()) {
+		req = req.WithContext(WithServiceName(req.Context(), t.service))
+	}
+
+	if tracer != nil && DetailedTracingEnabled(req.Context()) {
 		tracingCtx, span := tracer.Start(req.Context(), "Service", trace.WithSpanKind(trace.SpanKindInternal))
 		defer span.End()
 
