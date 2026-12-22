@@ -250,7 +250,7 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 		}
 		defer c.bufferPool.Put(b)
 
-		if _, err := io.CopyBuffer(&writeFlusher{r.RW}, cbr, b); err != nil {
+		if _, err := io.CopyBuffer(clientWriter{&writeFlusher{r.RW}}, cbr, b); err != nil {
 			return err
 		}
 
@@ -290,7 +290,7 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 		}
 		defer c.bufferPool.Put(b)
 
-		if _, err := io.CopyBuffer(r.RW, c.br, b); err != nil {
+		if _, err := io.CopyBuffer(clientWriter{r.RW}, c.br, b); err != nil {
 			return err
 		}
 
@@ -313,7 +313,7 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 	}
 	defer c.bufferPool.Put(b)
 
-	if _, err := io.CopyBuffer(r.RW, brl, b); err != nil {
+	if _, err := io.CopyBuffer(clientWriter{r.RW}, brl, b); err != nil {
 		return err
 	}
 
