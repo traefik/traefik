@@ -148,3 +148,10 @@ core:
 ## Install configuration
 --core.strictHTTPServersTransport=true
 ```
+
+## Response Header Size Limit
+
+The limit on backend HTTP response header size depends on the proxy implementation.
+With the standard-library proxy, Traefik does not override Go's `http.Transport.MaxResponseHeaderBytes`, so Go's default of 10 MiB applies.
+With the fast proxy, response headers are read through a 64 KiB buffer.
+Neither limit is configurable via `serversTransport`.
