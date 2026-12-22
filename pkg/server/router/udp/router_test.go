@@ -137,3 +137,80 @@ func TestRuntimeConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildHandlersEntrypointWithoutHandler(t *testing.T) {
+	testCases := []struct {
+		desc          string
+		routerConfig  map[string]*runtime.UDPRouterInfo
+		expectHandler bool
+	}{
+		{
+			desc:          "no router",
+			routerConfig:  map[string]*runtime.UDPRouterInfo{},
+			expectHandler: false,
+		},
+		{
+			desc: "router with unknown service",
+			routerConfig: map[string]*runtime.UDPRouterInfo{
+				"foo": {
+					UDPRouter: &dynamic.UDPRouter{
+						EntryPoints: []string{"web"},
+						Service:     "wrong-service",
+					},
+				},
+			},
+			expectHandler: false,
+		},
+		{
+			desc: "router with valid service",
+			routerConfig: map[string]*runtime.UDPRouterInfo{
+				"foo": {
+					UDPRouter: &dynamic.UDPRouter{
+						EntryPoints: []string{"web"},
+						Service:     "foo-service",
+					},
+				},
+			},
+			expectHandler: true,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			conf := &runtime.Configuration{
+				UDPServices: map[string]*runtime.UDPServiceInfo{
+					"foo-service": {
+						UDPService: &dynamic.UDPService{
+							LoadBalancer: &dynamic.UDPServersLoadBalancer{
+								Servers: []dynamic.UDPServer{
+									{
+										Address: "127.0.0.1:8085",
+										Port:    "8085",
+									},
+								},
+							},
+						},
+					},
+				},
+				UDPRouters: test.routerConfig,
+			}
+			serviceManager := udp.NewManager(conf)
+			routerManager := NewManager(conf, serviceManager)
+
+			handlers := routerManager.BuildHandlers(t.Context(), []string{"web"})
+
+			// The entrypoint must always be present in the map, with a nil
+			// handler when there is no router, so that Switch clears the
+			// handler from the previous configuration.
+			handler, ok := handlers["web"]
+			assert.True(t, ok)
+			if test.expectHandler {
+				assert.NotNil(t, handler)
+			} else {
+				assert.Nil(t, handler)
+			}
+		})
+	}
+}
