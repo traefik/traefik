@@ -48,9 +48,23 @@ type PhaseCollector struct {
 // Returns (terminated, error) where terminated=true means request processing should stop.
 type CollectableAction func(rw http.ResponseWriter, req *http.Request, ctx *actionContext, pc *PhaseCollector) (terminated bool, err error)
 
+type snippetAction struct {
+	collect      CollectableAction
+	rewritePhase bool
+}
+
 // SnippetActions holds the parsed collectable actions from a snippet.
 type SnippetActions struct {
-	actions []CollectableAction
+	actions []snippetAction
+}
+
+func isRewritePhaseDirective(name string) bool {
+	switch name {
+	case "set", "return", "rewrite", "if", "location":
+		return true
+	default:
+		return false
+	}
 }
 
 // BuildSnippetActions parses directives from a block and builds collectable actions.
@@ -67,7 +81,10 @@ func BuildSnippetActions(block config.IBlock) (*SnippetActions, error) {
 			return nil, fmt.Errorf("building %s action: %w", d.GetName(), err)
 		}
 
-		sa.actions = append(sa.actions, action)
+		sa.actions = append(sa.actions, snippetAction{
+			collect:      action,
+			rewritePhase: isRewritePhaseDirective(d.GetName()),
+		})
 	}
 
 	return sa, nil
@@ -76,8 +93,9 @@ func BuildSnippetActions(block config.IBlock) (*SnippetActions, error) {
 // Collect evaluates all directives with the given request and collects phase actions.
 // Rewrite-phase directives (set, rewrite, return) execute immediately.
 // Other directives are collected into the appropriate phase bucket.
-// After a `return` directive terminates, we continue collecting header-phase
-// directives (they're in a different NGINX phase and should still apply).
+// After a `return` directive terminates or a `rewrite ... break` stops rewrite processing,
+// remaining rewrite-phase directives are skipped while non-rewrite-phase directives
+// continue to be collected.
 // Returns (terminated, skipToAccess, error).
 func (sa *SnippetActions) Collect(rw http.ResponseWriter, req *http.Request, ctx *actionContext, pc *PhaseCollector) (terminated bool, skipToAccess bool, err error) {
 	if sa == nil {
@@ -85,31 +103,25 @@ func (sa *SnippetActions) Collect(rw http.ResponseWriter, req *http.Request, ctx
 	}
 
 	for _, act := range sa.actions {
-		termResult, err := act(rw, req, ctx, pc)
+		if (terminated || ctx.stopAllDirectives) && act.rewritePhase {
+			continue
+		}
+		termResult, err := act.collect(rw, req, ctx, pc)
 		if err != nil {
 			return false, false, err
 		}
 		if termResult {
 			terminated = true
-			// Continue to collect header-phase directives
+			// Continue to collect non-rewrite-phase directives
 			continue
-		}
-		// Skip rewrite-phase directives after termination
-		// (collection directives always return false, so they still run)
-		if terminated {
-			continue
-		}
-		if ctx.stopAllDirectives {
-			// rewrite...break: stop processing, skip to access phase
-			return terminated, true, nil
 		}
 		if ctx.stopCurrentBlock {
 			// rewrite...last: stop current block
-			return terminated, false, nil
+			return terminated, ctx.stopAllDirectives, nil
 		}
 	}
 
-	return terminated, false, nil
+	return terminated, ctx.stopAllDirectives, nil
 }
 
 // HasAccess returns true if there are any access control actions collected.

@@ -2435,3 +2435,83 @@ func TestSnippetUpstreamVhost(t *testing.T) {
 		})
 	}
 }
+
+func TestRewriteBreakCollectsFollowingNonRewriteDirectives(t *testing.T) {
+	testCases := []struct {
+		desc                    string
+		snippet                 string
+		path                    string
+		expectedPath            string
+		expectedUpstreamHeaders map[string]string
+		expectedResponseHeaders map[string]string
+	}{
+		{
+			desc:         "proxy_set_header and add_header after rewrite break are applied",
+			snippet:      "rewrite ^/login$ /new break;\nproxy_set_header X-Upstream upstream-value;\nadd_header X-Response response-value always;\n",
+			path:         "/login",
+			expectedPath: "/new",
+			expectedUpstreamHeaders: map[string]string{
+				"X-Upstream": "upstream-value",
+			},
+			expectedResponseHeaders: map[string]string{
+				"X-Response": "response-value",
+			},
+		},
+		{
+			desc:         "rewrite break skips subsequent rewrite-phase directives but collects headers",
+			snippet:      "set $stage \"before\";\nrewrite ^/login$ /new break;\nset $stage \"after\";\nrewrite ^/new$ /should-not-run;\nreturn 403;\nproxy_set_header X-Stage $stage;\nadd_header X-Response ok always;\n",
+			path:         "/login",
+			expectedPath: "/new",
+			expectedUpstreamHeaders: map[string]string{
+				"X-Stage": "before",
+			},
+			expectedResponseHeaders: map[string]string{
+				"X-Response": "ok",
+			},
+		},
+		{
+			desc:         "rewrite break inside if block skips outer rewrite-phase directives but collects outer headers",
+			snippet:      "set $stage \"before\";\nif ($uri = \"/login\") {\n\trewrite ^/login$ /new break;\n\tset $stage \"inside-after\";\n}\nset $stage \"outside-after\";\nproxy_set_header X-Stage $stage;\nadd_header X-Response ok always;\n",
+			path:         "/login",
+			expectedPath: "/new",
+			expectedUpstreamHeaders: map[string]string{
+				"X-Stage": "before",
+			},
+			expectedResponseHeaders: map[string]string{
+				"X-Response": "ok",
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var gotPath string
+			gotUpstreamHeaders := make(http.Header)
+			next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				gotPath = req.URL.Path
+				for k, v := range req.Header {
+					gotUpstreamHeaders[k] = append([]string(nil), v...)
+				}
+				rw.WriteHeader(http.StatusOK)
+			})
+
+			h, err := New(t.Context(), next, &dynamic.Snippet{ConfigurationSnippet: test.snippet}, "test-rewrite-break")
+			require.NoError(t, err)
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "http://example.com"+test.path, http.NoBody)
+			h.ServeHTTP(rec, req)
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, test.expectedPath, gotPath)
+			for k, v := range test.expectedUpstreamHeaders {
+				assert.Equal(t, v, gotUpstreamHeaders.Get(k), "upstream header %s", k)
+			}
+			for k, v := range test.expectedResponseHeaders {
+				assert.Equal(t, v, rec.Header().Get(k), "response header %s", k)
+			}
+		})
+	}
+}
