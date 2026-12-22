@@ -145,6 +145,26 @@ func NewHandler(ctx context.Context, config *otypes.AccessLog, hooks ...logrus.H
 
 			config.Fields.Headers.Names = fields
 		}
+
+		if config.Fields.OriginHeaders != nil && len(config.Fields.OriginHeaders.Names) > 0 {
+			fields := map[string]string{}
+
+			for h, v := range config.Fields.OriginHeaders.Names {
+				fields[textproto.CanonicalMIMEHeaderKey(h)] = v
+			}
+
+			config.Fields.OriginHeaders.Names = fields
+		}
+
+		if config.Fields.DownstreamHeaders != nil && len(config.Fields.DownstreamHeaders.Names) > 0 {
+			fields := map[string]string{}
+
+			for h, v := range config.Fields.DownstreamHeaders.Names {
+				fields[textproto.CanonicalMIMEHeaderKey(h)] = v
+			}
+
+			config.Fields.DownstreamHeaders.Names = fields
+		}
 	}
 
 	logHandler := &Handler{
@@ -417,7 +437,7 @@ func (h *Handler) logTheRoundTrip(ctx context.Context, logDataTable *LogData) {
 
 func (h *Handler) redactHeaders(headers http.Header, fields logrus.Fields, prefix string) {
 	for k := range headers {
-		v := h.config.Fields.KeepHeader(k)
+		v := h.config.Fields.KeepHeader(k, prefix)
 		switch v {
 		case otypes.AccessLogKeep:
 			fields[prefix+k] = strings.Join(headers.Values(k), ",")
