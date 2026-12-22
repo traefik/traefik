@@ -13,6 +13,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	"github.com/traefik/traefik/v3/pkg/muxer"
 	"github.com/traefik/traefik/v3/pkg/tls"
 	"github.com/traefik/traefik/v3/pkg/types"
 	netv1 "k8s.io/api/networking/v1"
@@ -183,7 +184,7 @@ func (p *Provider) translate(ctx context.Context, mc *model) *dynamic.Configurat
 				}
 			}
 
-			rule := buildRule(srv.Hostname, loc)
+			rule := buildRule(srv.Hostname, loc) + buildExactHostsExclusion(mc, srv.Hostname)
 
 			var routerKey string
 			if loc.IsIngressDefaultBackend {
@@ -686,7 +687,7 @@ func (p *Provider) addAuthTLSErrorRouters(ctx context.Context, mc *model, srv *s
 	priority := math.MaxInt32
 	if srv.Hostname != "" {
 		// The host is matched before any path, so the routers of other servers with a longer rule must not win.
-		rule = buildHostRule(srv.Hostname, serverAliases(srv))
+		rule = buildHostRule(srv.Hostname, serverAliases(srv)) + buildExactHostsExclusion(mc, srv.Hostname)
 	} else {
 		// The default server only receives the requests for the hosts no other server matches,
 		// and the routers it loses to have a lower priority than the routers of these hosts.
@@ -766,6 +767,38 @@ func buildHostRule(host string, aliases []string) string {
 	}
 
 	return hostRules[0]
+}
+
+// buildExactHostsExclusion builds the rule part that keeps a wildcard host from matching the exact hosts it covers.
+// NGINX selects the server before the location, and an exact server name always wins over a wildcard one,
+// whereas Traefik would otherwise pick the router with the longest rule.
+func buildExactHostsExclusion(mc *model, host string) string {
+	if !strings.HasPrefix(host, "*.") {
+		return ""
+	}
+
+	var hosts []string
+	for _, srv := range mc.Servers {
+		// The aliases of the wildcard host itself must keep matching.
+		if srv.Hostname == host {
+			continue
+		}
+
+		for _, h := range append([]string{srv.Hostname}, serverAliases(srv)...) {
+			if h != "" && !strings.HasPrefix(h, "*.") && muxer.DomainMatchHostExpression(h, host) {
+				hosts = append(hosts, h)
+			}
+		}
+	}
+	if len(hosts) == 0 {
+		return ""
+	}
+
+	// The servers come from a map, so the hosts are sorted to always build the same rule.
+	slices.Sort(hosts)
+	hosts = slices.Compact(hosts)
+
+	return " && !" + buildHostRule(hosts[0], hosts[1:])
 }
 
 func buildRule(host string, loc *location) string {
