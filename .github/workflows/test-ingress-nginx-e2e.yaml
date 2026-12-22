@@ -23,13 +23,13 @@ jobs:
 
     steps:
       - name: Check out code
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        uses: actions/checkout@v6.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        uses: actions/setup-go@v6.4.0
         with:
           go-version-file: '.go-version'
           check-latest: true
@@ -42,7 +42,7 @@ jobs:
         run: make binary-linux-amd64
 
       - name: Artifact traefik binary
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@v6.0.0
         with:
           name: traefik-ingress-nginx-e2e
           path: ./dist/linux/amd64/traefik
@@ -61,18 +61,18 @@ jobs:
 
     steps:
       - name: Check out code
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        uses: actions/checkout@v6.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        uses: actions/setup-go@v6.4.0
         with:
           go-version-file: '.go-version'
           check-latest: true
 
       - name: Download traefik binary
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@v7.0.0
         with:
           name: traefik-ingress-nginx-e2e
           path: ./dist/linux/amd64/

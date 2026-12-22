@@ -39,9 +39,23 @@ workflows:
         - 'actions/setup-go@v6.4.0'
         - 'actions/upload-artifact@v6.0.0'
         - 'goreleaser/goreleaser-action@v7.2.3'
+    '.github/workflows/sync-docker-images.yaml':
+        - 'actions/checkout@v6.0.1'
+        - 'imjasonh/setup-crane@v0.4'
     '.github/workflows/template-webui.yaml':
         - 'actions/checkout@v6.0.1'
         - 'actions/setup-node@v6.2.0'
+        - 'actions/upload-artifact@v6.0.0'
+    '.github/workflows/test-gateway-api-conformance-merged.yaml':
+        - 'actions/checkout@v6.0.1'
+        - 'actions/setup-go@v6.4.0'
+    '.github/workflows/test-gateway-api-conformance.yaml':
+        - 'actions/checkout@v6.0.1'
+        - 'actions/setup-go@v6.4.0'
+    '.github/workflows/test-ingress-nginx-e2e.yaml':
+        - 'actions/checkout@v6.0.1'
+        - 'actions/download-artifact@v7.0.0'
+        - 'actions/setup-go@v6.4.0'
         - 'actions/upload-artifact@v6.0.0'
     '.github/workflows/test-integration.yaml':
         - 'actions/cache@v5.0.2'
@@ -50,6 +64,10 @@ workflows:
         - 'actions/setup-go@v6.4.0'
         - 'actions/upload-artifact@v6.0.0'
         - 'hashicorp-forge/go-test-split-action@v2.0.3'
+    '.github/workflows/test-knative-conformance.yaml':
+        - 'actions/checkout@v6.0.1'
+        - 'actions/setup-go@v6.4.0'
+        - 'ko-build/setup-ko@v0.6'
     '.github/workflows/test-unit.yaml':
         - 'actions/checkout@v6.0.1'
         - 'actions/setup-go@v6.4.0'
@@ -135,6 +153,16 @@ dependencies:
         commit: 'sha1-3b2b67379b94f6bea96556b2e4e15929b57c10cf'
         owner_id: 116749494
         repo_id: 561626840
+    'imjasonh/setup-crane@v0.4':
+        ref: 'v0.4'
+        commit: 'sha1-31b88efe9de28ae0ffa220711af4b60be9435f6e'
+        owner_id: 210737
+        repo_id: 388840211
+    'ko-build/setup-ko@v0.6':
+        ref: 'v0.6'
+        commit: 'sha1-ace48d793556083a76f1e3e6068850c1f4a369aa'
+        owner_id: 111438175
+        repo_id: 362126375
     'ruby/setup-ruby@v1.321.0':
         ref: 'v1.321.0'
         commit: 'sha1-95ef2b042f9d7a56d8268cba8559e2842e2ad01b'
