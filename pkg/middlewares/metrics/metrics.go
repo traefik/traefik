@@ -220,12 +220,19 @@ func isGRPCRequest(req *http.Request) bool {
 	return strings.HasPrefix(req.Header.Get("Content-Type"), "application/grpc")
 }
 
-// grpcStatusCode parses and returns the gRPC status code from the Grpc-Status header.
+// grpcStatusCode parses and returns the gRPC status code from the Grpc-Status header or trailer.
 func grpcStatusCode(rw http.ResponseWriter) int {
 	code := codes.Unknown
-	if status := rw.Header().Get("Grpc-Status"); status != "" {
+	// Compliant gRPC servers send Grpc-Status either as a header (Trailers-Only)
+	// or as a trailer, never both, so the lookup order does not matter.
+	// Unannounced trailers are stored by httputil.ReverseProxy with http.TrailerPrefix.
+	status := rw.Header().Get("Grpc-Status")
+	if status == "" {
+		status = rw.Header().Get(http.TrailerPrefix + "Grpc-Status")
+	}
+	if status != "" {
 		if err := code.UnmarshalJSON([]byte(status)); err != nil {
-			return int(code)
+			return int(codes.Unknown)
 		}
 	}
 	return int(code)
