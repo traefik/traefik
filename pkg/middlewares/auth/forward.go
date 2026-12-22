@@ -414,18 +414,12 @@ func (fa *forwardAuth) readBodyBytes(req *http.Request) ([]byte, error) {
 		return io.ReadAll(req.Body)
 	}
 
-	body := make([]byte, fa.maxBodySize+1)
-	n, err := io.ReadFull(req.Body, body)
-	if errors.Is(err, io.EOF) {
-		return nil, nil
-	}
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+	body, err := readLimitedBody(req.Body, fa.maxBodySize, req.ContentLength, errBodyTooLarge)
+	if err != nil && !errors.Is(err, errBodyTooLarge) {
 		return nil, fmt.Errorf("reading body bytes: %w", err)
 	}
-	if errors.Is(err, io.ErrUnexpectedEOF) {
-		return body[:n], nil
-	}
-	return nil, errBodyTooLarge
+
+	return body, err
 }
 
 func (fa *forwardAuth) readResponseBodyBytes(res *http.Response) ([]byte, error) {
@@ -433,18 +427,40 @@ func (fa *forwardAuth) readResponseBodyBytes(res *http.Response) ([]byte, error)
 		return io.ReadAll(res.Body)
 	}
 
-	body := make([]byte, fa.maxResponseBodySize+1)
-	n, err := io.ReadFull(res.Body, body)
-	if errors.Is(err, io.EOF) {
-		return nil, nil
-	}
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+	body, err := readLimitedBody(res.Body, fa.maxResponseBodySize, res.ContentLength, errResponseBodyTooLarge)
+	if err != nil && !errors.Is(err, errResponseBodyTooLarge) {
 		return nil, fmt.Errorf("reading response body bytes: %w", err)
 	}
-	if errors.Is(err, io.ErrUnexpectedEOF) {
-		return body[:n], nil
+
+	return body, err
+}
+
+// readLimitedBody reads at most limit bytes from body, returning
+// errTooLarge when the body is longer. The buffer only grows with the
+// actual body size (pre-sized from contentLength when it is known), so
+// a large limit does not cost a limit-sized allocation on every request
+// whose body is empty or small. An empty body returns nil, nil.
+func readLimitedBody(body io.Reader, limit, contentLength int64, errTooLarge error) ([]byte, error) {
+	var buf bytes.Buffer
+	if contentLength > 0 {
+		// +bytes.MinRead keeps Buffer.ReadFrom from growing the buffer
+		// again just to observe the final EOF.
+		buf.Grow(int(min(contentLength, limit+1)) + bytes.MinRead)
 	}
-	return nil, errResponseBodyTooLarge
+
+	if _, err := io.Copy(&buf, io.LimitReader(body, limit+1)); err != nil {
+		return nil, err
+	}
+
+	if int64(buf.Len()) > limit {
+		return nil, errTooLarge
+	}
+
+	if buf.Len() == 0 {
+		return nil, nil
+	}
+
+	return buf.Bytes(), nil
 }
 
 func writeHeader(req, forwardReq *http.Request, trustForwardHeader bool, allowedHeaders []string) {
