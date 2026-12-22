@@ -85,7 +85,7 @@ The Gateway's HTTPS listener references this secret via `certificateRefs`.
 Without it, the helm chart validation fails and the HTTP→HTTPS redirect chain breaks.
 
 !!! info "Production tip"
-    The self-signed certificate above is **only for local development**. For production, either store a certificate issued by your organization's CA in a Secret or let an automated issuer such as cert-manager or Traefik's ACME (Let's Encrypt) generate certificates on demand. Update the `certificateRefs` in the `websecure` listener—or use `traefik.io/tls.certresolver`—so clients receive a trusted certificate and no longer see browser warnings.
+    The self-signed certificate above is **only for local development**. For production, either store a certificate issued by your organization's CA in a Secret or let an automated issuer such as cert-manager generate certificates on demand. Update the `certificateRefs` in the `websecure` listener—or set the [`traefik.io/tls-certresolver`](../reference/routing-configuration/kubernetes/gateway-api.md#certificate-resolver) TLS option—so clients receive a trusted certificate and no longer see browser warnings.
 
 ## Prepare Helm Chart Configuration Values
 
