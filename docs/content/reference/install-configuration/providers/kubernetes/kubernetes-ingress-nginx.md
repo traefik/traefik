@@ -158,6 +158,7 @@ providers:
     # -- Namespace the controller watches for updates to Kubernetes objects
     watchNamespace: "default"
     # OR use namespace selector (mutually exclusive with watchNamespace)
+    # It requires a ClusterRole, so it cannot be used with rbac.namespaced
     # watchNamespaceSelector: "environment=production"
 
     # IngressClass configuration
