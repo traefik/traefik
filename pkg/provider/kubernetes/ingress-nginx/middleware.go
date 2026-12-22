@@ -3,6 +3,7 @@ package ingressnginx
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -33,7 +34,7 @@ func (p *Provider) buildMiddlewares(ctx context.Context, loc *location, hostname
 	p.buildFromToWwwRedirect(loc, hostname, allHosts)
 	p.buildRedirect(loc)
 	p.buildBuffering(ctx, loc)
-	p.buildIPAllowList(loc)
+	p.buildIPAllowList(ctx, loc)
 	p.buildCORS(loc)
 	p.buildRewriteTarget(loc)
 	p.buildUpstreamVhost(loc)
@@ -240,7 +241,7 @@ func (p *Provider) buildBuffering(ctx context.Context, loc *location) {
 	loc.Buffering = buf
 }
 
-func (p *Provider) buildIPAllowList(loc *location) {
+func (p *Provider) buildIPAllowList(ctx context.Context, loc *location) {
 	allowed := ptr.Deref(loc.Config.AllowlistSourceRange, ptr.Deref(loc.Config.WhitelistSourceRange, ""))
 	if allowed == "" {
 		return
@@ -248,7 +249,23 @@ func (p *Provider) buildIPAllowList(loc *location) {
 
 	var ranges []string
 	for r := range strings.SplitSeq(allowed, ",") {
-		ranges = append(ranges, strings.TrimSpace(r))
+		r = strings.TrimSpace(r)
+
+		// ingress-nginx denies the location with a 503 when an entry is neither an IP nor a CIDR.
+		// Passing it on instead would make the IPAllowList middleware fail to build,
+		// and the router dropped for it would let a broader router of the same host serve the path to any client.
+		if net.ParseIP(r) == nil {
+			if _, _, err := net.ParseCIDR(r); err != nil {
+				log.Ctx(ctx).Error().
+					Err(err).
+					Str("ingress", loc.Namespace+"/"+loc.IngressName).
+					Msg("Invalid allowlist-source-range")
+				loc.Error = true
+				return
+			}
+		}
+
+		ranges = append(ranges, r)
 	}
 
 	loc.IPAllowList = &dynamic.IPAllowList{
