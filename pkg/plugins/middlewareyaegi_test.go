@@ -1,9 +1,11 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/yaegi/interp"
@@ -25,6 +27,37 @@ func TestNewInterpreter_SyscallErrorCase(t *testing.T) {
 	// This proves our security gate logic works
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "restricted imports", "Our error message should be returned")
+}
+
+func TestNewInterpreter_MountsWarning(t *testing.T) {
+	testCases := []struct {
+		desc     string
+		mounts   []string
+		expected string
+	}{
+		{
+			desc: "no mount",
+		},
+		{
+			desc:     "mounts",
+			mounts:   []string{"/data"},
+			expected: `{"level":"warn","message":"The mounts setting is ignored with Yaegi v1, it only applies to Wasm and Yaegi v2 plugins"}` + "\n",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			var buf bytes.Buffer
+			ctx := zerolog.New(&buf).Level(zerolog.WarnLevel).WithContext(t.Context())
+
+			manifest := &Manifest{Import: getPluginPackage("safe")}
+
+			_, err := newInterpreter(ctx, "fixtures", manifest, Settings{Mounts: test.mounts})
+			require.NoError(t, err)
+
+			assert.Equal(t, test.expected, buf.String())
+		})
+	}
 }
 
 // TestNewYaegiMiddlewareBuilder_WithSyscallSupport - Tests the ACTUAL production code!
