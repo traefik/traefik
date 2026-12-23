@@ -107,7 +107,7 @@ func ParseDomains(rule string) ([]string, error) {
 }
 
 func path(route *mux.Route, paths ...string) error {
-	rt := route.Subrouter()
+	rt := route.Subrouter().UseRoutingPath()
 
 	for _, path := range paths {
 		if err := rt.Path(path).GetError(); err != nil {
@@ -119,7 +119,7 @@ func path(route *mux.Route, paths ...string) error {
 }
 
 func pathPrefix(route *mux.Route, paths ...string) error {
-	rt := route.Subrouter()
+	rt := route.Subrouter().UseRoutingPath()
 
 	for _, path := range paths {
 		if err := rt.PathPrefix(path).GetError(); err != nil {

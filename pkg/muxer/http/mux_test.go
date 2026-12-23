@@ -3,6 +3,7 @@ package http
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -828,6 +829,99 @@ func Test_addRoutePriority(t *testing.T) {
 			muxer.ServeHTTP(w, req)
 
 			assert.Equal(t, test.expected, w.Header().Get("X-From"))
+		})
+	}
+}
+
+func TestRoutingPath(t *testing.T) {
+	testCases := []struct {
+		desc        string
+		rule        string
+		routingPath string
+		expected    int
+	}{
+		{
+			desc:        "PathPrefix matches a literal slash",
+			rule:        "PathPrefix(`/foo/bar`)",
+			routingPath: "/foo/bar",
+			expected:    http.StatusOK,
+		},
+		{
+			desc:        "PathPrefix does not match a percent-encoded slash",
+			rule:        "PathPrefix(`/foo/bar`)",
+			routingPath: "/foo%2Fbar",
+			expected:    http.StatusNotFound,
+		},
+		{
+			desc:        "PathPrefix with a percent-encoded slash matches a percent-encoded slash",
+			rule:        "PathPrefix(`/foo%2Fbar`)",
+			routingPath: "/foo%2Fbar",
+			expected:    http.StatusOK,
+		},
+		{
+			desc:        "Path matches a literal reserved character",
+			rule:        "Path(`/foo@bar`)",
+			routingPath: "/foo@bar",
+			expected:    http.StatusOK,
+		},
+		{
+			desc:        "Path does not match a percent-encoded reserved character",
+			rule:        "Path(`/foo@bar`)",
+			routingPath: "/foo%40bar",
+			expected:    http.StatusNotFound,
+		},
+		{
+			desc:        "Path does not match a percent-encoded slash",
+			rule:        "Path(`/foo/bar`)",
+			routingPath: "/foo%2Fbar",
+			expected:    http.StatusNotFound,
+		},
+		{
+			desc:        "Path variable matches a percent-encoded slash",
+			rule:        "Path(`/foo/{id}`)",
+			routingPath: "/foo/a%2Fb",
+			expected:    http.StatusOK,
+		},
+		{
+			desc:        "negated PathPrefix matches a percent-encoded slash",
+			rule:        "!PathPrefix(`/foo/bar`)",
+			routingPath: "/foo%2Fbar",
+			expected:    http.StatusOK,
+		},
+		{
+			desc:        "PathPrefix in an AND rule does not match a percent-encoded slash",
+			rule:        "Method(`GET`) && PathPrefix(`/foo/bar`)",
+			routingPath: "/foo%2Fbar",
+			expected:    http.StatusNotFound,
+		},
+		{
+			desc:        "PathPrefix in an OR rule does not match a percent-encoded slash",
+			rule:        "PathPrefix(`/baz`) || PathPrefix(`/foo/bar`)",
+			routingPath: "/foo%2Fbar",
+			expected:    http.StatusNotFound,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
+			muxer, err := NewMuxer()
+			require.NoError(t, err)
+
+			err = muxer.AddRoute(test.rule, 0, handler)
+			require.NoError(t, err)
+
+			w := httptest.NewRecorder()
+
+			// The entrypoint sets the routing path in the request context.
+			req := testhelpers.MustNewRequest(http.MethodGet, "http://foo"+test.routingPath, nil)
+			req = req.WithContext(context.WithValue(req.Context(), mux.RoutingPathKey, test.routingPath))
+
+			muxer.ServeHTTP(w, req)
+
+			assert.Equal(t, test.expected, w.Code)
 		})
 	}
 }
