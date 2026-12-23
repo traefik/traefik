@@ -691,11 +691,14 @@ func (p *Provider) createErrorPageMiddleware(ctx context.Context, client *Client
 	}
 
 	errp := &dynamic.ErrorPage{
-		Status:              errorPage.Status,
-		StatusRewrites:      errorPage.StatusRewrites,
-		Query:               errorPage.Query,
-		ErrorRequestHeaders: errorPage.ErrorRequestHeaders,
-		Service:             serviceName,
+		Status:         errorPage.Status,
+		StatusRewrites: errorPage.StatusRewrites,
+		Query:          errorPage.Query,
+		Service:        serviceName,
+	}
+	// A nil list means that the option is not set, an empty list means that no header is forwarded.
+	if errorPage.ErrorRequestHeaders != nil {
+		errp.ErrorRequestHeaders = new(errorPage.ErrorRequestHeaders)
 	}
 	if service != nil {
 		errp.Service = serviceKey

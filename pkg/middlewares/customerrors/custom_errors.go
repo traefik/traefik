@@ -35,7 +35,7 @@ type customErrors struct {
 	backendHandler      http.Handler
 	httpCodeRanges      types.HTTPCodeRanges
 	backendQuery        string
-	requestHeaders      []string
+	requestHeaders      *[]string
 	statusRewrites      []statusRewrite
 	forwardNginxHeaders http.Header
 }
@@ -170,7 +170,7 @@ func (c *customErrors) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	}
 
 	if c.requestHeaders != nil {
-		for _, header := range c.requestHeaders {
+		for _, header := range *c.requestHeaders {
 			if values := req.Header.Values(header); len(values) > 0 {
 				pageReq.Header[http.CanonicalHeaderKey(header)] = values
 			}
