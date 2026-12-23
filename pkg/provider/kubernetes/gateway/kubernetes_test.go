@@ -23004,7 +23004,15 @@ func TestProvider_BuildConfiguration_certResolver(t *testing.T) {
 	}
 
 	assert.Equal(t, map[string]*dynamic.RouterTCPTLSConfig{
-		`HostSNI("tls.tailnet.ts.net")`: {CertResolver: "tailscale"},
+		`HostSNI("tls.tailnet.ts.net")`: {
+			CertResolver: "tailscale",
+			Domains:      []types.Domain{{Main: "tls.tailnet.ts.net"}},
+		},
+		// One certificate is requested per exact hostname, and none for the wildcard one.
+		`HostSNI("two.tls.ts.net") || HostSNIRegexp("^[a-z0-9-\\.]+\\.tls\\.ts\\.net$") || HostSNI("one.tls.ts.net")`: {
+			CertResolver: "tailscale",
+			Domains:      []types.Domain{{Main: "one.tls.ts.net"}, {Main: "two.tls.ts.net"}},
+		},
 		// No certificate is requested without an exact hostname.
 		`HostSNI("*")`: {},
 	}, tcpTLS)

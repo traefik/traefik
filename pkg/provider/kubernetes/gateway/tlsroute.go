@@ -145,6 +145,27 @@ func hasExactHostname(hostnames []gatev1.Hostname) bool {
 	})
 }
 
+// exactHostnameDomains returns one domain per exact hostname,
+// for the certificate resolver to request one certificate per hostname, and not a single one for all of them.
+func exactHostnameDomains(hostnames []gatev1.Hostname) []types.Domain {
+	var names []string
+	for _, hostname := range hostnames {
+		if isExactHostname(string(hostname)) {
+			names = append(names, string(hostname))
+		}
+	}
+
+	// The order must be stable, as a different one would be a configuration change.
+	slices.Sort(names)
+
+	var domains []types.Domain
+	for _, name := range slices.Compact(names) {
+		domains = append(domains, types.Domain{Main: name})
+	}
+
+	return domains
+}
+
 // tlsRouteRouter is a router of a TLSRoute, with the configuration of its resources.
 type tlsRouteRouter struct {
 	Name string
@@ -173,10 +194,11 @@ func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener g
 
 		rule, priority := hostSNIRule(hostnames)
 
-		// The certificate resolver reads the domains from the rule, which has none without an exact hostname.
+		// Without a domain, the certificate resolver would read the ones of the rule, which has no exact hostname.
 		certResolver := listener.CertResolver
-		if !hasExactHostname(hostnames) {
-			certResolver = ""
+		domains := exactHostnameDomains(hostnames)
+		if certResolver == "" || len(domains) == 0 {
+			certResolver, domains = "", nil
 		}
 
 		router := dynamic.TCPRouter{
@@ -188,6 +210,7 @@ func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener g
 				Passthrough:  listener.TLS != nil && listener.TLS.Mode != nil && *listener.TLS.Mode == gatev1.TLSModePassthrough,
 				Options:      listener.TLSOptionsName,
 				CertResolver: certResolver,
+				Domains:      domains,
 			},
 			Metadata: k8s.NewMetadata(
 				routeParentRef,
