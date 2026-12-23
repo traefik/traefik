@@ -210,6 +210,47 @@ func TestStripPrefix(t *testing.T) {
 			path:               "/api../foo",
 			expectedStatusCode: http.StatusBadRequest,
 		},
+		{
+			desc: "encoded slash right after the prefix",
+			config: dynamic.StripPrefix{
+				Prefixes: []string{"/api/"},
+			},
+			path:               "/api/%2Fadmin/users",
+			expectedStatusCode: http.StatusBadRequest,
+		},
+		{
+			desc: "encoded slash right after the prefix with forceSlash",
+			config: dynamic.StripPrefix{
+				Prefixes:   []string{"/api/"},
+				ForceSlash: true,
+			},
+			path:               "/api/%2Fadmin/users",
+			expectedStatusCode: http.StatusBadRequest,
+		},
+		{
+			desc: "encoded slash right after the prefix without trailing slash",
+			config: dynamic.StripPrefix{
+				Prefixes: []string{"/api"},
+			},
+			path:               "/api%2Fadmin/users",
+			expectedStatusCode: http.StatusBadRequest,
+		},
+		{
+			desc: "encoded slash in the prefix",
+			config: dynamic.StripPrefix{
+				Prefixes: []string{"/api/"},
+			},
+			path:               "/api%2Fadmin/users",
+			expectedStatusCode: http.StatusBadRequest,
+		},
+		{
+			desc: "lower-case encoded slash in the prefix",
+			config: dynamic.StripPrefix{
+				Prefixes: []string{"/api/"},
+			},
+			path:               "/api%2fadmin/users",
+			expectedStatusCode: http.StatusBadRequest,
+		},
 	}
 
 	for _, test := range testCases {
