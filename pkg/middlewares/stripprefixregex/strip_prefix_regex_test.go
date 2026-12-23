@@ -209,6 +209,18 @@ func TestStripPrefixRegex(t *testing.T) {
 			path:               "/api../foo",
 			expectedStatusCode: http.StatusBadRequest,
 		},
+		{
+			desc:               "encoded slash right after the prefix",
+			config:             dynamic.StripPrefixRegex{Regex: []string{"^/rx"}},
+			path:               "/rx%2Fadmin/users",
+			expectedStatusCode: http.StatusBadRequest,
+		},
+		{
+			desc:               "encoded slash in the prefix",
+			config:             dynamic.StripPrefixRegex{Regex: []string{"^/rx/"}},
+			path:               "/rx%2Fadmin/users",
+			expectedStatusCode: http.StatusBadRequest,
+		},
 	}
 
 	for _, test := range testCases {

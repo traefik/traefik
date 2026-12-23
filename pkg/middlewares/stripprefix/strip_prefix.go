@@ -3,6 +3,7 @@ package stripprefix
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/opentracing/opentracing-go/ext"
@@ -55,6 +56,15 @@ func (s *stripPrefix) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 			req.URL.Path = s.getPathStripped(req.URL.Path, prefix)
 			if req.URL.RawPath != "" {
 				req.URL.RawPath = s.getRawPathStripped(req.URL.RawPath, prefix)
+
+				// Stop here if the stripped raw path is not an escaped form of the stripped path.
+				// This occurs when a percent-encoded slash is in the prefix or right after it.
+				path, err := url.PathUnescape(req.URL.RawPath)
+				if err != nil || path != req.URL.Path {
+					logger.Debugf("Rejecting request, stripped raw path: %q is not an escaped form of stripped path: %q", req.URL.RawPath, req.URL.Path)
+					http.Error(rw, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+					return
+				}
 			}
 
 			// Here we are sanitizing the URL when the path is not empty,
@@ -111,6 +121,11 @@ func encodedPrefixLen(rawPath, decodedPrefix string) int {
 	i := 0
 	for i < len(rawPath) && decoded < len(decodedPrefix) {
 		if rawPath[i] == '%' && i+2 < len(rawPath) {
+			// A percent-encoded slash is not a slash of the prefix.
+			if strings.EqualFold(rawPath[i:i+3], "%2F") {
+				break
+			}
+
 			i += 3
 		} else {
 			i++
