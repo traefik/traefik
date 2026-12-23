@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/textproto"
 	"slices"
 	"strings"
 	"sync"
@@ -609,9 +610,12 @@ func ReleaseConnPoolsOnContext(ctx context.Context) {
 // (Negotiate) credential.
 func containsNTLMorNegotiate(h []string) bool {
 	return slices.ContainsFunc(h, func(s string) bool {
+		// RFC 9110 section 5.5 excludes the whitespace around a field value from that value, and the backend
+		// reads the credential without it, but HTTP/2 and HTTP/3 requests carry it up to here,
+		// hence it is trimmed before the scheme token is read.
 		// RFC 9110 section 11.1 defines the auth-scheme as case-insensitive,
 		// hence a credential is matched on its scheme token whatever its case.
-		scheme, _, _ := strings.Cut(s, " ")
+		scheme, _, _ := strings.Cut(textproto.TrimString(s), " ")
 		return strings.EqualFold(scheme, "NTLM") || strings.EqualFold(scheme, "Negotiate")
 	})
 }

@@ -920,6 +920,7 @@ func TestStickyConnPool(t *testing.T) {
 	firstConn := AddConnPoolsOnContext(context.Background())
 	secondConn := AddConnPoolsOnContext(context.Background())
 	thirdConn := AddConnPoolsOnContext(context.Background())
+	fourthConn := AddConnPoolsOnContext(context.Background())
 
 	// Credential-less requests are served from the shared pool, so they reuse the same backend connection.
 	sharedConn := backendConnFor(firstConn, "", "")
@@ -941,6 +942,11 @@ func TestStickyConnPool(t *testing.T) {
 	thirdStickyConn := backendConnFor(thirdConn, "Proxy-Authorization", "NTLM TlRMTVNTUAAB")
 	assert.NotEqual(t, sharedConn, thirdStickyConn)
 	assert.Equal(t, thirdStickyConn, backendConnFor(thirdConn, "", ""))
+
+	// HTTP/2 and HTTP/3 requests keep the optional whitespace around the field value, which must not hide the scheme.
+	fourthStickyConn := backendConnFor(fourthConn, "Authorization", " NTLM TlRMTVNTUAAB")
+	assert.NotEqual(t, sharedConn, fourthStickyConn)
+	assert.Equal(t, fourthStickyConn, backendConnFor(fourthConn, "", ""))
 }
 
 func TestReleaseConnPoolsOnContext(t *testing.T) {
