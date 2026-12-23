@@ -16,9 +16,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/middlewares/tcp/accesslog"
+	metricsMiddle "github.com/traefik/traefik/v3/pkg/middlewares/tcp/metrics"
+	"github.com/traefik/traefik/v3/pkg/observability/metrics"
 	otypes "github.com/traefik/traefik/v3/pkg/observability/types"
 	"github.com/traefik/traefik/v3/pkg/server/tcpaccesslog"
 	traefiktcp "github.com/traefik/traefik/v3/pkg/tcp"
+	"github.com/traefik/traefik/v3/pkg/tls/generate"
 )
 
 func TestRouter_ServeTCP_unhandledAccessLog(t *testing.T) {
@@ -240,6 +243,112 @@ func TestRouter_ServeTCP_passthroughAccessLog(t *testing.T) {
 	assert.Contains(t, entries[0], "traefik.connection.duration")
 }
 
+func TestRouter_ServeTCP_accessLogWithMetrics(t *testing.T) {
+	cert, err := generate.DefaultCertificate()
+	require.NoError(t, err)
+
+	clientTLSConfig := &tls.Config{ServerName: "foo.localhost", InsecureSkipVerify: true}
+	serverTLSConfig := &tls.Config{Certificates: []tls.Certificate{*cert}}
+
+	testCases := []struct {
+		desc             string
+		tls              *dynamic.RouterTCPTLSConfig
+		handshakeTimeout time.Duration
+
+		expectedServerName string
+	}{
+		{
+			desc: "without TLS",
+		},
+		{
+			desc:               "TLS passthrough",
+			tls:                &dynamic.RouterTCPTLSConfig{Passthrough: true},
+			expectedServerName: "foo.localhost",
+		},
+		{
+			desc:               "TLS terminated",
+			tls:                &dynamic.RouterTCPTLSConfig{},
+			expectedServerName: "foo.localhost",
+		},
+		{
+			desc:               "TLS terminated with a handshake timeout",
+			tls:                &dynamic.RouterTCPTLSConfig{},
+			handshakeTimeout:   5 * time.Second,
+			expectedServerName: "foo.localhost",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			router, logFile := newAccessLoggedRouter(t)
+
+			next := traefiktcp.HandlerFunc(func(conn traefiktcp.WriteCloser) {
+				_, err := io.ReadFull(conn, make([]byte, 4))
+				assert.NoError(t, err)
+			})
+
+			// The middlewares are chained in the same order as in the manager.
+			registry := tcpRouterMetricsRegistry{Registry: metrics.NewVoidRegistry()}
+			handler, err := traefiktcp.NewChain(
+				metricsMiddle.RouterMetricsHandler(t.Context(), registry, "web", "router@file", "service@file", test.tls),
+				accesslog.WrapHandler(t.Context(), router.accessLogger, "web", "router@file", "service@file", tlsMode(test.tls)),
+			).Then(next)
+			require.NoError(t, err)
+
+			terminated := test.tls != nil && !test.tls.Passthrough
+			if terminated {
+				handler = &traefiktcp.TLSHandler{Next: handler, Config: serverTLSConfig, HandshakeTimeout: test.handshakeTimeout}
+			}
+
+			muxer := &router.muxerTCP
+			if test.tls != nil {
+				muxer = &router.muxerTCPTLS
+			}
+			require.NoError(t, muxer.AddRoute("HostSNI(`*`)", "", 1, "file", handler))
+
+			serverConn, clientConn := net.Pipe()
+			t.Cleanup(func() {
+				_ = serverConn.Close()
+				_ = clientConn.Close()
+			})
+
+			go func() {
+				if test.tls != nil {
+					_, _ = tls.Client(clientConn, clientTLSConfig).Write([]byte("ping"))
+					return
+				}
+
+				_, _ = clientConn.Write([]byte("ping"))
+			}()
+
+			router.ServeTCP(pipeWriteCloser{Conn: serverConn, start: time.Now().Add(-2 * time.Second)})
+
+			entries := readAccessLogEntries(t, logFile)
+			require.Len(t, entries, 1)
+
+			entry := entries[0]
+			assert.Equal(t, tlsMode(test.tls), entry["traefik.tls.mode"])
+			assert.InDelta(t, 2, entry["traefik.connection.duration"], 1)
+
+			if test.expectedServerName == "" {
+				assert.NotContains(t, entry, "server.address")
+			} else {
+				assert.Equal(t, test.expectedServerName, entry["server.address"])
+			}
+
+			if terminated {
+				assert.Equal(t, "1.3", entry["tls.protocol.version"])
+				assert.Contains(t, entry, "tls.cipher")
+				assert.Contains(t, entry, "tls.curve")
+			} else {
+				assert.NotContains(t, entry, "tls.protocol.version")
+			}
+		})
+	}
+}
+
 func TestTLSMode(t *testing.T) {
 	testCases := []struct {
 		desc     string
@@ -304,6 +413,15 @@ func readAccessLogEntries(t *testing.T, logFile string) []map[string]any {
 	require.NoError(t, scanner.Err())
 
 	return entries
+}
+
+// tcpRouterMetricsRegistry is a registry with the TCP routers metrics enabled.
+type tcpRouterMetricsRegistry struct {
+	metrics.Registry
+}
+
+func (r tcpRouterMetricsRegistry) IsTCPRouterEnabled() bool {
+	return true
 }
 
 // pipeWriteCloser adds the CloseWrite method required by tcp.WriteCloser to a net.Pipe connection,
