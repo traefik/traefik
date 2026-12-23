@@ -74,6 +74,7 @@ func TestNewServiceTCPHealthChecker(t *testing.T) {
 		config           *dynamic.TCPServerHealthCheck
 		expectedInterval time.Duration
 		expectedTimeout  time.Duration
+		expectedError    string
 	}{
 		{
 			desc:             "default values",
@@ -82,10 +83,31 @@ func TestNewServiceTCPHealthChecker(t *testing.T) {
 			expectedTimeout:  time.Duration(dynamic.DefaultHealthCheckTimeout),
 		},
 		{
-			desc: "out of range values",
+			desc: "negative interval",
 			config: &dynamic.TCPServerHealthCheck{
 				Interval: ptypes.Duration(-time.Second),
-				Timeout:  ptypes.Duration(-time.Second),
+			},
+			expectedError: "health check interval must not be negative: -1s",
+		},
+		{
+			desc: "negative unhealthy interval",
+			config: &dynamic.TCPServerHealthCheck{
+				UnhealthyInterval: new(ptypes.Duration(-time.Second)),
+			},
+			expectedError: "health check unhealthy interval must not be negative: -1s",
+		},
+		{
+			desc: "negative timeout",
+			config: &dynamic.TCPServerHealthCheck{
+				Timeout: ptypes.Duration(-time.Second),
+			},
+			expectedError: "health check timeout must not be negative: -1s",
+		},
+		{
+			desc: "zero durations use defaults",
+			config: &dynamic.TCPServerHealthCheck{
+				Interval: ptypes.Duration(0),
+				Timeout:  ptypes.Duration(0),
 			},
 			expectedInterval: time.Duration(dynamic.DefaultHealthCheckInterval),
 			expectedTimeout:  time.Duration(dynamic.DefaultHealthCheckTimeout),
@@ -114,7 +136,14 @@ func TestNewServiceTCPHealthChecker(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			healthChecker := NewServiceTCPHealthChecker(t.Context(), test.config, nil, nil, nil, "")
+			healthChecker, err := NewServiceTCPHealthChecker(t.Context(), test.config, nil, nil, nil, "")
+			if test.expectedError != "" {
+				require.EqualError(t, err, test.expectedError)
+				assert.Nil(t, healthChecker)
+				return
+			}
+
+			require.NoError(t, err)
 			assert.Equal(t, test.expectedInterval, healthChecker.interval)
 			assert.Equal(t, test.expectedTimeout, healthChecker.timeout)
 		})
@@ -171,10 +200,11 @@ func TestServiceTCPHealthChecker_executeHealthCheck_connection(t *testing.T) {
 				Address: test.address,
 				Dialer:  mockDialer,
 			}}
-			healthChecker := NewServiceTCPHealthChecker(t.Context(), test.config, nil, nil, targets, "test")
+			healthChecker, err := NewServiceTCPHealthChecker(t.Context(), test.config, nil, nil, targets, "test")
+			require.NoError(t, err)
 
 			// Execute a health check to see what address it tries to connect to.
-			err := healthChecker.executeHealthCheck(t.Context(), test.config, &targets[0])
+			err = healthChecker.executeHealthCheck(t.Context(), test.config, &targets[0])
 			require.NoError(t, err)
 
 			// Verify that the health check attempted to connect to the expected address.
@@ -284,9 +314,10 @@ func TestServiceTCPHealthChecker_executeHealthCheck_payloadHandling(t *testing.T
 				Dialer:  mockDialer,
 			}}
 
-			healthChecker := NewServiceTCPHealthChecker(t.Context(), test.config, nil, nil, targets, "test")
+			healthChecker, err := NewServiceTCPHealthChecker(t.Context(), test.config, nil, nil, targets, "test")
+			require.NoError(t, err)
 
-			err := healthChecker.executeHealthCheck(t.Context(), test.config, &targets[0])
+			err = healthChecker.executeHealthCheck(t.Context(), test.config, &targets[0])
 
 			if test.expectedSuccess {
 				assert.NoError(t, err, "Health check should succeed")
@@ -473,7 +504,8 @@ func TestServiceTCPHealthChecker_Launch(t *testing.T) {
 			}
 			serviceInfo := &truntime.TCPServiceInfo{}
 
-			service := NewServiceTCPHealthChecker(ctx, test.config, lb, serviceInfo, targets, "serviceName")
+			service, err := NewServiceTCPHealthChecker(ctx, test.config, lb, serviceInfo, targets, "serviceName")
+			require.NoError(t, err)
 
 			go service.Launch(ctx)
 
@@ -568,7 +600,8 @@ func TestServiceTCPHealthChecker_differentIntervals(t *testing.T) {
 	}
 
 	serviceInfo := &truntime.TCPServiceInfo{}
-	hc := NewServiceTCPHealthChecker(ctx, config, lb, serviceInfo, targets, "test-service")
+	hc, err := NewServiceTCPHealthChecker(ctx, config, lb, serviceInfo, targets, "test-service")
+	require.NoError(t, err)
 
 	wg := sync.WaitGroup{}
 	wg.Go(func() {

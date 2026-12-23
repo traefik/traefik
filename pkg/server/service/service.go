@@ -544,7 +544,7 @@ func (m *Manager) getLoadBalancerServiceHandler(ctx context.Context, serviceName
 			return nil, fmt.Errorf("getting RoundTripper: %w", err)
 		}
 
-		m.healthCheckers[serviceName] = healthcheck.NewServiceHealthChecker(
+		healthChecker, err := healthcheck.NewServiceHealthChecker(
 			ctx,
 			m.observabilityMgr.MetricsRegistry(),
 			service.HealthCheck,
@@ -554,6 +554,11 @@ func (m *Manager) getLoadBalancerServiceHandler(ctx context.Context, serviceName
 			healthCheckTargets,
 			serviceName,
 		)
+		if err != nil {
+			return nil, fmt.Errorf("creating health check: %w", err)
+		}
+
+		m.healthCheckers[serviceName] = healthChecker
 	}
 
 	return lb, nil
