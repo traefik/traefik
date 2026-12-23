@@ -60,3 +60,13 @@ spec:
                     value: Foo
                 remove:
                   - X-Baz
+            - type: ResponseHeaderModifier
+              responseHeaderModifier:
+                set:
+                  - name: X-Foo
+                    value: Bar
+                add:
+                  - name: X-Bar
+                    value: Foo
+                remove:
+                  - X-Baz
