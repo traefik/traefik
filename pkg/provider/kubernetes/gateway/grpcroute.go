@@ -220,7 +220,7 @@ func (p *Provider) loadGRPCService(conf *dynamic.Configuration, routerName strin
 	var wrr dynamic.WeightedRoundRobin
 	var condition *metav1.Condition
 	for bi, backendRef := range routeRule.BackendRefs {
-		svcName, svc, errCondition := p.loadGRPCBackendRef(routerName, route, bi, backendRef)
+		svcName, svc, errCondition := p.loadGRPCBackendRef(conf, routerName, route, bi, backendRef)
 		weight := new(int(ptr.Deref(backendRef.Weight, 1)))
 		if errCondition != nil {
 			condition = errCondition
@@ -249,7 +249,7 @@ func (p *Provider) loadGRPCService(conf *dynamic.Configuration, routerName strin
 	return name, condition
 }
 
-func (p *Provider) loadGRPCBackendRef(routerName string, route *gatev1.GRPCRoute, backendIndex int, backendRef gatev1.GRPCBackendRef) (string, *dynamic.Service, *metav1.Condition) {
+func (p *Provider) loadGRPCBackendRef(conf *dynamic.Configuration, routerName string, route *gatev1.GRPCRoute, backendIndex int, backendRef gatev1.GRPCBackendRef) (string, *dynamic.Service, *metav1.Condition) {
 	kind := ptr.Deref(backendRef.Kind, kindService)
 
 	group := groupCore
@@ -286,6 +286,18 @@ func (p *Provider) loadGRPCBackendRef(routerName string, route *gatev1.GRPCRoute
 		}
 	}
 
+	middlewares, err := p.loadGRPCMiddlewares(conf, route.Namespace, serviceName, backendRef.Filters)
+	if err != nil {
+		return serviceName, nil, &metav1.Condition{
+			Type:               string(gatev1.RouteConditionResolvedRefs),
+			Status:             metav1.ConditionFalse,
+			ObservedGeneration: route.Generation,
+			LastTransitionTime: metav1.Now(),
+			Reason:             string(gatev1.RouteReasonInvalidKind),
+			Message:            fmt.Sprintf("Cannot load filters on GRPCBackendRef %s/%s/%s/%s: %s", group, kind, namespace, backendRef.Name, err),
+		}
+	}
+
 	port := ptr.Deref(backendRef.Port, gatev1.PortNumber(0))
 	if port == 0 {
 		return serviceName, nil, &metav1.Condition{
@@ -303,7 +315,7 @@ func (p *Provider) loadGRPCBackendRef(routerName string, route *gatev1.GRPCRoute
 		return serviceName, nil, errCondition
 	}
 
-	return serviceName, &dynamic.Service{LoadBalancer: lb}, nil
+	return serviceName, &dynamic.Service{LoadBalancer: lb, Middlewares: middlewares}, nil
 }
 
 func (p *Provider) loadGRPCMiddlewares(conf *dynamic.Configuration, namespace, routerName string, filters []gatev1.GRPCRouteFilter) ([]string, error) {
@@ -320,6 +332,12 @@ func (p *Provider) loadGRPCMiddlewares(conf *dynamic.Configuration, namespace, r
 			middlewares = append(middlewares, namedMiddleware{
 				name,
 				createRequestHeaderModifier(filter.RequestHeaderModifier),
+			})
+
+		case gatev1.GRPCRouteFilterResponseHeaderModifier:
+			middlewares = append(middlewares, namedMiddleware{
+				name,
+				createResponseHeaderModifier(filter.ResponseHeaderModifier),
 			})
 
 		case gatev1.GRPCRouteFilterExtensionRef:
