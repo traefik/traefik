@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -704,15 +703,7 @@ func hostSNIRule(hostnames []gatev1.Hostname) (string, int) {
 
 		uniqHostnames[hostname] = struct{}{}
 
-		if wildcard == 0 {
-			rules = append(rules, fmt.Sprintf("HostSNI(%q)", host))
-			continue
-		}
-
-		// A wildcard label matches one or more labels: *.com matches both
-		// example.com and www.example.com.
-		host = strings.Replace(regexp.QuoteMeta(host), `\*\.`, `[a-z0-9-\.]+\.`, 1)
-		rules = append(rules, fmt.Sprintf("HostSNIRegexp(%q)", fmt.Sprintf("^%s$", host)))
+		rules = append(rules, fmt.Sprintf("HostSNI(%q)", hostnameMatcherValue(host)))
 	}
 
 	if len(hostnames) == 0 || len(rules) == 0 {

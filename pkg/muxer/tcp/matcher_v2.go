@@ -121,6 +121,24 @@ func hostSNIV2(tree *matchersTree, hosts ...string) error {
 		return false
 	}
 
+	tree.sniSpecificity = func(meta ConnData) SNISpecificity {
+		var best SNISpecificity
+		for _, host := range hosts {
+			if host == "*" {
+				if s := sniSpecificity("*"); s.Compare(best) > 0 {
+					best = s
+				}
+				continue
+			}
+
+			if meta.serverName != "" && strings.TrimSuffix(host, ".") == meta.serverName {
+				return sniSpecificity(host)
+			}
+		}
+
+		return best
+	}
+
 	return nil
 }
 
