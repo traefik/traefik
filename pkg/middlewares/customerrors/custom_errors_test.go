@@ -216,7 +216,7 @@ func TestHandler(t *testing.T) {
 				Query:   "/test",
 				Status:  []string{"500-599"},
 				NginxHeaders: &http.Header{
-					"X-Namespaces":   {"default"},
+					"X-Namespace":    {"default"},
 					"X-Ingress-Name": {"my-ingress"},
 					"X-Service-Name": {"my-service"},
 					"X-Service-Port": {"80"},
@@ -242,7 +242,7 @@ func TestHandler(t *testing.T) {
 				Query:   "/test",
 				Status:  []string{"500-599"},
 				NginxHeaders: &http.Header{
-					"X-Namespaces":   {"default"},
+					"X-Namespace":    {"default"},
 					"X-Ingress-Name": {"my-ingress"},
 					"X-Service-Name": {"my-service"},
 					"X-Service-Port": {"80"},
@@ -252,7 +252,7 @@ func TestHandler(t *testing.T) {
 			backendErrorHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				// Verify that nginx-specific headers are set on the request.
 				assert.Equal(t, "502", r.Header.Get("X-Code"))
-				assert.Equal(t, "default", r.Header.Get("X-Namespaces"))
+				assert.Equal(t, "default", r.Header.Get("X-Namespace"))
 				assert.Equal(t, "my-ingress", r.Header.Get("X-Ingress-Name"))
 				assert.Equal(t, "my-service", r.Header.Get("X-Service-Name"))
 				assert.Equal(t, "80", r.Header.Get("X-Service-Port"))
@@ -342,7 +342,7 @@ func TestHandler_nginxOriginalURIAfterRewrite(t *testing.T) {
 	errorPage := dynamic.ErrorPage{
 		Service:      "error",
 		Status:       []string{"503"},
-		NginxHeaders: &http.Header{"X-Namespaces": {"default"}},
+		NginxHeaders: &http.Header{"X-Namespace": {"default"}},
 	}
 
 	handler, err := New(t.Context(), next, errorPage, serviceBuilderMock, "test")
