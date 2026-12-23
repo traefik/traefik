@@ -1932,6 +1932,57 @@ if ($http_x_block_auth = "yes") {
 	}
 }
 
+func Test_IfConditionParentheses(t *testing.T) {
+	testCases := []struct {
+		desc      string
+		condition string
+		header    string
+		wantMatch bool
+	}{
+		{desc: "value without parenthesis", condition: `($http_x_custom = crawler)`, header: "crawler", wantMatch: true},
+		{desc: "spaces inside the parentheses", condition: `( $http_x_custom = crawler )`, header: "crawler", wantMatch: true},
+		{desc: "quoted regex ending with a group", condition: `($http_x_custom ~ "(bot|crawler)")`, header: "crawler", wantMatch: true},
+		{desc: "regex ending with a group", condition: `($http_x_custom ~ (bot|crawler))`, header: "crawler", wantMatch: true},
+		{desc: "regex ending with a group, other value", condition: `($http_x_custom ~ (bot|crawler))`, header: "browser"},
+		{desc: "regex ending with a group and spaces", condition: `( $http_x_custom ~ (bot|crawler) )`, header: "crawler", wantMatch: true},
+		{desc: "regex ending with nested groups", condition: `($http_x_custom ~ ^(bot|(crawl|spid)(er)))`, header: "spider", wantMatch: true},
+		{desc: "regex ending with an escaped parenthesis", condition: `($http_x_custom ~ \(crawler\))`, header: "(crawler)", wantMatch: true},
+		{desc: "case-insensitive regex ending with a group", condition: `($http_x_custom ~* (bot|crawler))`, header: "Crawler", wantMatch: true},
+		{desc: "negated regex ending with a group", condition: `($http_x_custom !~ (bot|crawler))`, header: "crawler"},
+		{desc: "negated regex ending with a group, other value", condition: `($http_x_custom !~ (bot|crawler))`, header: "browser", wantMatch: true},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				rw.WriteHeader(http.StatusOK)
+			})
+
+			handler, err := New(t.Context(), next, &dynamic.Snippet{
+				ConfigurationSnippet: `
+if ` + test.condition + ` {
+	return 418;
+}
+`,
+			}, "test-snippet")
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
+			req.Header.Set("X-Custom", test.header)
+			rw := httptest.NewRecorder()
+			handler.ServeHTTP(rw, req)
+
+			wantStatus := http.StatusOK
+			if test.wantMatch {
+				wantStatus = http.StatusTeapot
+			}
+			assert.Equal(t, wantStatus, rw.Code)
+		})
+	}
+}
+
 func Test_LocationPrefixModifier(t *testing.T) {
 	testCases := []struct {
 		desc       string
