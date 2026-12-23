@@ -11,6 +11,7 @@ import (
 // the writer before the reader, so caveat emptor.
 type RingChannel struct {
 	input, output chan dynamic.Message
+	ping          chan chan bool
 	buffer        *dynamic.Message
 }
 
@@ -18,9 +19,18 @@ func newRingChannel() *RingChannel {
 	ch := &RingChannel{
 		input:  make(chan dynamic.Message),
 		output: make(chan dynamic.Message),
+		ping:   make(chan chan bool),
 	}
 	go ch.ringBuffer()
 	return ch
+}
+
+// hasBuffered synchronizes with the ringBuffer goroutine and reports whether
+// a message is currently buffered waiting to be read from out().
+func (ch *RingChannel) hasBuffered() bool {
+	reply := make(chan bool)
+	ch.ping <- reply
+	return <-reply
 }
 
 func (ch *RingChannel) in() chan<- dynamic.Message {
@@ -44,6 +54,8 @@ func (ch *RingChannel) ringBuffer() {
 		// when both channels are ready, which produces unnecessary drops 50% of the time.
 		case output <- next:
 			ch.buffer = nil
+		case reply := <-ch.ping:
+			reply <- ch.buffer != nil
 		default:
 			select {
 			case elem, open := <-input:
@@ -55,6 +67,8 @@ func (ch *RingChannel) ringBuffer() {
 				ch.buffer = &elem
 			case output <- next:
 				ch.buffer = nil
+			case reply := <-ch.ping:
+				reply <- ch.buffer != nil
 			}
 		}
 
