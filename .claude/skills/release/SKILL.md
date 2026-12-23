@@ -187,10 +187,24 @@ Prepend the processed result to the top of `CHANGELOG.md`.
 
 Show the added lines (first ~30 lines of the new block).
 
-**Pause 2** — ask: "CHANGELOG.md updated. Review in your editor, adjust if needed. (y to commit)"
+Check the Go toolchain pin.
+The binaries are built with the latest patch of the Go version in `.go-version` (the release job resolves it from go.dev),
+and the `toolchain` directive of `go.mod` must match it:
+scanners read it to tell which standard library the release is built with, and a stale one makes them report vulnerabilities already fixed in the binaries.
+The `Check Go Toolchain` CI job fails the pull request otherwise.
 
 ```bash
-git add CHANGELOG.md
+make update-go-toolchain
+```
+
+It pins the latest patch, or drops the directive on the first release of a Go minor (`go mod tidy` removes a `toolchain` directive equal to the `go` directive).
+If it cannot find the latest patch on go.dev, stop and ask.
+The change is committed with `CHANGELOG.md` in the next step.
+
+**Pause 2** — ask: "CHANGELOG.md updated (and go.mod if the toolchain was bumped). Review in your editor, adjust if needed. (y to commit)"
+
+```bash
+git add CHANGELOG.md go.mod
 git commit -m "Prepare release ${NEW_TAG}"
 ```
 

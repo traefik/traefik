@@ -360,7 +360,9 @@ func applyModel(cfg dynamic.Configuration) dynamic.Configuration {
 					cp.EntryPoints = []string{epName}
 
 					if cp.TLS == nil {
-						cp.TLS = m.TLS
+						// The TLS options resolution writes into the router TLS config.
+						// Each router needs its own copy, or the routers of one entryPoint share one config.
+						cp.TLS = m.TLS.DeepCopy()
 					}
 
 					cp.Middlewares = append(m.Middlewares, cp.Middlewares...)

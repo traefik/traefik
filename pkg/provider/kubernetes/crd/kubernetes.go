@@ -68,7 +68,7 @@ type Provider struct {
 	Namespaces                   []string            `description:"Kubernetes namespaces." json:"namespaces,omitempty" toml:"namespaces,omitempty" yaml:"namespaces,omitempty" export:"true"`
 	AllowCrossNamespace          bool                `description:"Allow cross namespace resource reference." json:"allowCrossNamespace,omitempty" toml:"allowCrossNamespace,omitempty" yaml:"allowCrossNamespace,omitempty" export:"true"`
 	AllowExternalNameServices    bool                `description:"Allow ExternalName services." json:"allowExternalNameServices,omitempty" toml:"allowExternalNameServices,omitempty" yaml:"allowExternalNameServices,omitempty" export:"true"`
-	CrossProviderNamespaces      []string            `description:"List of namespaces from which IngressRoute, IngressRouteTCP, IngressRouteUDP, and TraefikService are allowed to declare cross-provider references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
+	CrossProviderNamespaces      *[]string           `description:"List of namespaces from which IngressRoute, IngressRouteTCP, IngressRouteUDP, and TraefikService are allowed to declare cross-provider references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
 	LabelSelector                string              `description:"Kubernetes label selector to use." json:"labelSelector,omitempty" toml:"labelSelector,omitempty" yaml:"labelSelector,omitempty" export:"true"`
 	IngressClass                 string              `description:"Value of ingressClassName field or kubernetes.io/ingress.class annotation to watch for." json:"ingressClass,omitempty" toml:"ingressClass,omitempty" yaml:"ingressClass,omitempty" export:"true"`
 	ThrottleDuration             ptypes.Duration     `description:"Ingress refresh throttle duration" json:"throttleDuration,omitempty" toml:"throttleDuration,omitempty" yaml:"throttleDuration,omitempty" export:"true"`
@@ -116,7 +116,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 	}
 
 	if p.CrossProviderNamespaces != nil {
-		logger.Warn().Msgf("Cross-provider references are restricted to namespaces %v (see CrossProviderNamespaces option)", p.CrossProviderNamespaces)
+		logger.Warn().Msgf("Cross-provider references are restricted to namespaces %v (see CrossProviderNamespaces option)", *p.CrossProviderNamespaces)
 	}
 
 	if p.SafeNaming == nil {
@@ -477,49 +477,6 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 			})
 		}
 
-		var cipherSuites []string
-		if serversTransport.Spec.CipherSuites != nil {
-			for _, cipher := range serversTransport.Spec.CipherSuites {
-				if _, exists := tls.CipherSuites[cipher]; exists {
-					cipherSuites = append(cipherSuites, cipher)
-				} else {
-					logger.Error().Msgf("cipher suite not supported: %s, falling back to default CipherSuite.", cipher)
-					cipherSuites = nil
-					break
-				}
-			}
-		}
-
-		var minVersion string
-		var minVersionID uint16
-		if serversTransport.Spec.MinVersion != "" {
-			if id, exists := tls.MinVersion[serversTransport.Spec.MinVersion]; exists {
-				minVersion = serversTransport.Spec.MinVersion
-				minVersionID = id
-			} else {
-				logger.Error().Msgf("invalid TLS minimum version: %s", serversTransport.Spec.MinVersion)
-			}
-		}
-
-		var maxVersion string
-		var maxVersionID uint16
-		if serversTransport.Spec.MaxVersion != "" {
-			if id, exists := tls.MaxVersion[serversTransport.Spec.MaxVersion]; exists {
-				maxVersion = serversTransport.Spec.MaxVersion
-				maxVersionID = id
-			} else {
-				logger.Error().Msgf("invalid TLS maximum version: %s", serversTransport.Spec.MaxVersion)
-			}
-		}
-
-		if serversTransport.Spec.MinVersion != "" && serversTransport.Spec.MaxVersion != "" {
-			if minVersionID >= maxVersionID {
-				log.Error().Msgf("CipherSuite MinVersion, %s, above or equal to the MaxVersion, %s. Falling back to default MaxVersion and MinVersion", serversTransport.Spec.MinVersion, serversTransport.Spec.MaxVersion)
-				minVersion = "VersionTLS12"
-				maxVersion = ""
-			}
-		}
-
 		forwardingTimeout := &dynamic.ForwardingTimeouts{}
 		forwardingTimeout.SetDefaults()
 
@@ -566,9 +523,10 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 			InsecureSkipVerify:  serversTransport.Spec.InsecureSkipVerify,
 			RootCAs:             rootCAs,
 			Certificates:        certs,
-			CipherSuites:        cipherSuites,
-			MinVersion:          minVersion,
-			MaxVersion:          maxVersion,
+			CipherSuites:        serversTransport.Spec.CipherSuites,
+			MinVersion:          serversTransport.Spec.MinVersion,
+			MaxVersion:          serversTransport.Spec.MaxVersion,
+			CurvePreferences:    serversTransport.Spec.CurvePreferences,
 			DisableHTTP2:        serversTransport.Spec.DisableHTTP2,
 			MaxIdleConnsPerHost: serversTransport.Spec.MaxIdleConnsPerHost,
 			ForwardingTimeouts:  forwardingTimeout,
@@ -682,6 +640,10 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 				RootCAs:            rootCAs,
 				Certificates:       certs,
 				PeerCertURI:        serversTransportTCP.Spec.TLS.PeerCertURI,
+				CipherSuites:       serversTransportTCP.Spec.TLS.CipherSuites,
+				MinVersion:         serversTransportTCP.Spec.TLS.MinVersion,
+				MaxVersion:         serversTransportTCP.Spec.TLS.MaxVersion,
+				CurvePreferences:   serversTransportTCP.Spec.TLS.CurvePreferences,
 			}
 
 			tcpServerTransport.TLS.Spiffe = serversTransportTCP.Spec.TLS.Spiffe
@@ -1699,21 +1661,22 @@ func isNamespaceAllowed(allowCrossNamespace bool, parentNamespace, namespace str
 	return allowCrossNamespace || parentNamespace == namespace
 }
 
-// isCrossProviderNamespaceAllowed reports whether the given namespace is allowed to declare direct references to Traefik resources.
-// A nil allowList means references are unrestricted, and an empty allowList disables them entirely.
-func isCrossProviderNamespaceAllowed(allowList []string, namespace string) bool {
+// isCrossProviderNamespaceAllowed reports whether the given namespace is allowed to declare cross-provider references.
+// A nil allowList means the option is not set: every namespace is allowed.
+// A non-nil allowList pointing to an empty (or nil) slice means the option is set to an empty list: every namespace is rejected.
+func isCrossProviderNamespaceAllowed(allowList *[]string, namespace string) bool {
 	if allowList == nil {
 		return true
 	}
 
-	return slices.Contains(allowList, namespace)
+	return slices.Contains(*allowList, namespace)
 }
 
 func (p *Provider) resolveReference(ctx context.Context, parentNs, ns, name string) (string, error) {
 	return resolveReference(ctx, parentNs, ns, name, p.CrossProviderNamespaces, p.AllowCrossNamespace, p.nameBuilder)
 }
 
-func resolveReference(ctx context.Context, parentNs, ns, name string, crossProviderNamespaces []string, allowCrossNamespace bool, nb nameBuilder) (string, error) {
+func resolveReference(ctx context.Context, parentNs, ns, name string, crossProviderNamespaces *[]string, allowCrossNamespace bool, nb nameBuilder) (string, error) {
 	if strings.Contains(name, providerNamespaceSeparator) {
 		if !allowCrossNamespace && strings.HasSuffix(name, providerNamespaceSeparator+ProviderName) {
 			return "", errors.New("when allowCrossNamespace is disabled, @kubernetescrd references are disallowed")

@@ -59,7 +59,7 @@ func (p *Proxy) ServeTCP(conn WriteCloser) {
 		}
 	}
 
-	<-errChan
+	<-errChan //nolint:errcheck // Waits for the other copy to end, its error is not relevant.
 }
 
 func (p *Proxy) dialBackend(clientConn net.Conn) (WriteCloser, error) {

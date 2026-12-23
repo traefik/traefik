@@ -43,7 +43,7 @@ func (p *Proxy) ServeUDP(conn *Conn) {
 		log.Error().Err(err).Msg("Error while handling UDP stream")
 	}
 
-	<-errChan
+	<-errChan //nolint:errcheck // Waits for the other copy to end, its error is not relevant.
 }
 
 func connCopy(dst io.WriteCloser, src io.Reader, errCh chan error) {

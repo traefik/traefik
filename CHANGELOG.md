@@ -1,3 +1,74 @@
+## [v3.7.23](https://github.com/traefik/traefik/tree/v3.7.23) (2026-12-17)
+[All Commits](https://github.com/traefik/traefik/compare/v3.7.22...v3.7.23)
+
+**Bug fixes:**
+- **[accesslogs]** Add TLSCurve access log field ([#12714](https://github.com/traefik/traefik/pull/12714) @jacobsee)
+- **[acme]** Bump github.com/go-acme/lego/v5 to v5.10.3 ([#14537](https://github.com/traefik/traefik/pull/14537) @ldez)
+- **[acme]** Bump github.com/go-acme/lego/v5 to v5.10.3 ([#14549](https://github.com/traefik/traefik/pull/14549) @rtribotte)
+- **[docker]** Bump github.com/docker/cli to v29.10.2 ([#14514](https://github.com/traefik/traefik/pull/14514) @jnoordsij)
+- **[middleware]** Avoid per-token allocations when parsing Accept-Encoding ([#14414](https://github.com/traefik/traefik/pull/14414) @youkoulayley)
+- **[middleware, k8s/ingress-nginx]** Derive the ingress-nginx auth identity headers from the request ([#14367](https://github.com/traefik/traefik/pull/14367) @youkoulayley)
+- **[tls, k8s/gatewayapi]** Support TLS options on BackendTLSPolicy ([#14532](https://github.com/traefik/traefik/pull/14532) @rtribotte)
+- **[tls, server, tcp]** Apply the entryPoint readTimeout to the TLS handshake of TCP routers ([#14431](https://github.com/traefik/traefik/pull/14431) @rtribotte)
+- **[webui]** Bump webui dependencies ([#14518](https://github.com/traefik/traefik/pull/14518) @gndz07)
+
+**Documentation:**
+- **[tls]** Test and document ML-DSA certificates with mutual TLS ([#14102](https://github.com/traefik/traefik/pull/14102) @Enucatl)
+
+## [v2.11.67](https://github.com/traefik/traefik/tree/v2.11.67) (2026-12-17)
+[All Commits](https://github.com/traefik/traefik/compare/v2.11.66...v2.11.67)
+
+**Bug fixes:**
+- **[acme]** Bump github.com/go-acme/lego/v5 to v5.10.3 ([#14549](https://github.com/traefik/traefik/pull/14549) @rtribotte)
+- **[docker]** Bump github.com/docker/cli to v29.10.2 ([#14514](https://github.com/traefik/traefik/pull/14514) @jnoordsij)
+- **[tls, server, tcp]** Apply the entryPoint readTimeout to the TLS handshake of TCP routers ([#14431](https://github.com/traefik/traefik/pull/14431) @rtribotte)
+
+## [v3.7.22](https://github.com/traefik/traefik/tree/v3.7.22) (2026-12-10)
+[All Commits](https://github.com/traefik/traefik/compare/v3.7.21...v3.7.22)
+
+**Bug fixes:**
+- **[tls, service]** Add TLS options to TCP servers transport ([#14504](https://github.com/traefik/traefik/pull/14504) @rtribotte)
+- **[tls, service]** Add TLS options to servers transport ([#14468](https://github.com/traefik/traefik/pull/14468) @rtribotte)
+
+**Documentation:**
+- **[tls]** Document servers transport options affecting post-quantum key exchange ([#14462](https://github.com/traefik/traefik/pull/14462) @rtribotte)
+- Link the official Docker image in README ([#14480](https://github.com/traefik/traefik/pull/14480) @amazon7737)
+
+## [v2.11.66](https://github.com/traefik/traefik/tree/v2.11.66) (2026-12-10)
+[All Commits](https://github.com/traefik/traefik/compare/v2.11.65...v2.11.66)
+
+**Bug fixes:**
+- **[tls, service]** Add TLS options to servers transport ([#14468](https://github.com/traefik/traefik/pull/14468) @rtribotte)
+
+**Documentation:**
+- Link the official Docker image in README ([#14480](https://github.com/traefik/traefik/pull/14480) @amazon7737)
+
+## [v3.7.21](https://github.com/traefik/traefik/tree/v3.7.21) (2026-12-04)
+[All Commits](https://github.com/traefik/traefik/compare/v3.7.20...v3.7.21)
+
+**Bug fixes:**
+- **[k8s/ingress, k8s/crd, k8s/gatewayapi]** Reject cross-provider references when crossProviderNamespaces is empty ([#14384](https://github.com/traefik/traefik/pull/14384) @youkoulayley)
+- **[plugins]** Resolve WASM plugin mounts with os.Root ([#14435](https://github.com/traefik/traefik/pull/14435) @juliens)
+- **[server]** Fix TLS options shared across routers on the same entry point ([#14421](https://github.com/traefik/traefik/pull/14421) @kevinpollet)
+- **[service]** Warn when a mirroring service has no maxBodySize limit ([#14416](https://github.com/traefik/traefik/pull/14416) @kunalvirwal)
+- **[tls]** Support post-quantum curve preferences and warn when none is set ([#14453](https://github.com/traefik/traefik/pull/14453) @rtribotte)
+- **[tls, file]** Do not ignore unreadable CA files ([#14430](https://github.com/traefik/traefik/pull/14430) @youkoulayley)
+
+**Documentation:**
+- **[k8s]** Fix crossProviderNamespaces default in documentation ([#14399](https://github.com/traefik/traefik/pull/14399) @kevinpollet)
+- **[middleware, service]** Warn on unlimited body buffering in mirroring, failover and forwardAuth ([#14415](https://github.com/traefik/traefik/pull/14415) @kunalvirwal)
+- Update active support end date for v3.7 ([#14370](https://github.com/traefik/traefik/pull/14370) @kevinpollet)
+
+## [v2.11.65](https://github.com/traefik/traefik/tree/v2.11.65) (2026-12-04)
+[All Commits](https://github.com/traefik/traefik/compare/v2.11.64...v2.11.65)
+
+**Bug fixes:**
+- **[k8s/ingress, k8s/crd, k8s/gatewayapi]** Reject cross-provider references when crossProviderNamespaces is empty ([#14384](https://github.com/traefik/traefik/pull/14384) @youkoulayley)
+- **[server]** Fix TLS options shared across routers on the same entry point ([#14421](https://github.com/traefik/traefik/pull/14421) @kevinpollet)
+- **[service]** Warn when a mirroring service has no maxBodySize limit ([#14416](https://github.com/traefik/traefik/pull/14416) @kunalvirwal)
+- **[tls]** Support post-quantum curve preferences and warn when none is set ([#14453](https://github.com/traefik/traefik/pull/14453) @rtribotte)
+- **[tls, file]** Do not ignore unreadable CA files ([#14430](https://github.com/traefik/traefik/pull/14430) @youkoulayley)
+
 ## [v3.7.20](https://github.com/traefik/traefik/tree/v3.7.20) (2026-11-23)
 [All Commits](https://github.com/traefik/traefik/compare/v3.7.19...v3.7.20)
 

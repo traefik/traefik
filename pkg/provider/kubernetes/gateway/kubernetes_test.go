@@ -2698,6 +2698,77 @@ func TestLoadHTTPRoutes(t *testing.T) {
 			},
 		},
 		{
+			desc:  "Simple HTTPRoute and BackendTLSPolicy with TLS options",
+			paths: []string{"services.yml", "httproute/with_backend_tls_policy_options.yml"},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					Services:          map[string]*dynamic.TCPService{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
+							EntryPoints: []string{"web"},
+							Service:     "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
+							Rule:        `Host("foo.com") && Path("/bar")`,
+							Priority:    100008,
+							RuleSyntax:  "default",
+						},
+					},
+					Middlewares: map[string]*dynamic.Middleware{},
+					Services: map[string]*dynamic.Service{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-whoami-0",
+										Weight: new(1),
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-whoami-0": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Strategy: dynamic.BalancerStrategyWRR,
+								Servers: []dynamic.Server{
+									{
+										URL: "https://10.10.0.1:80",
+									},
+									{
+										URL: "https://10.10.0.2:80",
+									},
+								},
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: ptypes.Duration(100 * time.Millisecond),
+								},
+								ServersTransport: "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-whoami-0",
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.ServersTransport{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-whoami-0": {
+							ServerName:       "whoami",
+							MinVersion:       "VersionTLS13",
+							MaxVersion:       "VersionTLS13",
+							CipherSuites:     []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"},
+							CurvePreferences: []string{"X25519MLKEM768"},
+						},
+					},
+				},
+				TLS: &dynamic.TLSConfiguration{},
+			},
+		},
+		{
 			desc:     "Simple HTTPRoute with NativeLBByDefault enabled",
 			paths:    []string{"services.yml", "httproute/simple.yml"},
 			nativeLB: true,
@@ -10163,14 +10234,15 @@ func Test_makeGatewayStatus(t *testing.T) {
 func Test_isCrossProviderNamespaceAllowed(t *testing.T) {
 	testCases := []struct {
 		desc      string
-		allowList []string
+		allowList *[]string
 		namespace string
 		want      bool
 	}{
 		{desc: "nil allowList allows any namespace", allowList: nil, namespace: "ns-a", want: true},
-		{desc: "empty allowList denies every namespace", allowList: []string{}, namespace: "ns-a", want: false},
-		{desc: "namespace in allowList is accepted", allowList: []string{"ns-a"}, namespace: "ns-a", want: true},
-		{desc: "namespace not in allowList is rejected", allowList: []string{"ns-b"}, namespace: "ns-a", want: false},
+		{desc: "empty allowList denies every namespace", allowList: &[]string{}, namespace: "ns-a", want: false},
+		{desc: "pointer to nil allowList denies every namespace", allowList: new([]string), namespace: "ns-a", want: false},
+		{desc: "namespace in allowList is accepted", allowList: &[]string{"ns-a"}, namespace: "ns-a", want: true},
+		{desc: "namespace not in allowList is rejected", allowList: &[]string{"ns-b"}, namespace: "ns-a", want: false},
 	}
 
 	for _, test := range testCases {
@@ -10191,14 +10263,15 @@ func TestCrossProviderNamespaces_HTTPRoute(t *testing.T) {
 	testCases := []struct {
 		desc                    string
 		fixture                 string
-		crossProviderNamespaces []string
+		crossProviderNamespaces *[]string
 		wantError               bool
 	}{
 		{desc: "nil: cross-provider TraefikService backendRefs accepted (backward compatible)", fixture: "httproute/simple_cross_provider.yml", crossProviderNamespaces: nil, wantError: false},
-		{desc: "empty list: cross-provider TraefikService backendRefs are rejected, route dropped", fixture: "httproute/simple_cross_provider.yml", crossProviderNamespaces: []string{}, wantError: true},
-		{desc: "namespace allowed: cross-provider TraefikService backendRefs accepted", fixture: "httproute/simple_cross_provider.yml", crossProviderNamespaces: []string{"default"}, wantError: false},
-		{desc: "namespace not allowed: cross-provider TraefikService backendRefs rejected, route dropped", fixture: "httproute/simple_cross_provider.yml", crossProviderNamespaces: []string{"other"}, wantError: true},
-		{desc: "namespace provided with cross-provider backendRef, route dropped", fixture: "httproute/invalid_cross_provider.yml", crossProviderNamespaces: []string{"other"}, wantError: true},
+		{desc: "empty list: cross-provider TraefikService backendRefs are rejected, route dropped", fixture: "httproute/simple_cross_provider.yml", crossProviderNamespaces: &[]string{}, wantError: true},
+		{desc: "empty list: cross-provider TraefikService backendRefs are rejected, route dropped (pointer to nil slice, as decoded from configuration)", fixture: "httproute/simple_cross_provider.yml", crossProviderNamespaces: new([]string), wantError: true},
+		{desc: "namespace allowed: cross-provider TraefikService backendRefs accepted", fixture: "httproute/simple_cross_provider.yml", crossProviderNamespaces: &[]string{"default"}, wantError: false},
+		{desc: "namespace not allowed: cross-provider TraefikService backendRefs rejected, route dropped", fixture: "httproute/simple_cross_provider.yml", crossProviderNamespaces: &[]string{"other"}, wantError: true},
+		{desc: "namespace provided with cross-provider backendRef, route dropped", fixture: "httproute/invalid_cross_provider.yml", crossProviderNamespaces: &[]string{"other"}, wantError: true},
 	}
 
 	for _, test := range testCases {
@@ -10256,14 +10329,15 @@ func TestCrossProviderNamespaces_TCPRoute(t *testing.T) {
 	testCases := []struct {
 		desc                    string
 		fixture                 string
-		crossProviderNamespaces []string
+		crossProviderNamespaces *[]string
 		wantError               bool
 	}{
 		{desc: "nil: cross-provider TraefikService backendRefs accepted (backward compatible)", fixture: "tcproute/simple_cross_provider.yml", crossProviderNamespaces: nil, wantError: false},
-		{desc: "empty list: cross-provider TraefikService backendRefs are rejected, route dropped", fixture: "tcproute/simple_cross_provider.yml", crossProviderNamespaces: []string{}, wantError: true},
-		{desc: "namespace allowed: cross-provider TraefikService backendRefs accepted", fixture: "tcproute/simple_cross_provider.yml", crossProviderNamespaces: []string{"default"}, wantError: false},
-		{desc: "namespace not allowed: cross-provider TraefikService backendRefs rejected, route dropped", fixture: "tcproute/simple_cross_provider.yml", crossProviderNamespaces: []string{"other"}, wantError: true},
-		{desc: "namespace provided with cross-provider backendRef, route dropped", fixture: "tcproute/invalid_cross_provider.yml", crossProviderNamespaces: []string{"other"}, wantError: true},
+		{desc: "empty list: cross-provider TraefikService backendRefs are rejected, route dropped", fixture: "tcproute/simple_cross_provider.yml", crossProviderNamespaces: &[]string{}, wantError: true},
+		{desc: "empty list: cross-provider TraefikService backendRefs are rejected, route dropped (pointer to nil slice, as decoded from configuration)", fixture: "tcproute/simple_cross_provider.yml", crossProviderNamespaces: new([]string), wantError: true},
+		{desc: "namespace allowed: cross-provider TraefikService backendRefs accepted", fixture: "tcproute/simple_cross_provider.yml", crossProviderNamespaces: &[]string{"default"}, wantError: false},
+		{desc: "namespace not allowed: cross-provider TraefikService backendRefs rejected, route dropped", fixture: "tcproute/simple_cross_provider.yml", crossProviderNamespaces: &[]string{"other"}, wantError: true},
+		{desc: "namespace provided with cross-provider backendRef, route dropped", fixture: "tcproute/invalid_cross_provider.yml", crossProviderNamespaces: &[]string{"other"}, wantError: true},
 	}
 
 	for _, test := range testCases {
@@ -10330,14 +10404,15 @@ func TestCrossProviderNamespaces_TLSRoute(t *testing.T) {
 	testCases := []struct {
 		desc                    string
 		fixture                 string
-		crossProviderNamespaces []string
+		crossProviderNamespaces *[]string
 		wantError               bool
 	}{
 		{desc: "nil: cross-provider TraefikService backendRefs accepted (backward compatible)", fixture: "tlsroute/simple_cross_provider.yml", crossProviderNamespaces: nil, wantError: false},
-		{desc: "empty list: cross-provider TraefikService backendRefs are rejected, route dropped", fixture: "tlsroute/simple_cross_provider.yml", crossProviderNamespaces: []string{}, wantError: true},
-		{desc: "namespace allowed: cross-provider TraefikService backendRefs accepted", fixture: "tlsroute/simple_cross_provider.yml", crossProviderNamespaces: []string{"default"}, wantError: false},
-		{desc: "namespace not allowed: cross-provider TraefikService backendRefs rejected, route dropped", fixture: "tlsroute/simple_cross_provider.yml", crossProviderNamespaces: []string{"other"}, wantError: true},
-		{desc: "namespace provided with cross-provider backendRef, route dropped", fixture: "tlsroute/invalid_cross_provider.yml", crossProviderNamespaces: []string{"other"}, wantError: true},
+		{desc: "empty list: cross-provider TraefikService backendRefs are rejected, route dropped", fixture: "tlsroute/simple_cross_provider.yml", crossProviderNamespaces: &[]string{}, wantError: true},
+		{desc: "empty list: cross-provider TraefikService backendRefs are rejected, route dropped (pointer to nil slice, as decoded from configuration)", fixture: "tlsroute/simple_cross_provider.yml", crossProviderNamespaces: new([]string), wantError: true},
+		{desc: "namespace allowed: cross-provider TraefikService backendRefs accepted", fixture: "tlsroute/simple_cross_provider.yml", crossProviderNamespaces: &[]string{"default"}, wantError: false},
+		{desc: "namespace not allowed: cross-provider TraefikService backendRefs rejected, route dropped", fixture: "tlsroute/simple_cross_provider.yml", crossProviderNamespaces: &[]string{"other"}, wantError: true},
+		{desc: "namespace provided with cross-provider backendRef, route dropped", fixture: "tlsroute/invalid_cross_provider.yml", crossProviderNamespaces: &[]string{"other"}, wantError: true},
 	}
 
 	for _, test := range testCases {
@@ -10452,6 +10527,61 @@ func Test_loadConfigurationFromGateways_TLSCertificatesOrder(t *testing.T) {
 	}
 
 	assert.Equal(t, []string{"bar.example.com", "foo.example.com", "default-b.example.com", "default-a.example.com"}, commonNames)
+}
+
+func Test_applyTLSOptions_invalid(t *testing.T) {
+	testCases := []struct {
+		desc     string
+		options  map[gatev1.AnnotationKey]gatev1.AnnotationValue
+		expected string
+	}{
+		{
+			desc: "unsupported option",
+			options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{
+				"traefik.io/tls-min-version":       "VersionTLS13",
+				"traefik.io/tls-curve-preference":  "X25519MLKEM768",
+				"example.com/tls-curve-preference": "X25519MLKEM768",
+			},
+			expected: `unsupported TLS option "traefik.io/tls-curve-preference"`,
+		},
+		{
+			desc:     "unknown minimum version",
+			options:  map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-min-version": "1.3"},
+			expected: `invalid TLS option "traefik.io/tls-min-version": unknown version "1.3"`,
+		},
+		{
+			desc:     "unknown maximum version",
+			options:  map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-max-version": "1.3"},
+			expected: `invalid TLS option "traefik.io/tls-max-version": unknown version "1.3"`,
+		},
+		{
+			desc:     "unknown cipher suite",
+			options:  map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-cipher-suites": "TLS_AES_128_GCM_SHA256,foo"},
+			expected: `invalid TLS option "traefik.io/tls-cipher-suites": unknown cipher suite "foo"`,
+		},
+		{
+			desc:     "unknown curve",
+			options:  map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-curve-preferences": ""},
+			expected: `invalid TLS option "traefik.io/tls-curve-preferences": unknown curve ""`,
+		},
+		{
+			desc: "minimum version above the maximum version",
+			options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{
+				"traefik.io/tls-min-version": "VersionTLS13",
+				"traefik.io/tls-max-version": "VersionTLS12",
+			},
+			expected: "invalid TLS options: minimum version VersionTLS13 is above the maximum version VersionTLS12",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			err := applyTLSOptions(&dynamic.ServersTransport{}, test.options)
+			require.EqualError(t, err, test.expected)
+		})
+	}
 }
 
 func Test_loadConfigurationFromGateways_BackendTLSPolicyAncestorNamespace(t *testing.T) {

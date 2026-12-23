@@ -1,0 +1,45 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Name }}
+  annotations:
+{{- range $key, $value := .Annotations }}
+{{- if multiline $value }}
+    {{ $key }}: |
+{{ $value | indent 6 }}
+{{- else }}
+    {{ $key }}: {{ $value | quote }}
+{{- end }}
+{{- end }}
+spec:
+  ingressClassName: nginx
+{{- if .DefaultBackend }}
+  defaultBackend:
+    service:
+      name: {{ .DefaultBackend.ServiceName }}
+      port:
+        number: {{ .DefaultBackend.ServicePort }}
+{{- end }}
+{{- if .TLSSecret }}
+  tls:
+  - hosts:
+    - {{ .Host | quote }}
+    secretName: {{ .TLSSecret }}
+{{- end }}
+{{- if not .NoRules }}
+  rules:
+  - host: {{ .Host | quote }}
+    http:
+      paths:
+      - path: {{ .Path }}
+        pathType: {{ .PathType }}
+        backend:
+          service:
+            name: {{ .ServiceName }}
+            port:
+{{- if .ServicePortName }}
+              name: {{ .ServicePortName }}
+{{- else }}
+              number: {{ .ServicePort }}
+{{- end }}
+{{- end }}

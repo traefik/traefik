@@ -13,6 +13,8 @@ import (
 const (
 	// ForwardAuthDefaultMaxBodySize is the ForwardAuth.MaxBodySize option default value.
 	ForwardAuthDefaultMaxBodySize int64 = -1
+	// ForwardAuthDefaultMaxResponseBodySize is the ForwardAuth.MaxResponseBodySize option default value.
+	ForwardAuthDefaultMaxResponseBodySize int64 = -1
 	// RetryDefaultMaxRequestBodyBytes is the Retry.MaxRequestBodyBytes option default value.
 	RetryDefaultMaxRequestBodyBytes int64 = 2 * 1024 * 1024 // 2 MB
 )
@@ -331,6 +333,8 @@ type ForwardAuth struct {
 func (f *ForwardAuth) SetDefaults() {
 	defaultMaxBodySize := ForwardAuthDefaultMaxBodySize
 	f.MaxBodySize = &defaultMaxBodySize
+	defaultMaxResponseBodySize := ForwardAuthDefaultMaxResponseBodySize
+	f.MaxResponseBodySize = &defaultMaxResponseBodySize
 }
 
 // +k8s:deepcopy-gen=true
