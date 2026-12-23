@@ -108,8 +108,49 @@ func toLogEntry(s, defaultValue string, quote bool) string {
 		return defaultValue
 	}
 
+	s = escapeLogValue(s)
+
 	if quote {
-		return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+		return `"` + s + `"`
 	}
 	return s
+}
+
+// escapeLogValue escapes the characters that end a field or a line when written as is:
+// the double quote and the backslash get a leading backslash,
+// and the ASCII control characters are written as \xhh.
+func escapeLogValue(s string) string {
+	const hexDigits = "0123456789abcdef"
+
+	var b strings.Builder
+
+	last := 0
+	for i := range len(s) {
+		c := s[i]
+
+		switch {
+		case c == '"' || c == '\\':
+			b.WriteString(s[last:i])
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		case c < 0x20 || c == 0x7f:
+			b.WriteString(s[last:i])
+			b.WriteString(`\x`)
+			b.WriteByte(hexDigits[c>>4])
+			b.WriteByte(hexDigits[c&0x0f])
+		default:
+			continue
+		}
+
+		last = i + 1
+	}
+
+	// Nothing to escape.
+	if last == 0 {
+		return s
+	}
+
+	b.WriteString(s[last:])
+
+	return b.String()
 }
