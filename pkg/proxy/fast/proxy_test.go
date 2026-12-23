@@ -183,7 +183,7 @@ func TestProxyFromEnvironment(t *testing.T) {
 					_, err = io.Copy(conn, connHj)
 					errCh <- err
 				}()
-				<-errCh // Wait for one of the copy operations to finish
+				<-errCh //nolint:errcheck // Waits for one of the copies to end, its error is not relevant.
 			})
 
 			var proxyURL string
