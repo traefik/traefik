@@ -1,6 +1,7 @@
 package consulcatalog
 
 import (
+	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/config/label"
 )
 
@@ -13,6 +14,10 @@ type configuration struct {
 type specificConfiguration struct {
 	Connect bool // <prefix>.consulcatalog.connect is the corresponding label.
 	Canary  bool // <prefix>.consulcatalog.canary is the corresponding label.
+
+	// ConnectProxyProtocol enables PROXY protocol inside the Connect mTLS session.
+	// <prefix>.consulcatalog.connectproxyprotocol.version is the corresponding label.
+	ConnectProxyProtocol *dynamic.ProxyProtocol `label:"allowEmpty"`
 }
 
 // getExtraConf returns a configuration with settings which are not part of the dynamic configuration (e.g. "<prefix>.enable").

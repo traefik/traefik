@@ -62,15 +62,27 @@ func (d tcpDialer) DialContext(ctx context.Context, network, addr string, client
 		return nil, err
 	}
 
-	if d.proxyProtocol != nil && clientConn != nil && d.proxyProtocol.Version > 0 && d.proxyProtocol.Version < 3 {
-		header := proxyproto.HeaderProxyFromAddrs(byte(d.proxyProtocol.Version), clientConn.RemoteAddr(), clientConn.LocalAddr())
-		if _, err := header.WriteTo(conn); err != nil {
+	if d.proxyProtocol != nil && !d.proxyProtocol.AfterTLSHandshake {
+		if err := d.writeProxyProtocolHeader(conn, clientConn); err != nil {
 			_ = conn.Close()
-			return nil, fmt.Errorf("writing PROXY Protocol header: %w", err)
+			return nil, err
 		}
 	}
 
 	return conn, nil
+}
+
+func (d tcpDialer) writeProxyProtocolHeader(conn net.Conn, clientConn ClientConn) error {
+	if d.proxyProtocol == nil || clientConn == nil || d.proxyProtocol.Version < 1 || d.proxyProtocol.Version > 2 {
+		return nil
+	}
+
+	header := proxyproto.HeaderProxyFromAddrs(byte(d.proxyProtocol.Version), clientConn.RemoteAddr(), clientConn.LocalAddr())
+	if _, err := header.WriteTo(conn); err != nil {
+		return fmt.Errorf("writing PROXY Protocol header: %w", err)
+	}
+
+	return nil
 }
 
 type tcpTLSDialer struct {
@@ -96,6 +108,13 @@ func (d tcpTLSDialer) DialContext(ctx context.Context, network, addr string, cli
 	if err := tlsConn.Handshake(); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("TLS handshake failed: %w", err)
+	}
+
+	if d.proxyProtocol != nil && d.proxyProtocol.AfterTLSHandshake {
+		if err := d.writeProxyProtocolHeader(tlsConn, clientConn); err != nil {
+			_ = tlsConn.Close()
+			return nil, err
+		}
 	}
 
 	return tlsConn, nil

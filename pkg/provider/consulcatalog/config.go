@@ -51,6 +51,18 @@ func (p *Provider) buildConfiguration(ctx context.Context, items []itemData, cer
 				if confFromLabel.TCP.ServersTransports[serversTransportKey] == nil {
 					confFromLabel.TCP.ServersTransports[serversTransportKey] = certInfo.tcpServersTransport(item)
 				}
+
+				if pp := item.ExtraConf.ConsulCatalog.ConnectProxyProtocol; pp != nil {
+					if pp.Version < 1 || pp.Version > 2 {
+						logger.Error().Msgf("Skipping service: connectproxyprotocol.version must be 1 or 2, got %d", pp.Version)
+						continue
+					}
+
+					confFromLabel.TCP.ServersTransports[serversTransportKey].ProxyProtocol = &dynamic.ProxyProtocol{
+						Version:           pp.Version,
+						AfterTLSHandshake: true,
+					}
+				}
 			}
 
 			if err := p.buildTCPServiceConfiguration(item, confFromLabel.TCP); err != nil {
