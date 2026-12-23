@@ -44,6 +44,48 @@ func TestProviderAggregator_Provide(t *testing.T) {
 	require.NoError(t, <-errCh)
 }
 
+func TestMaybeThrottledProvide_waitsForFirstConfiguration(t *testing.T) {
+	cfgCh := make(chan dynamic.Message)
+	errCh := make(chan error, 1)
+	pool := safe.NewPool(t.Context())
+
+	t.Cleanup(pool.Stop)
+
+	go func() {
+		errCh <- maybeThrottledProvide(&providerMock{"file"}, time.Millisecond)(cfgCh, pool)
+	}()
+
+	// Nobody has read the configuration yet, so the next provider must not be started.
+	assert.Never(t, func() bool { return len(errCh) > 0 }, 50*time.Millisecond, 5*time.Millisecond)
+
+	requireReceivedMessageFromProviders(t, cfgCh, []string{"file"})
+
+	require.NoError(t, <-errCh)
+}
+
+func TestProviderAggregator_Provide_throttledWithoutFirstConfiguration(t *testing.T) {
+	aggregator := ProviderAggregator{
+		internalProvider: &unthrottledProviderMock{"internal"},
+		// The file provider sends nothing when it watches an invalid file.
+		fileProvider:              &mockNamespacedProvider{namespace: "test-namespace"},
+		providersThrottleDuration: time.Millisecond,
+	}
+
+	cfgCh := make(chan dynamic.Message)
+	errCh := make(chan error)
+	pool := safe.NewPool(t.Context())
+
+	t.Cleanup(pool.Stop)
+
+	go func() {
+		errCh <- aggregator.Provide(cfgCh, pool)
+	}()
+
+	requireReceivedMessageFromProviders(t, cfgCh, []string{"internal"})
+
+	require.NoError(t, <-errCh)
+}
+
 func TestLaunchNamespacedProvider(t *testing.T) {
 	// Capture log output
 	var buf bytes.Buffer
@@ -82,7 +124,7 @@ func requireReceivedMessageFromProviders(t *testing.T, cfgCh <-chan dynamic.Mess
 
 	for range names {
 		select {
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(time.Second):
 			require.Fail(t, "Timeout while waiting for configuration.")
 		case msg = <-cfgCh:
 			receivedMessagesFrom = append(receivedMessagesFrom, msg.ProviderName)
@@ -107,6 +149,23 @@ func (p *providerMock) Provide(configurationChan chan<- dynamic.Message, pool *s
 	}
 
 	return nil
+}
+
+// unthrottledProviderMock opts out of the throttling, like the internal provider.
+type unthrottledProviderMock struct {
+	Name string
+}
+
+func (p *unthrottledProviderMock) Init() error {
+	return nil
+}
+
+func (p *unthrottledProviderMock) Provide(configurationChan chan<- dynamic.Message, pool *safe.Pool) error {
+	return (&providerMock{p.Name}).Provide(configurationChan, pool)
+}
+
+func (p *unthrottledProviderMock) ThrottleDuration() time.Duration {
+	return 0
 }
 
 // mockNamespacedProvider is a mock implementation of NamespacedProvider for testing.
