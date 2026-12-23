@@ -197,7 +197,7 @@ On `response`, `true` also means:
 - The response is held until its record is complete, then the rest of it is streamed.
   The record is complete once the status is known, or with `recordBody`,
   once the first `maxRecordBodySize` bytes of the body are captured, or the response ends.
-  WebSocket upgrades are served as usual, and their record is sent as with `false`.
+  Protocol upgrades accepted by the backend, such as WebSocket, are served as usual, and their record is sent as with `false`.
 - Informational responses, such as `103 Early Hints`, are dropped.
 
 In both cases, records are sent inline, within `timeout`:
