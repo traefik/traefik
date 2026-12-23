@@ -40,6 +40,11 @@ func DomainMatchHostExpression(domain string, hostExpr string) bool {
 
 	if strings.HasPrefix(hostExpr, "*") {
 		labels := strings.Split(domain, ".")
+		// The wildcard stands for one label, which cannot be empty.
+		if labels[0] == "" {
+			return false
+		}
+
 		labels[0] = "*"
 		return strings.EqualFold(hostExpr, strings.Join(labels, "."))
 	}
