@@ -1451,6 +1451,55 @@ func TestForwardAuthMaxResponseBodySize(t *testing.T) {
 	}
 }
 
+func TestReadLimitedBody(t *testing.T) {
+	testCases := []struct {
+		desc           string
+		body           string
+		limit          int64
+		contentLength  int64
+		expected       string
+		expectedNil    bool
+		expectTooLarge bool
+	}{
+		{desc: "empty body", body: "", limit: 1024, contentLength: 0, expectedNil: true},
+		{desc: "small body, known length", body: "ok", limit: 1 << 20, contentLength: 2, expected: "ok"},
+		{desc: "small body, unknown length", body: "ok", limit: 1 << 20, contentLength: -1, expected: "ok"},
+		{desc: "body exactly at limit", body: "12345", limit: 5, contentLength: 5, expected: "12345"},
+		{desc: "body over limit, known length", body: "123456", limit: 5, contentLength: 6, expectTooLarge: true},
+		{desc: "body over limit, unknown length", body: "123456", limit: 5, contentLength: -1, expectTooLarge: true},
+		{desc: "zero limit, empty body", body: "", limit: 0, contentLength: 0, expectedNil: true},
+		{desc: "zero limit, non-empty body", body: "x", limit: 0, contentLength: 1, expectTooLarge: true},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			fa := &forwardAuth{maxResponseBodySize: test.limit}
+			res := &http.Response{
+				Body:          io.NopCloser(strings.NewReader(test.body)),
+				ContentLength: test.contentLength,
+			}
+
+			body, err := fa.readResponseBodyBytes(res)
+			if test.expectTooLarge {
+				require.ErrorIs(t, err, errResponseBodyTooLarge)
+				assert.Nil(t, body)
+				return
+			}
+
+			require.NoError(t, err)
+			if test.expectedNil {
+				assert.Nil(t, body)
+				return
+			}
+
+			assert.Equal(t, test.expected, string(body))
+			// Regression check for #14616: a small body must not retain a
+			// backing array sized by the (here 1 MiB) limit.
+			assert.LessOrEqual(t, cap(body), 1024)
+		})
+	}
+}
+
 func TestForwardAuthAuthSigninURL(t *testing.T) {
 	testCases := []struct {
 		desc               string
