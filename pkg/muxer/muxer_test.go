@@ -40,6 +40,7 @@ func TestDomainMatchHostExpression(t *testing.T) {
 		{desc: "wildcard, direct subdomain", domain: "foo.example.com", hostExpr: "*.example.com", expected: true},
 		{desc: "wildcard, nested subdomain", domain: "bar.foo.example.com", hostExpr: "*.example.com", expected: false},
 		{desc: "wildcard, apex", domain: "example.com", hostExpr: "*.example.com", expected: false},
+		{desc: "wildcard, empty label", domain: ".example.com", hostExpr: "*.example.com", expected: false},
 		{desc: "double wildcard, direct subdomain", domain: "foo.example.com", hostExpr: "**.example.com", expected: true},
 		{desc: "double wildcard, nested subdomain", domain: "bar.foo.example.com", hostExpr: "**.example.com", expected: true},
 		{desc: "double wildcard, case insensitive", domain: "Bar.Foo.Example.com", hostExpr: "**.example.com", expected: true},
