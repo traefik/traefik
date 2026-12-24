@@ -7,6 +7,7 @@ import { SWRConfig } from 'swr'
 import Page from './layout/Page'
 import fetch from './libs/fetch'
 
+import { SpinnerLoader } from 'components/SpinnerLoader'
 import { VersionProvider } from 'contexts/version'
 import { useIsDarkMode } from 'hooks/use-theme'
 import ErrorSuspenseWrapper from 'layout/ErrorSuspenseWrapper'
@@ -34,7 +35,7 @@ const ScrollToTop = () => {
 }
 
 export const Routes = () => {
-  const { routes: hubDemoRoutes } = useContext(HubDemoContext)
+  const { routes: hubDemoRoutes, isLoadingDemoPage } = useContext(HubDemoContext)
 
   return (
     <Page>
@@ -73,7 +74,7 @@ export const Routes = () => {
           {/* Hub Dashboard demo content */}
           {hubDemoRoutes?.map((route, idx) => <Route key={`hub-${idx}`} path={route.path} element={route.element} />)}
 
-          <Route path="*" element={<NotFound />} />
+          <Route path="*" element={isLoadingDemoPage ? <SpinnerLoader /> : <NotFound />} />
         </RouterRoutes>
       </Suspense>
     </Page>

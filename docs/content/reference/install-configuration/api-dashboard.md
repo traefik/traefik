@@ -255,4 +255,15 @@ rule = "PathPrefix(`/api`) || PathPrefix(`/dashboard`)"
 rule = "Host(`traefik.example.com`) && (PathPrefix(`/api`) || PathPrefix(`/dashboard`))"
 ```
 
+### Traefik Hub
+
+Your browser fetches the Traefik Hub demo menu from `traefik.github.io` when you expand the **API management** demo or open a direct link to a demo page.
+When you open a demo page, your browser fetches the demo app and its signature from `assets.traefik.io`.
+Some demo pages also load images from `doc.traefik.io`.
+
+When you click the upgrade button, your browser loads the verified widget from `traefik.github.io`.
+Click the widget to open the upgrade page in a new tab.
+Set [`api.disableDashboardAd`](#opt-api-disableDashboardAd) to `true` to hide the upgrade button.
+The demo remains available.
+
 {% include-markdown "includes/traefik-for-business-applications.md" %}

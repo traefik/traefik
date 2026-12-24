@@ -11,6 +11,7 @@ import { LAPTOP_BP, SideBarPanel, SideNav, TopNav } from 'layout/navigation'
 
 export const LIGHT_PRIMARY_COLOR = '#217F97'
 export const DARK_PRIMARY_COLOR = '#2AA2C1'
+const RAIL_OFFSET = 60
 
 export const globalStyles = globalCss({
   '.light': {
@@ -55,7 +56,8 @@ const Page = ({ children }: Props) => {
 
     return (
       <PageContainer data-testid={`${location.pathname} page`} direction="column">
-        <TopNav />
+        {/* Keep the top bar in view when the dashboard grid overflows. */}
+        <TopNav css={{ maxWidth: `calc(100vw - ${RAIL_OFFSET}px - 2 * $space$5)` }} />
         {children}
       </PageContainer>
     )
@@ -70,7 +72,7 @@ const Page = ({ children }: Props) => {
         <SideNav isExpanded={isSideBarPanelOpen} onSidePanelToggle={() => setIsSideBarPanelOpen(true)} isResponsive />
         <Flex
           justify="center"
-          css={{ flex: 1, margin: 'auto', ml: 264, [`@media (max-width:${LAPTOP_BP}px)`]: { ml: 60 } }}
+          css={{ flex: 1, margin: 'auto', ml: 264, [`@media (max-width:${LAPTOP_BP}px)`]: { ml: RAIL_OFFSET } }}
         >
           {renderedContent}
         </Flex>
