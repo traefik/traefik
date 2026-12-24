@@ -1,10 +1,15 @@
 package ingressnginx
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	"github.com/traefik/traefik/v3/pkg/middlewares/redirect"
 	netv1 "k8s.io/api/networking/v1"
 )
 
@@ -220,6 +225,163 @@ func TestBuildLimitAllowlist(t *testing.T) {
 			p.buildLimitAllowlist(loc)
 
 			assert.Equal(t, test.expected, loc.LimitAllowlist)
+		})
+	}
+}
+
+func TestBuildRedirect(t *testing.T) {
+	tests := []struct {
+		desc     string
+		config   IngressConfig
+		path     string
+		useRegex bool
+		expected *dynamic.RedirectRegex
+	}{
+		{
+			desc:   "no redirect annotation",
+			config: IngressConfig{},
+			path:   "/",
+		},
+		{
+			desc:   "temporal redirect without use-regex",
+			config: IngressConfig{TemporalRedirect: new("https://redirect.example.com")},
+			path:   "/foo",
+			expected: &dynamic.RedirectRegex{
+				Regex:       ".*",
+				Replacement: "https://redirect.example.com",
+				StatusCode:  new(http.StatusFound),
+			},
+		},
+		{
+			desc:     "temporal redirect with use-regex is case insensitive",
+			config:   IngressConfig{TemporalRedirect: new("https://hostname.domain.com/dev/int")},
+			path:     "/(dev/?)?$",
+			useRegex: true,
+			expected: &dynamic.RedirectRegex{
+				Regex:       `(?i)^https?://[^/]+/(dev/?)?$`,
+				Replacement: "https://hostname.domain.com/dev/int",
+				StatusCode:  new(http.StatusFound),
+			},
+		},
+		{
+			desc:     "permanent redirect with use-regex is case insensitive",
+			config:   IngressConfig{PermanentRedirect: new("https://redirect.example.com/$1$2")},
+			path:     "/(example)(/.*)",
+			useRegex: true,
+			expected: &dynamic.RedirectRegex{
+				Regex:       `(?i)^https?://[^/]+/(example)(/.*)`,
+				Replacement: "https://redirect.example.com/$1$2",
+				StatusCode:  new(http.StatusMovedPermanently),
+			},
+		},
+		{
+			desc: "temporal redirect takes precedence over permanent redirect",
+			config: IngressConfig{
+				PermanentRedirect: new("https://perm.example.com"),
+				TemporalRedirect:  new("https://temp.example.com"),
+			},
+			path:     "/(dev/?)?$",
+			useRegex: true,
+			expected: &dynamic.RedirectRegex{
+				Regex:       `(?i)^https?://[^/]+/(dev/?)?$`,
+				Replacement: "https://temp.example.com",
+				StatusCode:  new(http.StatusFound),
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var p Provider
+			loc := &location{
+				Config:   test.config,
+				Path:     test.path,
+				UseRegex: test.useRegex,
+			}
+			p.buildRedirect(loc)
+
+			assert.Equal(t, test.expected, loc.Redirect)
+		})
+	}
+
+	redirectExecTests := []struct {
+		desc           string
+		config         IngressConfig
+		path           string
+		requestURL     string
+		expectedCode   int
+		expectedTarget string
+	}{
+		{
+			desc:           "temporal redirect matches uppercase path",
+			config:         IngressConfig{TemporalRedirect: new("https://hostname.domain.com/dev/int")},
+			path:           "/(dev/?)?$",
+			requestURL:     "https://hostname.domain.com/DEV",
+			expectedCode:   http.StatusFound,
+			expectedTarget: "https://hostname.domain.com/dev/int",
+		},
+		{
+			desc:           "temporal redirect matches mixed-case path with trailing slash",
+			config:         IngressConfig{TemporalRedirect: new("https://hostname.domain.com/dev/int")},
+			path:           "/(dev/?)?$",
+			requestURL:     "https://hostname.domain.com/Dev/",
+			expectedCode:   http.StatusFound,
+			expectedTarget: "https://hostname.domain.com/dev/int",
+		},
+		{
+			desc:           "temporal redirect matches root path",
+			config:         IngressConfig{TemporalRedirect: new("https://hostname.domain.com/dev/int")},
+			path:           "/(dev/?)?$",
+			requestURL:     "https://hostname.domain.com/",
+			expectedCode:   http.StatusFound,
+			expectedTarget: "https://hostname.domain.com/dev/int",
+		},
+		{
+			desc:         "temporal redirect skips non-matching subpath",
+			config:       IngressConfig{TemporalRedirect: new("https://hostname.domain.com/dev/int")},
+			path:         "/(dev/?)?$",
+			requestURL:   "https://hostname.domain.com/dev/int",
+			expectedCode: http.StatusOK,
+		},
+		{
+			desc:           "permanent redirect preserves capture groups with case-insensitive match",
+			config:         IngressConfig{PermanentRedirect: new("https://redirect.example.com/$1$2")},
+			path:           "/(example)(/.*)",
+			requestURL:     "https://redirect-regex.localhost/EXAMPLE/foo",
+			expectedCode:   http.StatusMovedPermanently,
+			expectedTarget: "https://redirect.example.com/EXAMPLE/foo",
+		},
+	}
+
+	for _, test := range redirectExecTests {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var p Provider
+			loc := &location{
+				Config:   test.config,
+				Path:     test.path,
+				UseRegex: true,
+			}
+			p.buildRedirect(loc)
+			require.NotNil(t, loc.Redirect)
+
+			next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				rw.WriteHeader(http.StatusOK)
+			})
+			h, err := redirect.NewRedirectRegex(context.Background(), next, *loc.Redirect, "test-redirect")
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodGet, test.requestURL, http.NoBody)
+			rw := httptest.NewRecorder()
+			h.ServeHTTP(rw, req)
+
+			assert.Equal(t, test.expectedCode, rw.Code)
+			if test.expectedTarget != "" {
+				assert.Equal(t, test.expectedTarget, rw.Header().Get("Location"))
+			}
 		})
 	}
 }
