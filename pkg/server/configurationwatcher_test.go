@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/provider/aggregator"
@@ -1040,4 +1042,33 @@ func TestEntryPointTLSResolvedOptions(t *testing.T) {
 	t.Cleanup(watcher.Stop)
 
 	<-run
+}
+
+func TestLogConfigurationDoesNotLeakHealthCheckHeaders(t *testing.T) {
+	var buf bytes.Buffer
+	logger := zerolog.New(&buf).Level(zerolog.DebugLevel)
+
+	config := &dynamic.Configuration{
+		HTTP: &dynamic.HTTPConfiguration{
+			Services: map[string]*dynamic.Service{
+				"test": {
+					LoadBalancer: &dynamic.ServersLoadBalancer{
+						HealthCheck: &dynamic.ServerHealthCheck{
+							Path: "/health",
+							Headers: map[string]string{
+								"Authorization": "Bearer super-secret-token",
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	logConfiguration(logger, dynamic.Message{ProviderName: "test", Configuration: config})
+
+	out := buf.String()
+	assert.Contains(t, out, "/health", "the dynamic configuration should be logged")
+	assert.NotContains(t, out, "super-secret-token", "health check header values must not be logged")
+	assert.NotContains(t, out, "Authorization", "health check header names must not be logged")
 }

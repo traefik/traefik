@@ -225,6 +225,15 @@ func logConfiguration(logger zerolog.Logger, configMsg dynamic.Message) {
 			transport.Certificates = tls.Certificates{}
 			transport.RootCAs = []types.FileOrContent{}
 		}
+
+		// Active health check headers can carry credentials (for example an
+		// Authorization header or an API key) used to reach a protected health
+		// endpoint, so they must not be logged.
+		for _, service := range copyConf.HTTP.Services {
+			if service.LoadBalancer != nil && service.LoadBalancer.HealthCheck != nil {
+				service.LoadBalancer.HealthCheck.Headers = nil
+			}
+		}
 	}
 
 	if copyConf.TCP != nil {
