@@ -29,7 +29,7 @@ type throttled interface {
 // maybeThrottledProvide returns the Provide method of the given provider,
 // potentially augmented with some throttling depending on whether and how the
 // provider implements the throttled interface.
-func maybeThrottledProvide(prd provider.Provider, defaultDuration time.Duration) func(chan<- dynamic.Message, *safe.Pool) error {
+func maybeThrottledProvide(prd provider.Provider, defaultDuration time.Duration, syncInitial bool) func(chan<- dynamic.Message, *safe.Pool) error {
 	providerThrottleDuration := defaultDuration
 	if throttled, ok := prd.(throttled); ok {
 		// per-provider throttling
@@ -41,21 +41,88 @@ func maybeThrottledProvide(prd provider.Provider, defaultDuration time.Duration)
 		return prd.Provide
 	}
 
+	if !syncInitial {
+		return func(configurationChan chan<- dynamic.Message, pool *safe.Pool) error {
+			rc := newRingChannel()
+			pool.GoCtx(func(ctx context.Context) {
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case msg := <-rc.out():
+						configurationChan <- msg
+						time.Sleep(providerThrottleDuration)
+					}
+				}
+			})
+
+			return prd.Provide(rc.in(), pool)
+		}
+	}
+
 	return func(configurationChan chan<- dynamic.Message, pool *safe.Pool) error {
+		// Keep handing prd.Provide the non-blocking ringChannel sink so background
+		// watcher goroutines sending without ctx.Done() cannot deadlock pool.Stop().
 		rc := newRingChannel()
+		err := prd.Provide(rc.in(), pool)
+
+		hasInitial := rc.hasBuffered()
+		firstDone := make(chan struct{})
+
+		sleepWithContext := func(ctx context.Context, d time.Duration) bool {
+			timer := time.NewTimer(d)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return false
+			case <-timer.C:
+				return true
+			}
+		}
+
 		pool.GoCtx(func(ctx context.Context) {
+			if hasInitial {
+				// Forward the initial synchronous message before releasing the caller so
+				// internal (ThrottleDuration == 0) cannot overtake it on startup.
+				// This assumes configurationChan is already drained or buffered.
+				select {
+				case msg := <-rc.out():
+					select {
+					case configurationChan <- msg:
+					case <-ctx.Done():
+						close(firstDone)
+						return
+					}
+				case <-ctx.Done():
+					close(firstDone)
+					return
+				}
+			}
+			close(firstDone)
+
+			if hasInitial && !sleepWithContext(ctx, providerThrottleDuration) {
+				return
+			}
+
 			for {
 				select {
 				case <-ctx.Done():
 					return
 				case msg := <-rc.out():
-					configurationChan <- msg
-					time.Sleep(providerThrottleDuration)
+					select {
+					case configurationChan <- msg:
+					case <-ctx.Done():
+						return
+					}
+					if !sleepWithContext(ctx, providerThrottleDuration) {
+						return
+					}
 				}
 			}
 		})
 
-		return prd.Provide(rc.in(), pool)
+		<-firstDone
+		return err
 	}
 }
 
@@ -177,19 +244,19 @@ func (p *ProviderAggregator) Init() error {
 // Provide calls the provide method of every providers.
 func (p *ProviderAggregator) Provide(configurationChan chan<- dynamic.Message, pool *safe.Pool) error {
 	if p.fileProvider != nil {
-		p.launchProvider(configurationChan, pool, p.fileProvider)
+		p.launchProvider(configurationChan, pool, p.fileProvider, true)
 	}
 
 	for _, prd := range p.providers {
 		safe.Go(func() {
-			p.launchProvider(configurationChan, pool, prd)
+			p.launchProvider(configurationChan, pool, prd, false)
 		})
 	}
 
 	// internal provider must be the last because we use it to know if all the providers are loaded.
 	// ConfigurationWatcher will wait for this requiredProvider before applying configurations.
 	if p.internalProvider != nil {
-		p.launchProvider(configurationChan, pool, p.internalProvider)
+		p.launchProvider(configurationChan, pool, p.internalProvider, false)
 	}
 
 	return nil
@@ -202,7 +269,7 @@ func (p *ProviderAggregator) quietAddProvider(provider provider.Provider) {
 	}
 }
 
-func (p *ProviderAggregator) launchProvider(configurationChan chan<- dynamic.Message, pool *safe.Pool, prd provider.Provider) {
+func (p *ProviderAggregator) launchProvider(configurationChan chan<- dynamic.Message, pool *safe.Pool, prd provider.Provider, syncInitial bool) {
 	jsonConf, err := redactor.RemoveCredentials(prd)
 	if err != nil {
 		log.Debug().Err(err).Msgf("Cannot marshal the provider configuration %T", prd)
@@ -219,7 +286,7 @@ func (p *ProviderAggregator) launchProvider(configurationChan chan<- dynamic.Mes
 	log.Info().Msgf("Starting provider %T%s", prd, namespaceInfo)
 	log.Debug().RawJSON("config", []byte(jsonConf)).Msgf("%T provider configuration%s", prd, namespaceInfo)
 
-	if err := maybeThrottledProvide(prd, p.providersThrottleDuration)(configurationChan, pool); err != nil {
+	if err := maybeThrottledProvide(prd, p.providersThrottleDuration, syncInitial)(configurationChan, pool); err != nil {
 		log.Error().Err(err).Msgf("Cannot start the provider %T", prd)
 		return
 	}
