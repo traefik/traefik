@@ -89,6 +89,11 @@ func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithList
 				}
 
 				if accepted && listener.Attached {
+					if listener.CertResolver != "" && len(routerConfs) > 0 && !hasExactHostname(hostnames) {
+						logger.Warn().Str("certificateResolver", listener.CertResolver).
+							Msgf("Traefik does not request a certificate for the TLSRoute on listener %s, because it has no exact hostname", listener.SectionName)
+					}
+
 					for _, rc := range routerConfs {
 						router := rc.Conf.TCP.Routers[rc.Name]
 						if servedBy, alreadyServed := served.register(rc.Name, router.EntryPoints, router.Rule); alreadyServed {
@@ -133,6 +138,34 @@ func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithList
 	}
 }
 
+// hasExactHostname reports whether one of the given hostnames is not a wildcard.
+func hasExactHostname(hostnames []gatev1.Hostname) bool {
+	return slices.ContainsFunc(hostnames, func(hostname gatev1.Hostname) bool {
+		return isExactHostname(string(hostname))
+	})
+}
+
+// exactHostnameDomains returns one domain per exact hostname,
+// for the certificate resolver to request one certificate per hostname, and not a single one for all of them.
+func exactHostnameDomains(hostnames []gatev1.Hostname) []types.Domain {
+	var names []string
+	for _, hostname := range hostnames {
+		if isExactHostname(string(hostname)) {
+			names = append(names, string(hostname))
+		}
+	}
+
+	// The order must be stable, as a different one would be a configuration change.
+	slices.Sort(names)
+
+	var domains []types.Domain
+	for _, name := range slices.Compact(names) {
+		domains = append(domains, types.Domain{Main: name})
+	}
+
+	return domains
+}
+
 // tlsRouteRouter is a router of a TLSRoute, with the configuration of its resources.
 type tlsRouteRouter struct {
 	Name string
@@ -160,14 +193,24 @@ func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener g
 		ruleSource := dynamic.MakeKubernetesRef(route, fmt.Sprintf("/spec/rules/%d", ri))
 
 		rule, priority := hostSNIRule(hostnames)
+
+		// Without a domain, the certificate resolver would read the ones of the rule, which has no exact hostname.
+		certResolver := listener.CertResolver
+		domains := exactHostnameDomains(hostnames)
+		if certResolver == "" || len(domains) == 0 {
+			certResolver, domains = "", nil
+		}
+
 		router := dynamic.TCPRouter{
 			RuleSyntax:  "default",
 			Rule:        rule,
 			Priority:    priority,
 			EntryPoints: []string{listener.EPName},
 			TLS: &dynamic.RouterTCPTLSConfig{
-				Passthrough: listener.TLS != nil && listener.TLS.Mode != nil && *listener.TLS.Mode == gatev1.TLSModePassthrough,
-				Options:     listener.TLSOptionsName,
+				Passthrough:  listener.TLS != nil && listener.TLS.Mode != nil && *listener.TLS.Mode == gatev1.TLSModePassthrough,
+				Options:      listener.TLSOptionsName,
+				CertResolver: certResolver,
+				Domains:      domains,
 			},
 			Metadata: k8s.NewMetadata(
 				routeParentRef,

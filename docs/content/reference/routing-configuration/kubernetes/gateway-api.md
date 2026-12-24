@@ -274,8 +274,9 @@ The TLS settings of an HTTPS or TLS listener in `Terminate` mode can be configur
 | <a id="opt-traefik-iotls-cipher-suites" href="#opt-traefik-iotls-cipher-suites" title="#opt-traefik-iotls-cipher-suites">`traefik.io/tls-cipher-suites`</a> | Comma-separated list of the cipher suites to use.                           |
 | <a id="opt-traefik-iotls-curve-preferences" href="#opt-traefik-iotls-curve-preferences" title="#opt-traefik-iotls-curve-preferences">`traefik.io/tls-curve-preferences`</a> | Comma-separated list of the key exchanges to accept, in order of preference. |
 | <a id="opt-traefik-iotls-sni-strict" href="#opt-traefik-iotls-sni-strict" title="#opt-traefik-iotls-sni-strict">`traefik.io/tls-sni-strict`</a> | When `true`, rejects the connections with no certificate matching the server name. |
+| <a id="opt-traefik-iotls-certresolver" href="#opt-traefik-iotls-certresolver" title="#opt-traefik-iotls-certresolver">`traefik.io/tls-certresolver`</a> | Name of the [certificate resolver](#certificate-resolver) that provides the certificates of the listener. |
 
-The values are the same as the ones of the [TLS options](../http/tls/tls-options.md) `minVersion`, `maxVersion`, `cipherSuites`, `curvePreferences`, and `sniStrict`.
+The values of the TLS settings are the same as the ones of the [TLS options](../http/tls/tls-options.md) `minVersion`, `maxVersion`, `cipherSuites`, `curvePreferences`, and `sniStrict`.
 The settings that the listener does not set keep the Traefik defaults,
 the `default` TLS options are not applied to it.
 
@@ -314,6 +315,49 @@ spec:
 
     HTTPS listeners of different `Gateway` resources with overlapping hostnames on the same port must declare the same TLS options.
     Otherwise, the listeners of the oldest `Gateway` are kept, and the ones of the newer `Gateway` resources are reported as `Conflicted` with the `TLSOptionsConflict` reason.
+
+#### Certificate Resolver
+
+To serve an HTTPS or TLS listener with certificates from a certificate resolver,
+set `traefik.io/tls-certresolver` to the name of a [certificate resolver](../../install-configuration/tls/certificate-resolvers/overview.md) defined in the install configuration.
+The `certificateRefs` field is then optional.
+In `Passthrough` mode, Traefik does not terminate the TLS connections, so the option is ignored.
+
+```yaml
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: my-gateway
+  namespace: default
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: machine-name.domains-alias.ts.net
+      tls:
+        options:
+          traefik.io/tls-certresolver: myresolver
+```
+
+Traefik requests a certificate for the `hostname` of the listener when a route is attached to the listener.
+If the listener has no `hostname`, or a wildcard one, Traefik requests a certificate for each exact hostname of the attached `HTTPRoute`, `GRPCRoute`, and `TLSRoute` resources.
+If none of the attached routes has an exact hostname, Traefik requests no certificate and logs a warning.
+
+A listener that references a certificate resolver that does not exist is not accepted:
+its `Accepted` condition is `False` with the `InvalidTLSConfiguration` reason.
+
+!!! warning "ACME certificate resolvers"
+
+    We do not recommend using an [ACME certificate resolver](../../install-configuration/tls/certificate-resolvers/acme.md) on the listeners.
+    The ACME certificate resolvers of Traefik Proxy are not distributed:
+    each Traefik instance stores its certificates in a local file and answers the ACME challenges on its own,
+    so the certificates are not shared between the instances of a deployment.
+
+    For distributed ACME, we recommend [Traefik Hub](https://traefik.io/traefik-hub/),
+    whose [ACME certificate resolver](https://doc.traefik.io/traefik-hub/api-gateway/reference/install/tls/cert-resolvers/ref-certs-resolvers-acme#configuration-options) has a distributed mode.
 
 ### Listener Filters
 

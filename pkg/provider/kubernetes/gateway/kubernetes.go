@@ -20,6 +20,7 @@ import (
 	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/job"
+	httpmuxer "github.com/traefik/traefik/v3/pkg/muxer/http"
 	"github.com/traefik/traefik/v3/pkg/observability/logs"
 	"github.com/traefik/traefik/v3/pkg/provider"
 	traefikv1alpha1 "github.com/traefik/traefik/v3/pkg/provider/kubernetes/crd/traefikio/v1alpha1"
@@ -75,8 +76,9 @@ const (
 	tlsOptionMaxVersion       = annotationsPrefix + "tls-max-version"
 	tlsOptionCipherSuites     = annotationsPrefix + "tls-cipher-suites"
 	tlsOptionCurvePreferences = annotationsPrefix + "tls-curve-preferences"
-	// TLS setting supported in the TLS options of a listener only.
-	tlsOptionSNIStrict = annotationsPrefix + "tls-sni-strict"
+	// TLS settings supported in the TLS options of a listener only.
+	tlsOptionSNIStrict    = annotationsPrefix + "tls-sni-strict"
+	tlsOptionCertResolver = annotationsPrefix + "tls-certresolver"
 
 	// routeReasonHostnameConflict is raised when an HTTP and a GRPC route are
 	// attached to the same listener with intersecting hostnames.
@@ -128,6 +130,8 @@ type Provider struct {
 	RetryMaxRequestBodyBytes int64            `description:"Defines the maximum request body size (in bytes) buffered for HTTPRoute retries. If negative, the limit is disabled." json:"retryMaxRequestBodyBytes,omitempty" toml:"retryMaxRequestBodyBytes,omitempty" yaml:"retryMaxRequestBodyBytes,omitempty" export:"true"`
 
 	EntryPoints map[string]Entrypoint `json:"-" toml:"-" yaml:"-" label:"-" file:"-"`
+	// CertResolvers is the list of the names of the certificate resolvers of the install configuration.
+	CertResolvers []string `json:"-" toml:"-" yaml:"-" label:"-" file:"-"`
 
 	// groupKindFilterFuncs is the list of allowed Group and Kinds for the Filter ExtensionRef objects.
 	groupKindFilterFuncs map[string]map[string]BuildFilterFunc
@@ -222,6 +226,9 @@ type gatewayListener struct {
 	// TLSOptionsName is the name of the TLSOptions of a TLS listener.
 	// It is empty for an HTTPS listener, as its TLSOptions are set on its parent routers.
 	TLSOptionsName string
+
+	// CertResolver is the name of the certificate resolver of the listener TLS options, empty when it sets none.
+	CertResolver string
 }
 
 type gatewayWithListeners struct {
@@ -495,6 +502,8 @@ func (p *Provider) BuildConfiguration(ctx context.Context) (*dynamic.Configurati
 	// A listener with no route attached gives a parent router with no child,
 	// which the router manager reports in error as it has no service either.
 	dropChildlessListenerRouters(conf, listenerRouters)
+
+	setListenerRoutersDomains(ctx, conf, listenerRouters)
 
 	for _, gwl := range gatewaysWithListeners {
 		logger := log.Ctx(ctx).With().
@@ -871,7 +880,9 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 			}
 
 			if !isTLSPassthrough {
-				if len(listener.TLS.CertificateRefs) == 0 {
+				// A certificate resolver provides the certificates, so it makes the CertificateRefs optional.
+				_, hasCertResolver := listener.TLS.Options[tlsOptionCertResolver]
+				if len(listener.TLS.CertificateRefs) == 0 && !hasCertResolver {
 					gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions, metav1.Condition{
 						Type:               string(gatev1.ListenerConditionResolvedRefs),
 						Status:             metav1.ConditionFalse,
@@ -945,6 +956,9 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 				// The TLS options are checked before the frontend validation is claimed,
 				// so that a rejected listener does not hold the frontend validation of the port.
 				tlsOptions, err := parseListenerTLSOptions(listener.TLS.Options)
+				if err == nil {
+					gatewayListeners[i].CertResolver, err = p.listenerCertResolver(listener.TLS.Options)
+				}
 				if err != nil {
 					gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions, metav1.Condition{
 						Type:               string(gatev1.ListenerConditionAccepted),
@@ -958,7 +972,7 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 				}
 
 				// HTTPS listeners of different Gateways with overlapping hostnames must declare the same TLS options, the oldest Gateway wins.
-				if listener.Protocol == gatev1.HTTPSProtocolType && claims.listenerTLSOptionsConflict(listener.Port, gatewayKey, hostname, tlsOptions) {
+				if listener.Protocol == gatev1.HTTPSProtocolType && claims.listenerTLSOptionsConflict(listener.Port, gatewayKey, hostname, tlsOptions, gatewayListeners[i].CertResolver) {
 					gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions,
 						makeListenerConflictConditions(generation, listenerReasonTLSOptionsConflict, "An older Gateway already declares different TLS options for an overlapping hostname on this port")...)
 					continue
@@ -1023,7 +1037,7 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 
 		// The filters and the TLS options are recorded once the listener is valid, so a rejected listener does not hold them.
 		if isHTTP {
-			claims.claimHTTPListener(listener.Port, gatewayKey, hostname, gatewayListeners[i].Middlewares, listener.Protocol, gatewayListeners[i].TLSOptions)
+			claims.claimHTTPListener(listener.Port, gatewayKey, hostname, gatewayListeners[i].Middlewares, listener.Protocol, gatewayListeners[i].TLSOptions, gatewayListeners[i].CertResolver)
 		}
 
 		gatewayListeners[i].Attached = true
@@ -1046,11 +1060,30 @@ type uniqListener struct {
 	port     gatev1.PortNumber
 }
 
+// parentRouter identifies the parent router of listeners, and the hostname it serves.
+type parentRouter struct {
+	name     string
+	hostname string
+	// entryPointHostnames are the hostnames of all the parent routers sharing the entry point.
+	entryPointHostnames []string
+}
+
+// serves reports whether the parent router is the most specific match for the given hostname.
+func (r parentRouter) serves(hostname string) bool {
+	if !hostnameCovers(r.hostname, hostname) {
+		return false
+	}
+
+	return !slices.ContainsFunc(r.entryPointHostnames, func(other string) bool {
+		return other != r.hostname && hostnameCovers(r.hostname, other) && hostnameCovers(other, hostname)
+	})
+}
+
 // buildListenerRouters builds a parent router per entry point hostname, scoped to the requests it
 // is the most specific match for. Electing the listener per Gateway isolates the listeners of a
 // Gateway without hiding the routes of the other Gateways sharing the entry point.
-func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, frontendValidations map[gatev1.PortNumber]*tls.ClientAuth, conf *dynamic.Configuration) []string {
-	var listenerRouterNames []string
+func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, frontendValidations map[gatev1.PortNumber]*tls.ClientAuth, conf *dynamic.Configuration) []parentRouter {
+	var parentRouters []parentRouter
 
 	hostnamesByListener := map[uniqListener][]string{}
 	for _, gateway := range gateways {
@@ -1092,6 +1125,7 @@ func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, fronten
 			}
 
 			var tlsOptions *tls.Options
+			var certResolver string
 
 			for _, gateway := range gateways {
 				listener := mostSpecificListener(gateway.listeners, uniq, hostname)
@@ -1110,6 +1144,9 @@ func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, fronten
 				// They also declare the same TLS options (see listenerTLSOptionsConflict).
 				if listener.TLSOptions != nil {
 					tlsOptions = listener.TLSOptions
+				}
+				if listener.CertResolver != "" {
+					certResolver = listener.CertResolver
 				}
 
 				listenerRouter.Metadata.Kubernetes.Sources.Add(listener.ListenerSource)
@@ -1134,20 +1171,25 @@ func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, fronten
 				conf.TLS.Options[listenerRouterName] = listenerTLSOptions
 
 				listenerRouter.TLS = &dynamic.RouterTLSConfig{
-					Options: listenerRouterName,
+					Options:      listenerRouterName,
+					CertResolver: certResolver,
 				}
 			}
 
 			conf.HTTP.Routers[listenerRouterName] = listenerRouter
-			listenerRouterNames = append(listenerRouterNames, listenerRouterName)
+			parentRouters = append(parentRouters, parentRouter{
+				name:                listenerRouterName,
+				hostname:            hostname,
+				entryPointHostnames: hostnames,
+			})
 		}
 	}
 
-	return listenerRouterNames
+	return parentRouters
 }
 
 // dropChildlessListenerRouters removes the parent routers no route is attached to.
-func dropChildlessListenerRouters(conf *dynamic.Configuration, listenerRouterNames []string) {
+func dropChildlessListenerRouters(conf *dynamic.Configuration, parentRouters []parentRouter) {
 	parents := map[string]struct{}{}
 	for _, router := range conf.HTTP.Routers {
 		for _, parent := range router.ParentRefs {
@@ -1155,14 +1197,71 @@ func dropChildlessListenerRouters(conf *dynamic.Configuration, listenerRouterNam
 		}
 	}
 
-	for _, name := range listenerRouterNames {
-		if _, ok := parents[name]; ok {
+	for _, parent := range parentRouters {
+		if _, ok := parents[parent.name]; ok {
 			continue
 		}
 
-		delete(conf.HTTP.Routers, name)
-		delete(conf.TLS.Options, name)
+		delete(conf.HTTP.Routers, parent.name)
+		delete(conf.TLS.Options, parent.name)
 	}
+}
+
+// setListenerRoutersDomains sets the domains of the parent routers using a certificate resolver,
+// and removes the certificate resolver from the ones with no domain.
+// The certificate resolvers read the domains from the rule of the routers with a TLS configuration,
+// but the rule of a parent router without an exact hostname has none, they are only known by its child routers.
+func setListenerRoutersDomains(ctx context.Context, conf *dynamic.Configuration, parentRouters []parentRouter) {
+	for _, parent := range parentRouters {
+		listenerRouter, ok := conf.HTTP.Routers[parent.name]
+		if !ok || listenerRouter.TLS == nil || listenerRouter.TLS.CertResolver == "" {
+			continue
+		}
+
+		if isExactHostname(parent.hostname) {
+			continue
+		}
+
+		var domains []string
+		for name, router := range conf.HTTP.Routers {
+			if !slices.Contains(router.ParentRefs, parent.name) {
+				continue
+			}
+
+			routerDomains, err := httpmuxer.ParseDomains(router.Rule)
+			if err != nil {
+				log.Ctx(ctx).Error().Err(err).Str(logs.RouterName, name).Msg("Unable to parse router domains")
+				continue
+			}
+
+			for _, domain := range routerDomains {
+				if isExactHostname(domain) && parent.serves(domain) {
+					domains = append(domains, domain)
+				}
+			}
+		}
+
+		// Without a domain, the certificate resolver would read the ones of the rule, which has no exact hostname.
+		if len(domains) == 0 {
+			log.Ctx(ctx).Warn().Str(logs.RouterName, parent.name).Str("certificateResolver", listenerRouter.TLS.CertResolver).
+				Msg("Traefik does not request a certificate for the listener, because no attached route has an exact hostname")
+
+			listenerRouter.TLS.CertResolver = ""
+
+			continue
+		}
+
+		// The order must be stable, as a different one would be a configuration change.
+		slices.Sort(domains)
+		for _, domain := range slices.Compact(domains) {
+			listenerRouter.TLS.Domains = append(listenerRouter.TLS.Domains, types.Domain{Main: domain})
+		}
+	}
+}
+
+// isExactHostname reports whether the given hostname is set, and is not a wildcard.
+func isExactHostname(hostname string) bool {
+	return hostname != "" && !strings.Contains(hostname, "*")
 }
 
 func mostSpecificListener(listeners []gatewayListener, uniq uniqListener, hostname string) *gatewayListener {
@@ -2418,11 +2517,12 @@ type listenerClaims struct {
 
 // httpListenerClaim holds the filter middlewares, and the TLS options, of a valid HTTP or HTTPS listener.
 type httpListenerClaim struct {
-	gateway     string
-	hostname    string
-	middlewares []string
-	protocol    gatev1.ProtocolType
-	tlsOptions  *tls.Options
+	gateway      string
+	hostname     string
+	middlewares  []string
+	protocol     gatev1.ProtocolType
+	tlsOptions   *tls.Options
+	certResolver string
 }
 
 func newListenerClaims(frontendValidations map[gatev1.PortNumber]*tls.ClientAuth, httpListeners map[gatev1.PortNumber][]httpListenerClaim) *listenerClaims {
@@ -2450,17 +2550,24 @@ func (c *listenerClaims) listenerFiltersConflict(port gatev1.PortNumber, gateway
 // listenerTLSOptionsConflict reports whether an HTTPS listener declares other TLS options
 // than an HTTPS listener of another Gateway with an overlapping hostname on the port.
 // The TLS options are set on the parent routers, as the listener filters, so the same rule applies.
-func (c *listenerClaims) listenerTLSOptionsConflict(port gatev1.PortNumber, gateway, hostname string, tlsOptions *tls.Options) bool {
+func (c *listenerClaims) listenerTLSOptionsConflict(port gatev1.PortNumber, gateway, hostname string, tlsOptions *tls.Options, certResolver string) bool {
 	return slices.ContainsFunc(c.httpListeners[port], func(claim httpListenerClaim) bool {
 		return claim.gateway != gateway && claim.protocol == gatev1.HTTPSProtocolType &&
 			(hostnameCovers(claim.hostname, hostname) || hostnameCovers(hostname, claim.hostname)) &&
-			!reflect.DeepEqual(claim.tlsOptions, tlsOptions)
+			(claim.certResolver != certResolver || !reflect.DeepEqual(claim.tlsOptions, tlsOptions))
 	})
 }
 
 // claimHTTPListener records the filters, and the TLS options, of a valid HTTP or HTTPS listener.
-func (c *listenerClaims) claimHTTPListener(port gatev1.PortNumber, gateway, hostname string, middlewares []string, protocol gatev1.ProtocolType, tlsOptions *tls.Options) {
-	c.httpListeners[port] = append(c.httpListeners[port], httpListenerClaim{gateway: gateway, hostname: hostname, middlewares: middlewares, protocol: protocol, tlsOptions: tlsOptions})
+func (c *listenerClaims) claimHTTPListener(port gatev1.PortNumber, gateway, hostname string, middlewares []string, protocol gatev1.ProtocolType, tlsOptions *tls.Options, certResolver string) {
+	c.httpListeners[port] = append(c.httpListeners[port], httpListenerClaim{
+		gateway:      gateway,
+		hostname:     hostname,
+		middlewares:  middlewares,
+		protocol:     protocol,
+		tlsOptions:   tlsOptions,
+		certResolver: certResolver,
+	})
 }
 
 // parseListenerTLSOptions reads the TLS settings from the TLS options of a listener.
@@ -2471,7 +2578,8 @@ func parseListenerTLSOptions(options map[gatev1.AnnotationKey]gatev1.AnnotationV
 	// The settings shared with the BackendTLSPolicy options are read the same way.
 	sharedOptions := make(map[gatev1.AnnotationKey]gatev1.AnnotationValue)
 	for key, value := range options {
-		if !strings.HasPrefix(string(key), annotationsPrefix) {
+		// The certificate resolver is not a TLS setting, see listenerCertResolver.
+		if !strings.HasPrefix(string(key), annotationsPrefix) || key == tlsOptionCertResolver {
 			continue
 		}
 
@@ -2509,6 +2617,23 @@ func parseListenerTLSOptions(options map[gatev1.AnnotationKey]gatev1.AnnotationV
 	}
 
 	return tlsOptions, nil
+}
+
+// listenerCertResolver reads the name of the certificate resolver from the TLS options of a listener.
+// It returns an empty name when the listener sets none.
+func (p *Provider) listenerCertResolver(options map[gatev1.AnnotationKey]gatev1.AnnotationValue) (string, error) {
+	value, ok := options[tlsOptionCertResolver]
+	if !ok {
+		return "", nil
+	}
+
+	name := string(value)
+
+	if !slices.Contains(p.CertResolvers, name) {
+		return "", fmt.Errorf("invalid TLS option %q: unknown certificate resolver %q", tlsOptionCertResolver, name)
+	}
+
+	return name, nil
 }
 
 // makeListenerTLSOptionsName returns the name of the TLS options of the given listener.

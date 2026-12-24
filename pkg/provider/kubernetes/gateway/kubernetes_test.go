@@ -22768,6 +22768,256 @@ func Test_loadGatewayListeners_tlsOptions(t *testing.T) {
 	}
 }
 
+func Test_loadGatewayListeners_certResolver(t *testing.T) {
+	k8sObjects, gwObjects := readResources(t, []string{"frontend_validation_ca_refs.yml"})
+
+	kubeClient := kubefake.NewClientset(k8sObjects...)
+	gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+
+	client := NewClient(&Provider{}, kubeClient, gwClient)
+
+	eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+	require.NoError(t, err)
+	<-eventCh
+
+	p := Provider{
+		EntryPoints:   map[string]Entrypoint{"websecure": {Address: ":443"}},
+		CertResolvers: []string{"tailscale", "acme"},
+		k8sClient:     client,
+	}
+
+	certificateRefs := []gatev1.SecretObjectReference{
+		{Kind: new(gatev1.Kind("Secret")), Group: new(gatev1.Group("")), Name: "tls-secret"},
+	}
+
+	newGateway := func(name string, protocol gatev1.ProtocolType, tlsConfig *gatev1.ListenerTLSConfig) *gatev1.Gateway {
+		return &gatev1.Gateway{
+			Name:       name,
+			Namespace:  "default",
+			Generation: 1,
+			Spec: gatev1.GatewaySpec{
+				Listeners: []gatev1.Listener{
+					{
+						Name:     "listener",
+						Protocol: protocol,
+						Port:     443,
+						Hostname: new(gatev1.Hostname("machine.tailnet.ts.net")),
+						TLS:      tlsConfig,
+					},
+				},
+			},
+		}
+	}
+
+	testCases := []struct {
+		desc                 string
+		protocol             gatev1.ProtocolType
+		older                *gatev1.ListenerTLSConfig
+		tls                  *gatev1.ListenerTLSConfig
+		expectedCertResolver string
+		expectedTLSOptions   bool
+		expectedReason       string
+		expectedMessage      string
+	}{
+		{
+			desc:     "HTTPS listener without certificateRefs",
+			protocol: gatev1.HTTPSProtocolType,
+			tls: &gatev1.ListenerTLSConfig{
+				Options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-certresolver": "tailscale"},
+			},
+			expectedCertResolver: "tailscale",
+		},
+		{
+			desc:     "TLS listener without certificateRefs",
+			protocol: gatev1.TLSProtocolType,
+			tls: &gatev1.ListenerTLSConfig{
+				Options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-certresolver": "tailscale"},
+			},
+			expectedCertResolver: "tailscale",
+		},
+		{
+			desc:     "with certificateRefs and TLS settings",
+			protocol: gatev1.HTTPSProtocolType,
+			tls: &gatev1.ListenerTLSConfig{
+				CertificateRefs: certificateRefs,
+				Options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{
+					"traefik.io/tls-certresolver": "tailscale",
+					"traefik.io/tls-min-version":  "VersionTLS13",
+				},
+			},
+			expectedCertResolver: "tailscale",
+			expectedTLSOptions:   true,
+		},
+		{
+			desc:     "passthrough listener ignores the certificate resolver",
+			protocol: gatev1.TLSProtocolType,
+			tls: &gatev1.ListenerTLSConfig{
+				Mode:    new(gatev1.TLSModePassthrough),
+				Options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-certresolver": "acme"},
+			},
+		},
+		{
+			desc:     "HTTPS listener with an ACME certificate resolver",
+			protocol: gatev1.HTTPSProtocolType,
+			tls: &gatev1.ListenerTLSConfig{
+				Options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-certresolver": "acme"},
+			},
+			expectedCertResolver: "acme",
+		},
+		{
+			desc:     "unknown certificate resolver",
+			protocol: gatev1.TLSProtocolType,
+			tls: &gatev1.ListenerTLSConfig{
+				Options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-certresolver": "foo"},
+			},
+			expectedReason:  "InvalidTLSConfiguration",
+			expectedMessage: `invalid TLS option "traefik.io/tls-certresolver": unknown certificate resolver "foo"`,
+		},
+		{
+			desc:     "other certificate resolver than an older Gateway on an overlapping hostname",
+			protocol: gatev1.HTTPSProtocolType,
+			older:    &gatev1.ListenerTLSConfig{CertificateRefs: certificateRefs},
+			tls: &gatev1.ListenerTLSConfig{
+				Options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-certresolver": "tailscale"},
+			},
+			expectedReason:  string(listenerReasonTLSOptionsConflict),
+			expectedMessage: "An older Gateway already declares different TLS options for an overlapping hostname on this port",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			frontendValidations := map[gatev1.PortNumber]*tls.ClientAuth{}
+			httpListeners := map[gatev1.PortNumber][]httpListenerClaim{}
+			conf := &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{Routers: map[string]*dynamic.Router{}},
+				TLS:  &dynamic.TLSConfiguration{Options: map[string]tls.Options{}},
+			}
+
+			if test.older != nil {
+				listeners := p.loadGatewayListeners(t.Context(), newGateway("older", test.protocol, test.older), nil, newListenerClaims(frontendValidations, httpListeners), conf)
+				require.Len(t, listeners, 1)
+				require.True(t, listeners[0].Attached)
+			}
+
+			listeners := p.loadGatewayListeners(t.Context(), newGateway("gateway", test.protocol, test.tls), nil, newListenerClaims(frontendValidations, httpListeners), conf)
+			require.Len(t, listeners, 1)
+
+			if test.expectedReason != "" {
+				assert.False(t, listeners[0].Attached)
+
+				accepted := meta.FindStatusCondition(listeners[0].Status.Conditions, string(gatev1.ListenerConditionAccepted))
+				require.NotNil(t, accepted)
+				assert.Equal(t, metav1.ConditionFalse, accepted.Status)
+				assert.Equal(t, test.expectedReason, accepted.Reason)
+				assert.Equal(t, test.expectedMessage, accepted.Message)
+
+				return
+			}
+
+			assert.True(t, listeners[0].Attached)
+			assert.Empty(t, listeners[0].Status.Conditions)
+			assert.Equal(t, test.expectedCertResolver, listeners[0].CertResolver)
+			assert.Equal(t, test.expectedTLSOptions, listeners[0].TLSOptions != nil)
+		})
+	}
+}
+
+func TestProvider_BuildConfiguration_certResolver(t *testing.T) {
+	k8sObjects, gwObjects := readResources(t, []string{"services.yml", "with_listener_certresolver.yml"})
+
+	client := NewClient(&Provider{}, kubefake.NewClientset(k8sObjects...), newGatewaySimpleClientSet(t, gwObjects...))
+
+	eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+	require.NoError(t, err)
+	<-eventCh
+
+	p := Provider{
+		EntryPoints: map[string]Entrypoint{
+			"websecure": {Address: ":443"},
+			"tls":       {Address: ":8443"},
+		},
+		CertResolvers: []string{"tailscale"},
+		k8sClient:     client,
+	}
+
+	conf, statusReport, err := p.BuildConfiguration(t.Context())
+	require.NoError(t, err)
+
+	// The newer Gateway declares no certificate resolver for a hostname the older Gateway uses one for.
+	require.Len(t, statusReport.gatewayListeners, 2)
+	require.Len(t, statusReport.gatewayListeners[1].listeners, 2)
+	for _, listener := range statusReport.gatewayListeners[1].listeners {
+		if listener.SectionName != "conflict" {
+			assert.True(t, listener.Attached)
+			continue
+		}
+
+		assert.False(t, listener.Attached)
+
+		conflicted := meta.FindStatusCondition(listener.Status.Conditions, string(gatev1.ListenerConditionConflicted))
+		require.NotNil(t, conflicted)
+		assert.Equal(t, string(listenerReasonTLSOptionsConflict), conflicted.Reason)
+	}
+
+	httpTLS := map[string]*dynamic.RouterTLSConfig{}
+	for _, router := range conf.HTTP.Routers {
+		// Only the parent routers can have a TLS configuration.
+		if len(router.ParentRefs) > 0 {
+			assert.Nil(t, router.TLS)
+			continue
+		}
+
+		require.NotNil(t, router.TLS)
+		httpTLS[router.Rule] = &dynamic.RouterTLSConfig{CertResolver: router.TLS.CertResolver, Domains: router.TLS.Domains}
+	}
+
+	assert.Equal(t, map[string]*dynamic.RouterTLSConfig{
+		// The domain of an exact hostname is read from the rule.
+		`Host("exact.tailnet.ts.net")`: {CertResolver: "tailscale"},
+		// The listener with no certificate resolver serves this hostname.
+		`Host("secret.tailnet.ts.net")`: {},
+		// No certificate is requested without an exact hostname.
+		`Host("**.wild.ts.net")`: {},
+		// The domains are the hostnames of the routes of both Gateways sharing the parent router.
+		`Host("**.multi.ts.net")`: {
+			CertResolver: "tailscale",
+			Domains:      []types.Domain{{Main: "one.multi.ts.net"}, {Main: "two.multi.ts.net"}},
+		},
+		// The listener of a ListenerSet.
+		`Host("**.ls.ts.net")`: {
+			CertResolver: "tailscale",
+			Domains:      []types.Domain{{Main: "app.ls.ts.net"}},
+		},
+		// The domains are the hostnames of the HTTPRoutes and of the GRPCRoute.
+		`(Host("*")) && !(Host("**.ls.ts.net") || Host("**.multi.ts.net") || Host("**.wild.ts.net") || Host("exact.tailnet.ts.net") || Host("secret.tailnet.ts.net"))`: {
+			CertResolver: "tailscale",
+			Domains:      []types.Domain{{Main: "a.tailnet.ts.net"}, {Main: "b.tailnet.ts.net"}, {Main: "grpc.tailnet.ts.net"}},
+		},
+	}, httpTLS)
+
+	tcpTLS := map[string]*dynamic.RouterTCPTLSConfig{}
+	for name, router := range conf.TCP.Routers {
+		if name != "deny-unknown-host" {
+			tcpTLS[router.Rule] = router.TLS
+		}
+	}
+
+	assert.Equal(t, map[string]*dynamic.RouterTCPTLSConfig{
+		`HostSNI("tls.tailnet.ts.net")`: {
+			CertResolver: "tailscale",
+			Domains:      []types.Domain{{Main: "tls.tailnet.ts.net"}},
+		},
+		// One certificate is requested per exact hostname, and none for the wildcard one.
+		`HostSNI("two.tls.ts.net") || HostSNIRegexp("^[a-z0-9-\\.]+\\.tls\\.ts\\.net$") || HostSNI("one.tls.ts.net")`: {
+			CertResolver: "tailscale",
+			Domains:      []types.Domain{{Main: "one.tls.ts.net"}, {Main: "two.tls.ts.net"}},
+		},
+		// No certificate is requested without an exact hostname.
+		`HostSNI("*")`: {},
+	}, tcpTLS)
+}
+
 func Test_loadGatewayListeners_tlsOptions_rejectedListenerClaims(t *testing.T) {
 	k8sObjects, gwObjects := readResources(t, []string{"frontend_validation_ca_refs.yml"})
 
