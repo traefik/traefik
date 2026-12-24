@@ -1354,6 +1354,94 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 			},
 		},
 		{
+			desc: "2 ingresses in different namespaces with colliding service keys",
+			expected: &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Middlewares: map[string]*dynamic.Middleware{},
+					Routers: map[string]*dynamic.Router{
+						"shop-one-shop-test": {
+							Rule:    `Host("shop.test") && PathPrefix("/")`,
+							Service: "shop-api-web-80-27c776f36340d73988ca",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "shop", Name: "one"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "shop", Name: "one", Path: "/metadata/annotations"},
+										{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "shop", Name: "one", Path: "/spec/rules/0/http/paths/0"},
+									},
+								},
+							},
+						},
+						"shop-api-two-shop-api-test": {
+							Rule:    `Host("shop-api.test") && PathPrefix("/")`,
+							Service: "shop-api-web-80-91447e1a0492b040e58d",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "shop-api", Name: "two"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "shop-api", Name: "two", Path: "/metadata/annotations"},
+										{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "shop-api", Name: "two", Path: "/spec/rules/0/http/paths/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"shop-api-web-80-27c776f36340d73988ca": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Strategy:       dynamic.BalancerStrategyWRR,
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: ptypes.Duration(100 * time.Millisecond),
+								},
+								Servers: []dynamic.Server{
+									{
+										URL: "http://10.10.0.1:8080",
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "shop", Name: "api-web"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "shop", Name: "api-web", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "shop", Name: "api-web", Path: "/spec/ports/0"},
+										{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "shop", Name: "one", Path: "/spec/rules/0/http/paths/0/backend"},
+									},
+									ServicePort: "80",
+								},
+							},
+						},
+						"shop-api-web-80-91447e1a0492b040e58d": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Strategy:       dynamic.BalancerStrategyWRR,
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: ptypes.Duration(100 * time.Millisecond),
+								},
+								Servers: []dynamic.Server{
+									{
+										URL: "http://10.11.0.1:8080",
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "shop-api", Name: "web"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "shop-api", Name: "web", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "shop-api", Name: "web", Path: "/spec/ports/0"},
+										{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "shop-api", Name: "two", Path: "/spec/rules/0/http/paths/0/backend"},
+									},
+									ServicePort: "80",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
 			desc: "Ingress with unknown service port name",
 			expected: &dynamic.Configuration{
 				HTTP: &dynamic.HTTPConfiguration{
