@@ -13308,7 +13308,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-backend",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-default-backend-no-rules-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -13329,7 +13329,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-backend-tls",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-default-backend-no-rules-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -13574,7 +13574,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-7-ingress-with-default-backend-per-host-custom-http-errors-56-rule-0-default-backend",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-default-backend-per-host-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -13595,7 +13595,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-7-ingress-with-default-backend-per-host-custom-http-errors-56-rule-0-default-backend-tls",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-default-backend-per-host-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -13616,7 +13616,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-7-ingress-with-default-backend-per-host-custom-http-errors-56-rule-0-path-0",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-default-backend-per-host-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -13637,7 +13637,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-7-ingress-with-default-backend-per-host-custom-http-errors-56-rule-0-path-0-tls",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-default-backend-per-host-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -23028,7 +23028,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-7-ingress-with-custom-http-errors-and-default-backend-51-rule-0-path-0",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-custom-http-errors-and-default-backend"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -23048,7 +23048,7 @@ func TestLoadIngresses(t *testing.T) {
 							Errors: &dynamic.ErrorPage{
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-7-ingress-with-custom-http-errors-and-default-backend-51-rule-0-path-0-tls", NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-custom-http-errors-and-default-backend"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -23305,7 +23305,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-7-ingress-a-with-custom-http-errors-33-rule-0-path-0",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-a-with-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -23325,7 +23325,7 @@ func TestLoadIngresses(t *testing.T) {
 							Errors: &dynamic.ErrorPage{
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-7-ingress-a-with-custom-http-errors-33-rule-0-path-0-tls", NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-a-with-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -23376,7 +23376,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-7-ingress-b-with-custom-http-errors-33-rule-0-path-0",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-b-with-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -23396,7 +23396,7 @@ func TestLoadIngresses(t *testing.T) {
 							Errors: &dynamic.ErrorPage{
 								Status:  []string{"404", "415"},
 								Service: "default-backend-default-7-ingress-b-with-custom-http-errors-33-rule-0-path-0-tls", NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-b-with-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -23743,7 +23743,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "415"},
 								Service: "default-backend",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -23764,7 +23764,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "415"},
 								Service: "default-backend",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-custom-http-errors"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -37366,7 +37366,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "500"},
 								Service: "default-backend-default-7-ingress-with-custom-http-errors-and-upstream-hash-by-52-rule-0-path-0",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-custom-http-errors-and-upstream-hash-by"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
@@ -37387,7 +37387,7 @@ func TestLoadIngresses(t *testing.T) {
 								Status:  []string{"404", "500"},
 								Service: "default-backend-default-7-ingress-with-custom-http-errors-and-upstream-hash-by-52-rule-0-path-0-tls",
 								NginxHeaders: &http.Header{
-									"X-Namespaces":   {"default"},
+									"X-Namespace":    {"default"},
 									"X-Ingress-Name": {"ingress-with-custom-http-errors-and-upstream-hash-by"},
 									"X-Service-Name": {"whoami"},
 									"X-Service-Port": {"80"},
