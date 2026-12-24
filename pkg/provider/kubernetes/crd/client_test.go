@@ -58,3 +58,51 @@ func TestClientIgnoresHelmOwnedSecrets(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, found)
 }
+
+func TestClientIgnoresHelmOwnedConfigMaps(t *testing.T) {
+	configMap := &corev1.ConfigMap{
+		Namespace: "default",
+		Name:      "config-map",
+	}
+	helmConfigMap := &corev1.ConfigMap{
+		Namespace: "default",
+		Name:      "helm-config-map",
+		Labels: map[string]string{
+			"owner": "helm",
+		},
+	}
+
+	kubeClient := kubefake.NewClientset(helmConfigMap, configMap)
+	crdClient := traefikcrdfake.NewClientset()
+
+	client := NewClient(&Provider{}, kubeClient, crdClient)
+
+	stopCh := make(chan struct{})
+
+	eventCh, err := client.WatchAll(nil, stopCh)
+	require.NoError(t, err)
+
+	select {
+	case event := <-eventCh:
+		cm, ok := event.(*corev1.ConfigMap)
+		require.True(t, ok)
+
+		assert.NotEqual(t, "helm-config-map", cm.Name)
+	case <-time.After(50 * time.Millisecond):
+		assert.Fail(t, "expected to receive event for config map")
+	}
+
+	select {
+	case <-eventCh:
+		assert.Fail(t, "received more than one event")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	_, found, err := client.GetConfigMap("default", "config-map")
+	require.NoError(t, err)
+	assert.True(t, found)
+
+	_, found, err = client.GetConfigMap("default", "helm-config-map")
+	require.NoError(t, err)
+	assert.False(t, found)
+}
