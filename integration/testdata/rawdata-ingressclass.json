@@ -46,7 +46,7 @@
 			"entryPoints": [
 				"web"
 			],
-			"service": "default-whoami-80",
+			"service": "default-whoami-80-b08b5838443b99387085",
 			"rule": "Host(\"whoami.test.keep\") \u0026\u0026 PathPrefix(\"/keep\")",
 			"priority": 47,
 			"observability": {
@@ -128,7 +128,7 @@
 				"dashboard@internal"
 			]
 		},
-		"default-whoami-80@kubernetes": {
+		"default-whoami-80-b08b5838443b99387085@kubernetes": {
 			"loadBalancer": {
 				"servers": [
 					{

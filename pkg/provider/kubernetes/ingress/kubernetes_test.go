@@ -70,7 +70,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -83,7 +83,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -124,7 +124,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						"testing-bar": {
 							Rule:        `Path("/bar")`,
 							EntryPoints: []string{"ep1", "ep2"},
-							Service:     "testing-service1-80",
+							Service:     "testing-service1-80-e67aa3518e992eb7cee7",
 							Middlewares: []string{"md1", "md2"},
 							Priority:    42,
 							RuleSyntax:  "v2",
@@ -160,7 +160,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -209,7 +209,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -222,7 +222,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 						"testing-foo": {
 							Rule:    `PathPrefix("/foo")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -235,7 +235,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -276,7 +276,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar-bar-41871576e140babe40bd": {
 							Rule:    `Host("*.bar") && PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -289,7 +289,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 						"testing-bar-bar-605945111a3c9f84dc65": {
 							Rule:    `Host("bar") && PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -302,7 +302,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -343,7 +343,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-foo-bar-930f0e8b221e60bc7ab7": {
 							Rule:    `PathPrefix("/foo/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -356,7 +356,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 						"testing-foo-bar-207cc2245cb31ba18e29": {
 							Rule:    `PathPrefix("/foo-bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -369,7 +369,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -410,7 +410,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -423,7 +423,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 						"testing-foo": {
 							Rule:    `PathPrefix("/foo")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -436,7 +436,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -477,7 +477,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -490,7 +490,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -530,7 +530,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-example-com": {
 							Rule:    `Host("example.com")`,
-							Service: "testing-example-com-80",
+							Service: "testing-example-com-80-a5f7d7aca42d4f376dc6",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -543,7 +543,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-example-com-80": {
+						"testing-example-com-80-a5f7d7aca42d4f376dc6": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -580,7 +580,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -593,7 +593,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 						"testing-traefik-tchouk-foo": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/foo")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -606,7 +606,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -647,7 +647,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -660,7 +660,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 						"testing-traefik-courgette-carotte": {
 							Rule:    `Host("traefik.courgette") && PathPrefix("/carotte")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -673,7 +673,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -714,7 +714,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -727,7 +727,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 						"testing-traefik-courgette-carotte": {
 							Rule:    `Host("traefik.courgette") && PathPrefix("/carotte")`,
-							Service: "testing-service2-8082",
+							Service: "testing-service2-8082-afdc91844c808eff0d23",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -740,7 +740,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -768,7 +768,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 								},
 							},
 						},
-						"testing-service2-8082": {
+						"testing-service2-8082-afdc91844c808eff0d23": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -809,7 +809,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -822,7 +822,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -961,7 +961,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -974,7 +974,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1014,7 +1014,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-tchouk",
+							Service: "testing-service1-tchouk-c2418d0482473a9c6b9f",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1027,7 +1027,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-tchouk": {
+						"testing-service1-tchouk-c2418d0482473a9c6b9f": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1067,7 +1067,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-tchouk",
+							Service: "testing-service1-tchouk-c2418d0482473a9c6b9f",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1080,7 +1080,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-tchouk": {
+						"testing-service1-tchouk-c2418d0482473a9c6b9f": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1120,7 +1120,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-tchouk",
+							Service: "testing-service1-tchouk-c2418d0482473a9c6b9f",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1133,7 +1133,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 						"testing-traefik-tchouk-foo": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/foo")`,
-							Service: "testing-service1-carotte",
+							Service: "testing-service1-carotte-e65472d93abc22b10d6d",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1146,7 +1146,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-tchouk": {
+						"testing-service1-tchouk-c2418d0482473a9c6b9f": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1174,7 +1174,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 								},
 							},
 						},
-						"testing-service1-carotte": {
+						"testing-service1-carotte-e65472d93abc22b10d6d": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1214,7 +1214,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-tchouk",
+							Service: "testing-service1-tchouk-c2418d0482473a9c6b9f",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1227,7 +1227,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-tchouk": {
+						"testing-service1-tchouk-c2418d0482473a9c6b9f": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1267,7 +1267,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-tchouk",
+							Service: "testing-service1-tchouk-c2418d0482473a9c6b9f",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1280,7 +1280,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 						"toto-toto-traefik-tchouk-bar": {
 							Rule:    `Host("toto.traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "toto-service1-tchouk",
+							Service: "toto-service1-tchouk-15b4c8b4a1a53d57399a",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "toto"},
@@ -1293,7 +1293,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-tchouk": {
+						"testing-service1-tchouk-c2418d0482473a9c6b9f": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1321,7 +1321,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 								},
 							},
 						},
-						"toto-service1-tchouk": {
+						"toto-service1-tchouk-15b4c8b4a1a53d57399a": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1381,7 +1381,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-port-port": {
 							Rule:    `Host("traefik.port") && PathPrefix("/port")`,
-							Service: "testing-service1-8080",
+							Service: "testing-service1-8080-d7f524158b1f0c3183eb",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1394,7 +1394,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-8080": {
+						"testing-service1-8080-d7f524158b1f0c3183eb": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1431,7 +1431,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-example-com": {
 							Rule:    `Host("example.com")`,
-							Service: "testing-example-com-80",
+							Service: "testing-example-com-80-a5f7d7aca42d4f376dc6",
 							TLS:     &dynamic.RouterTLSConfig{},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
@@ -1445,7 +1445,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-example-com-80": {
+						"testing-example-com-80-a5f7d7aca42d4f376dc6": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1490,7 +1490,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-443",
+							Service: "testing-service1-443-17981d1439a4285b8ed6",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1503,7 +1503,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-443": {
+						"testing-service1-443-17981d1439a4285b8ed6": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1543,7 +1543,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-8443",
+							Service: "testing-service1-8443-df1ede2ea8287a786401",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1556,7 +1556,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-8443": {
+						"testing-service1-8443-df1ede2ea8287a786401": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1597,7 +1597,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-8443",
+							Service: "testing-service1-8443-df1ede2ea8287a786401",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1610,7 +1610,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-8443": {
+						"testing-service1-8443-df1ede2ea8287a786401": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1705,7 +1705,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1718,7 +1718,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1798,7 +1798,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-foobar-com-bar": {
 							Rule:    `Host("*.foobar.com") && PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1811,7 +1811,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1851,7 +1851,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-foobar-com-bar": {
 							Rule:    `HostRegexp("{subdomain:[a-zA-Z0-9-]+}.foobar.com") && PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1864,7 +1864,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1903,7 +1903,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-foo": {
 							Rule:    `PathPrefix("/foo")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1916,7 +1916,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1929,7 +1929,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -1967,7 +1967,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-foo": {
 							Rule:    `PathPrefix("/foo")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -1980,7 +1980,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2017,7 +2017,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2030,7 +2030,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2067,7 +2067,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `Path("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2080,7 +2080,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2117,7 +2117,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `Path("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2130,7 +2130,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2167,7 +2167,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `Path("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2180,7 +2180,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2217,7 +2217,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2230,7 +2230,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2270,7 +2270,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2283,7 +2283,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2323,7 +2323,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2336,7 +2336,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2373,7 +2373,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2386,7 +2386,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2449,7 +2449,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-foobar",
+							Service: "testing-service1-foobar-6912360eed3d75e9a96b",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2462,7 +2462,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-foobar": {
+						"testing-service1-foobar-6912360eed3d75e9a96b": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2561,7 +2561,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2574,7 +2574,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2622,7 +2622,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-bar": {
 							Rule:    `(Path("/bar") || PathPrefix("/bar/"))`,
-							Service: "testing-service1-80",
+							Service: "testing-service1-80-e67aa3518e992eb7cee7",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2635,7 +2635,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2675,7 +2675,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Middlewares: map[string]*dynamic.Middleware{},
 					Routers:     map[string]*dynamic.Router{},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-80": {
+						"testing-service1-80-e67aa3518e992eb7cee7": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2713,7 +2713,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"default-ingress-with-nil-endpointslice-port-name-whoami-localhost": {
 							Rule:    `Host("whoami.localhost") && PathPrefix("/")`,
-							Service: "default-whoami-nil-port-name-80",
+							Service: "default-whoami-nil-port-name-80-7506781543fa8ca3ba80",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "default", Name: "ingress-with-nil-endpointslice-port-name"},
@@ -2726,7 +2726,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"default-whoami-nil-port-name-80": {
+						"default-whoami-nil-port-name-80-7506781543fa8ca3ba80": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2759,7 +2759,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"default-ingress-with-nil-endpointslice-port-value-whoami-localhost": {
 							Rule:    `Host("whoami.localhost") && PathPrefix("/")`,
-							Service: "default-whoami-nil-port-value-80",
+							Service: "default-whoami-nil-port-value-80-17f1f9a6c36e9fb88d95",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "default", Name: "ingress-with-nil-endpointslice-port-value"},
@@ -2772,7 +2772,7 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"default-whoami-nil-port-value-80": {
+						"default-whoami-nil-port-value-80-17f1f9a6c36e9fb88d95": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2818,6 +2818,36 @@ func TestLoadConfigurationFromIngresses(t *testing.T) {
 	}
 }
 
+func TestIngressServiceKeyCollision(t *testing.T) {
+	var client clientMock
+	for _, tc := range []struct {
+		namespace, service, ip string
+	}{
+		{"shop", "api-web", "10.0.0.1"},
+		{"shop-api", "web", "10.0.0.2"},
+	} {
+		fixture := newClientMock("fixtures/Ingress-with-native-service-lb.yml")
+		ing, svc := fixture.ingresses[0], fixture.services[0]
+		ing.Namespace = tc.namespace
+		ing.Spec.Rules[0].HTTP.Paths[0].Backend.Service.Name = tc.service
+		svc.Namespace, svc.Name, svc.Spec.ClusterIP = tc.namespace, tc.service, tc.ip
+
+		client.ingresses = append(client.ingresses, ing)
+		client.services = append(client.services, svc)
+	}
+
+	p := Provider{}
+	conf := p.BuildConfiguration(t.Context(), client)
+	require.Len(t, conf.HTTP.Services, 2)
+	require.Len(t, conf.HTTP.Routers, 2)
+
+	for _, router := range conf.HTTP.Routers {
+		service := conf.HTTP.Services[router.Service]
+		require.NotNil(t, service)
+		assert.Equal(t, router.Metadata.Kubernetes.Primary.Namespace, service.Metadata.Kubernetes.Primary.Namespace)
+	}
+}
+
 func TestLoadConfigurationFromIngressesWithExternalNameServices(t *testing.T) {
 	testCases := []struct {
 		desc                      string
@@ -2844,7 +2874,7 @@ func TestLoadConfigurationFromIngressesWithExternalNameServices(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-8080",
+							Service: "testing-service1-8080-d7f524158b1f0c3183eb",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -2857,7 +2887,7 @@ func TestLoadConfigurationFromIngressesWithExternalNameServices(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-8080": {
+						"testing-service1-8080-d7f524158b1f0c3183eb": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:       dynamic.BalancerStrategyWRR,
 								PassHostHeader: new(true),
@@ -2894,7 +2924,7 @@ func TestLoadConfigurationFromIngressesWithExternalNameServices(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-example-com-bar": {
 							Rule:    `PathPrefix("/bar")`,
-							Service: "testing-service-bar-8080",
+							Service: "testing-service-bar-8080-15657e9e9ced021724de",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing", Name: "example.com"},
@@ -2907,7 +2937,7 @@ func TestLoadConfigurationFromIngressesWithExternalNameServices(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service-bar-8080": {
+						"testing-service-bar-8080-15657e9e9ced021724de": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy: dynamic.BalancerStrategyWRR,
 								Servers: []dynamic.Server{
@@ -2945,7 +2975,7 @@ func TestLoadConfigurationFromIngressesWithExternalNameServices(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-example-com-foo": {
 							Rule:    `PathPrefix("/foo")`,
-							Service: "testing-service-foo-8080",
+							Service: "testing-service-foo-8080-1013682f7f0576ef0d45",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing", Name: "example.com"},
@@ -2958,7 +2988,7 @@ func TestLoadConfigurationFromIngressesWithExternalNameServices(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service-foo-8080": {
+						"testing-service-foo-8080-1013682f7f0576ef0d45": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy: dynamic.BalancerStrategyWRR,
 								Servers: []dynamic.Server{
@@ -3018,7 +3048,7 @@ func TestLoadConfigurationFromIngressesWithNativeLB(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-8080",
+							Service: "testing-service1-8080-d7f524158b1f0c3183eb",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -3031,7 +3061,7 @@ func TestLoadConfigurationFromIngressesWithNativeLB(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-8080": {
+						"testing-service1-8080-d7f524158b1f0c3183eb": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:           dynamic.BalancerStrategyWRR,
 								ResponseForwarding: &dynamic.ResponseForwarding{FlushInterval: dynamic.DefaultFlushInterval},
@@ -3088,7 +3118,7 @@ func TestLoadConfigurationFromIngressesWithNodePortLB(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-8080",
+							Service: "testing-service1-8080-d7f524158b1f0c3183eb",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -3101,7 +3131,7 @@ func TestLoadConfigurationFromIngressesWithNodePortLB(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-8080": {
+						"testing-service1-8080-d7f524158b1f0c3183eb": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:           dynamic.BalancerStrategyWRR,
 								ResponseForwarding: &dynamic.ResponseForwarding{FlushInterval: dynamic.DefaultFlushInterval},
@@ -3202,7 +3232,7 @@ func TestLoadConfigurationFromIngressesWithCrossProviderNamespaces(t *testing.T)
 			desc:                    "Service with middlewares annotation is kept when option is unset (backward compatible)",
 			crossProviderNamespaces: nil,
 			path:                    "fixtures/Ingress-with-service-middlewares-annotation.yml",
-			wantService:             "testing-service1-80",
+			wantService:             "testing-service1-80-e67aa3518e992eb7cee7",
 		},
 		{
 			desc:                    "Service with middlewares annotation is dropped when option is empty",
@@ -3218,7 +3248,7 @@ func TestLoadConfigurationFromIngressesWithCrossProviderNamespaces(t *testing.T)
 			desc:                    "Service with middlewares annotation is kept when its namespace is allow-listed",
 			crossProviderNamespaces: &[]string{"testing"},
 			path:                    "fixtures/Ingress-with-service-middlewares-annotation.yml",
-			wantService:             "testing-service1-80",
+			wantService:             "testing-service1-80-e67aa3518e992eb7cee7",
 		},
 		{
 			desc:                    "Service with middlewares annotation is dropped when its namespace is not allow-listed",
@@ -3316,7 +3346,7 @@ func TestLoadConfigurationFromIngressesWithCrossProviderNamespaces_ServersTransp
 		{
 			desc:                    "Service with serversTransport annotation is kept when option is unset (backward compatible)",
 			crossProviderNamespaces: nil,
-			wantService:             "testing-service1-80",
+			wantService:             "testing-service1-80-e67aa3518e992eb7cee7",
 		},
 		{
 			desc:                    "Service with serversTransport annotation is dropped when option is empty",
@@ -3329,7 +3359,7 @@ func TestLoadConfigurationFromIngressesWithCrossProviderNamespaces_ServersTransp
 		{
 			desc:                    "Service with serversTransport annotation is kept when its namespace is allow-listed",
 			crossProviderNamespaces: &[]string{"testing"},
-			wantService:             "testing-service1-80",
+			wantService:             "testing-service1-80-e67aa3518e992eb7cee7",
 		},
 		{
 			desc:                    "Service with serversTransport annotation is dropped when its namespace is not allow-listed",
@@ -3533,7 +3563,7 @@ func TestLoadConfigurationFromIngressesWithNativeLBByDefault(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"testing-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "testing-service1-8080",
+							Service: "testing-service1-8080-d7f524158b1f0c3183eb",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "testing"},
@@ -3546,7 +3576,7 @@ func TestLoadConfigurationFromIngressesWithNativeLBByDefault(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"testing-service1-8080": {
+						"testing-service1-8080-d7f524158b1f0c3183eb": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:           dynamic.BalancerStrategyWRR,
 								ResponseForwarding: &dynamic.ResponseForwarding{FlushInterval: dynamic.DefaultFlushInterval},
@@ -3581,7 +3611,7 @@ func TestLoadConfigurationFromIngressesWithNativeLBByDefault(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"default-global-native-lb-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "default-service1-8080",
+							Service: "default-service1-8080-599119213b90ea7385b5",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "default", Name: "global-native-lb"},
@@ -3594,7 +3624,7 @@ func TestLoadConfigurationFromIngressesWithNativeLBByDefault(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"default-service1-8080": {
+						"default-service1-8080-599119213b90ea7385b5": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:           dynamic.BalancerStrategyWRR,
 								ResponseForwarding: &dynamic.ResponseForwarding{FlushInterval: dynamic.DefaultFlushInterval},
@@ -3629,7 +3659,7 @@ func TestLoadConfigurationFromIngressesWithNativeLBByDefault(t *testing.T) {
 					Routers: map[string]*dynamic.Router{
 						"default-global-native-lb-traefik-tchouk-bar": {
 							Rule:    `Host("traefik.tchouk") && PathPrefix("/bar")`,
-							Service: "default-native-disabled-svc-web",
+							Service: "default-native-disabled-svc-web-0dd4a8f77b991e6f8197",
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress", Namespace: "default", Name: "global-native-lb"},
@@ -3642,7 +3672,7 @@ func TestLoadConfigurationFromIngressesWithNativeLBByDefault(t *testing.T) {
 						},
 					},
 					Services: map[string]*dynamic.Service{
-						"default-native-disabled-svc-web": {
+						"default-native-disabled-svc-web-0dd4a8f77b991e6f8197": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy:           dynamic.BalancerStrategyWRR,
 								ResponseForwarding: &dynamic.ResponseForwarding{FlushInterval: dynamic.DefaultFlushInterval},

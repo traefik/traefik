@@ -335,7 +335,7 @@ func (p *Provider) BuildConfiguration(ctx context.Context, client Client) *dynam
 					continue
 				}
 
-				serviceName := provider.Normalize(ingress.Namespace + "-" + pa.Backend.Service.Name + "-" + portString(pa.Backend.Service.Port))
+				serviceName := makeServiceKey(ingress.Namespace, pa.Backend.Service.Name, portString(pa.Backend.Service.Port))
 
 				pathSource := fmt.Sprintf("/spec/rules/%d/http/paths/%d", ri, pi)
 
@@ -942,6 +942,18 @@ func getProtocol(portSpec corev1.ServicePort, portName string, svcConfig *Servic
 	}
 
 	return protocol
+}
+
+func makeServiceKey(namespace, name, port string) string {
+	label := provider.Normalize(namespace + "-" + name + "-" + port)
+
+	h := sha256.New()
+	for _, c := range []string{namespace, name, port} {
+		// Length prefixes distinguish components that contain hyphens.
+		fmt.Fprintf(h, "%d:%s", len(c), c)
+	}
+
+	return fmt.Sprintf("%s-%.10x", label, h.Sum(nil))
 }
 
 func makeRouterKeyWithHash(key, rule string) (string, error) {
