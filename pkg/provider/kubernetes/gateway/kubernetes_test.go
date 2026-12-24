@@ -20586,6 +20586,56 @@ func Test_loadRoutes_multipleGatewaysParentRefs(t *testing.T) {
 	}
 }
 
+func Test_loadRoutes_backendTLSPolicyAncestors(t *testing.T) {
+	testCases := []struct {
+		desc string
+		path string
+	}{
+		{
+			desc: "HTTPRoute",
+			path: "httproute/with_backend_tls_policy_listener_section_name.yml",
+		},
+		{
+			desc: "GRPCRoute",
+			path: "grpcroute/with_backend_tls_policy_listener_section_name.yml",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			k8sObjects, gwObjects := readResources(t, []string{"services.yml", test.path})
+
+			gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+			client := NewClient(&Provider{}, kubefake.NewClientset(k8sObjects...), gwClient)
+
+			eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+			require.NoError(t, err)
+			<-eventCh
+
+			p := Provider{
+				EntryPoints: map[string]Entrypoint{"web": {Address: ":80"}},
+				k8sClient:   client,
+			}
+
+			_, statusReport, err := p.BuildConfiguration(t.Context())
+			require.NoError(t, err)
+
+			statusReport.Flush(t.Context(), client)
+
+			policy, err := gwClient.GatewayV1().BackendTLSPolicies("default").Get(t.Context(), "policy-1", metav1.GetOptions{})
+			require.NoError(t, err)
+
+			// The route attaches to the "foo" listener only, so the other listeners of the Gateway
+			// must not be reported as ancestors: a Gateway with more than 16 listeners would otherwise
+			// overflow the ancestors list, and the policy status would never be written.
+			require.Len(t, policy.Status.Ancestors, 1)
+			assert.Equal(t, gatev1.ObjectName("my-gateway"), policy.Status.Ancestors[0].AncestorRef.Name)
+			assert.Equal(t, new(gatev1.SectionName("foo")), policy.Status.Ancestors[0].AncestorRef.SectionName)
+			assert.Equal(t, gatev1.GatewayController(controllerName), policy.Status.Ancestors[0].ControllerName)
+		})
+	}
+}
+
 func Test_loadHTTPAndGRPCRoutes_hostnameConflict(t *testing.T) {
 	testCases := []struct {
 		desc            string
