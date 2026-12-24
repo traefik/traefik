@@ -1526,3 +1526,74 @@ func Test_resolveHTTPTLSOptions(t *testing.T) {
 		})
 	}
 }
+
+func Test_resolveHTTPTLSOptions_parentRefs(t *testing.T) {
+	testCases := []struct {
+		desc             string
+		strictTLSOptions bool
+		routers          map[string]*dynamic.Router
+		expectedParents  map[string][]string // child router name -> ParentRefs
+	}{
+		{
+			desc: "parent router conflicting on its only entryPoint: child router follows the renamed parent",
+			routers: map[string]*dynamic.Router{
+				"listener@kubernetesgateway": {EntryPoints: []string{"websecure"}, Rule: "Host(`app.example.com`)", TLS: &dynamic.RouterTLSConfig{Options: "listener-options"}},
+				"ingress@kubernetes":         {EntryPoints: []string{"websecure"}, Rule: "Host(`app.example.com`) && PathPrefix(`/`)", TLS: &dynamic.RouterTLSConfig{}},
+				"route@kubernetesgateway":    {ParentRefs: []string{"listener@kubernetesgateway"}, Rule: "PathPrefix(`/backend`)"},
+			},
+			expectedParents: map[string][]string{
+				"route@kubernetesgateway": {"websecure-conflicted-listener@kubernetesgateway"},
+			},
+		},
+		{
+			desc:             "strict: parent router conflicting on its only entryPoint: child router follows the renamed parent",
+			strictTLSOptions: true,
+			routers: map[string]*dynamic.Router{
+				"listener@kubernetesgateway": {EntryPoints: []string{"websecure"}, Rule: "Host(`app.example.com`)", TLS: &dynamic.RouterTLSConfig{Options: "listener-options"}},
+				"ingress@kubernetes":         {EntryPoints: []string{"websecure"}, Rule: "Host(`app.example.com`) && PathPrefix(`/`)", TLS: &dynamic.RouterTLSConfig{}},
+				"route@kubernetesgateway":    {ParentRefs: []string{"listener@kubernetesgateway"}, Rule: "PathPrefix(`/backend`)"},
+			},
+			expectedParents: map[string][]string{
+				"route@kubernetesgateway": {"websecure-conflicted-listener@kubernetesgateway"},
+			},
+		},
+		{
+			desc: "parent router conflicting on one of its entryPoints: child router keeps the parent and follows its copy",
+			routers: map[string]*dynamic.Router{
+				"listener@kubernetesgateway": {EntryPoints: []string{"websecure", "websecure2"}, Rule: "Host(`app.example.com`)", TLS: &dynamic.RouterTLSConfig{Options: "listener-options"}},
+				"ingress@kubernetes":         {EntryPoints: []string{"websecure"}, Rule: "Host(`app.example.com`) && PathPrefix(`/`)", TLS: &dynamic.RouterTLSConfig{}},
+				"route@kubernetesgateway":    {ParentRefs: []string{"listener@kubernetesgateway", "other@kubernetesgateway"}, Rule: "PathPrefix(`/backend`)"},
+				"other@kubernetesgateway":    {EntryPoints: []string{"web"}, Rule: "Host(`other.example.com`)"},
+			},
+			expectedParents: map[string][]string{
+				"route@kubernetesgateway": {"listener@kubernetesgateway", "websecure-conflicted-listener@kubernetesgateway", "other@kubernetesgateway"},
+			},
+		},
+		{
+			desc: "parent router without conflict: child router keeps its parent",
+			routers: map[string]*dynamic.Router{
+				"listener@kubernetesgateway": {EntryPoints: []string{"websecure"}, Rule: "Host(`app.example.com`)", TLS: &dynamic.RouterTLSConfig{Options: "listener-options"}},
+				"route@kubernetesgateway":    {ParentRefs: []string{"listener@kubernetesgateway"}, Rule: "PathPrefix(`/backend`)"},
+			},
+			expectedParents: map[string][]string{
+				"route@kubernetesgateway": {"listener@kubernetesgateway"},
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			got := resolveHTTPTLSOptions(test.routers, test.strictTLSOptions)
+
+			for name, want := range test.expectedParents {
+				rt, ok := got[name]
+				require.True(t, ok)
+				assert.Equal(t, want, rt.ParentRefs)
+
+				for _, parent := range rt.ParentRefs {
+					assert.Contains(t, got, parent)
+				}
+			}
+		})
+	}
+}
