@@ -189,6 +189,7 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	tracer := tracing.TracerFromContext(initialCtx)
 
 	var currentSpan trace.Span
+	var lastRetryResponseWriter *responseWriter
 	operation := func() error {
 		if tracer != nil && observability.DetailedTracingEnabled(req.Context()) {
 			if currentSpan != nil {
@@ -218,7 +219,8 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 			return nil
 		}
 
-		retryResponseWriter := newResponseWriter(rw, statusCodes, start, r.timeout, r.disableRetryOnNetworkError)
+		retryResponseWriter := newResponseWriter(req.Context(), rw, statusCodes, start, r.timeout, r.disableRetryOnNetworkError)
+		lastRetryResponseWriter = retryResponseWriter
 
 		retryReq := req
 		if !r.disableRetryOnNetworkError {
@@ -249,6 +251,21 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	err := backoff.RetryNotify(operation, backOff, notify)
 	if err != nil {
 		logger.Debug().Err(err).Msg("Final retry attempt failed")
+
+		// The back-off stopped before a response was written (for example, the
+		// request context was canceled after a retriable response had been
+		// suppressed), so write a response instead of returning and letting the
+		// server send an implicit 200.
+		statusCode := http.StatusBadGateway
+		switch {
+		case lastRetryResponseWriter != nil && lastRetryResponseWriter.suppressedCode != 0:
+			statusCode = lastRetryResponseWriter.suppressedCode
+		case errors.Is(initialCtx.Err(), context.Canceled):
+			// Same as httputil.StatusClientClosedRequest, which cannot be imported here.
+			statusCode = 499
+		}
+
+		http.Error(rw, http.StatusText(statusCode), statusCode)
 	}
 
 	if currentSpan != nil {
@@ -274,8 +291,9 @@ func (r *retry) newBackOff() backoff.BackOff {
 	return b
 }
 
-func newResponseWriter(rw http.ResponseWriter, statusCodeRanges types.HTTPCodeRanges, start time.Time, timeout time.Duration, disableRetryOnNetworkError bool) *responseWriter {
+func newResponseWriter(ctx context.Context, rw http.ResponseWriter, statusCodeRanges types.HTTPCodeRanges, start time.Time, timeout time.Duration, disableRetryOnNetworkError bool) *responseWriter {
 	return &responseWriter{
+		ctx:                        ctx,
 		responseWriter:             rw,
 		headers:                    make(http.Header),
 		statusCodeRange:            statusCodeRanges,
@@ -286,8 +304,10 @@ func newResponseWriter(rw http.ResponseWriter, statusCodeRanges types.HTTPCodeRa
 }
 
 type responseWriter struct {
+	ctx            context.Context
 	responseWriter http.ResponseWriter
 	headers        http.Header
+	suppressedCode int
 
 	disableRetryOnNetworkError bool
 	statusCodeRange            types.HTTPCodeRanges
@@ -327,11 +347,16 @@ func (r *responseWriter) WriteHeader(code int) {
 	}
 
 	timedOut := r.timeout > 0 && time.Since(r.start) >= r.timeout
+	// The back-off stops once the request context is done (e.g. the client went away),
+	// so no other attempt would write a response: this one must flow through to the client.
+	canRetry := !timedOut && r.ctx.Err() == nil
+
 	// Retry on a network error only when the request reached the backend proxy
 	// but no bytes were sent to the backend yet. Responses produced before reaching the
 	// proxy (e.g. an auth middleware returning 401) must flow through to the client.
-	if !timedOut && !r.disableRetryOnNetworkError && r.proxyReached.Load() && !r.wroteRequest.Load() {
+	if canRetry && !r.disableRetryOnNetworkError && r.proxyReached.Load() && !r.wroteRequest.Load() {
 		r.shouldNotWrite = true
+		r.suppressedCode = code
 		return
 	}
 
@@ -347,10 +372,11 @@ func (r *responseWriter) WriteHeader(code int) {
 	}
 
 	if r.statusCodeRange != nil {
-		r.shouldNotWrite = !timedOut && r.statusCodeRange.Contains(code)
+		r.shouldNotWrite = canRetry && r.statusCodeRange.Contains(code)
 	}
 
 	if r.shouldNotWrite {
+		r.suppressedCode = code
 		return
 	}
 
