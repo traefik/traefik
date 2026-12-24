@@ -952,7 +952,9 @@ func getProtocol(portSpec corev1.ServicePort, portName string, svcConfig *Servic
 // findAmbiguousServiceKeys returns the service keys shared by distinct backends,
 // as hyphen-joining the namespace, service name and port is not injective.
 func (p *Provider) findAmbiguousServiceKeys(ingresses []*netv1.Ingress, ingressClasses []*netv1.IngressClass) map[string]bool {
-	backends := make(map[string]string)
+	type backendID struct{ namespace, name, port string }
+
+	backends := make(map[string]backendID)
 	ambiguous := make(map[string]bool)
 
 	for _, ingress := range ingresses {
@@ -971,13 +973,13 @@ func (p *Provider) findAmbiguousServiceKeys(ingresses []*netv1.Ingress, ingressC
 				}
 
 				key := makeServiceKey(ingress.Namespace, pa.Backend.Service)
-				keyWithHash := makeServiceKeyWithHash(key, ingress.Namespace, pa.Backend.Service)
+				id := backendID{namespace: ingress.Namespace, name: pa.Backend.Service.Name, port: portString(pa.Backend.Service.Port)}
 
-				if backend, ok := backends[key]; ok && backend != keyWithHash {
+				if backend, ok := backends[key]; ok && backend != id {
 					ambiguous[key] = true
 				}
 
-				backends[key] = keyWithHash
+				backends[key] = id
 			}
 		}
 	}
