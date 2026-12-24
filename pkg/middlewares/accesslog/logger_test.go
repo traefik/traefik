@@ -456,6 +456,210 @@ func TestLoggerHeaderFields(t *testing.T) {
 	}
 }
 
+func TestLoggerOriginResponseHeaderFields(t *testing.T) {
+	// Test the KeepHeader routing logic for origin headers directly,
+	// since OriginResponse population requires the full service chain.
+	testCases := []struct {
+		desc          string
+		config        otypes.AccessLogFields
+		header        string
+		prefix        string
+		expectedValue string
+	}{
+		{
+			desc:          "keep specific origin header via KeepHeader",
+			header:        "Location",
+			prefix:        "origin_",
+			expectedValue: otypes.AccessLogKeep,
+			config: otypes.AccessLogFields{
+				OriginHeaders: &otypes.FieldHeaders{
+					DefaultMode: otypes.AccessLogDrop,
+					Names: map[string]string{
+						"Location": otypes.AccessLogKeep,
+					},
+				},
+			},
+		},
+		{
+			desc:          "drop origin header by default via KeepHeader",
+			header:        "Location",
+			prefix:        "origin_",
+			expectedValue: otypes.AccessLogDrop,
+			config: otypes.AccessLogFields{
+				OriginHeaders: &otypes.FieldHeaders{
+					DefaultMode: otypes.AccessLogDrop,
+					Names:       map[string]string{},
+				},
+			},
+		},
+		{
+			desc:          "redact specific origin header via KeepHeader",
+			header:        "X-Secret",
+			prefix:        "origin_",
+			expectedValue: otypes.AccessLogRedact,
+			config: otypes.AccessLogFields{
+				OriginHeaders: &otypes.FieldHeaders{
+					DefaultMode: otypes.AccessLogDrop,
+					Names: map[string]string{
+						"X-Secret": otypes.AccessLogRedact,
+					},
+				},
+			},
+		},
+		{
+			desc:          "keep all origin headers via KeepHeader",
+			header:        "X-Custom",
+			prefix:        "origin_",
+			expectedValue: otypes.AccessLogKeep,
+			config: otypes.AccessLogFields{
+				OriginHeaders: &otypes.FieldHeaders{
+					DefaultMode: otypes.AccessLogKeep,
+					Names:       map[string]string{},
+				},
+			},
+		},
+		{
+			desc:          "origin prefix falls back to Headers config when OriginHeaders nil",
+			header:        "Location",
+			prefix:        "origin_",
+			expectedValue: otypes.AccessLogKeep,
+			config: otypes.AccessLogFields{
+				OriginHeaders: nil,
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			result := test.config.KeepHeader(test.header, test.prefix)
+			assert.Equal(t, test.expectedValue, result)
+		})
+	}
+}
+
+func TestLoggerDownstreamResponseHeaderFields(t *testing.T) {
+	testCases := []struct {
+		desc            string
+		accessLogFields otypes.AccessLogFields
+		responseHeaders map[string]string
+		expectedFields  map[string]any
+		absentFields    []string
+	}{
+		{
+			desc: "keep specific downstream header",
+			responseHeaders: map[string]string{
+				"Content-Type": "text/plain; charset=utf-8",
+				"X-Custom":     "custom-value",
+			},
+			accessLogFields: otypes.AccessLogFields{
+				DownstreamHeaders: &otypes.FieldHeaders{
+					DefaultMode: otypes.AccessLogDrop,
+					Names: map[string]string{
+						"X-Custom": otypes.AccessLogKeep,
+					},
+				},
+			},
+			expectedFields: map[string]any{
+				"downstream_X-Custom": "custom-value",
+			},
+			absentFields: []string{"downstream_Content-Type"},
+		},
+		{
+			desc:            "drop downstream header by default",
+			responseHeaders: map[string]string{"Content-Type": "text/plain; charset=utf-8"},
+			accessLogFields: otypes.AccessLogFields{
+				DownstreamHeaders: &otypes.FieldHeaders{
+					DefaultMode: otypes.AccessLogDrop,
+					Names:       map[string]string{},
+				},
+			},
+			expectedFields: map[string]any{},
+			absentFields:   []string{"downstream_Content-Type"},
+		},
+		{
+			desc: "keep all downstream headers",
+			responseHeaders: map[string]string{
+				"Content-Type": "text/plain; charset=utf-8",
+				"X-Custom":     "custom-value",
+			},
+			accessLogFields: otypes.AccessLogFields{
+				DownstreamHeaders: &otypes.FieldHeaders{
+					DefaultMode: otypes.AccessLogKeep,
+					Names:       map[string]string{},
+				},
+			},
+			expectedFields: map[string]any{
+				"downstream_Content-Type": "text/plain; charset=utf-8",
+				"downstream_X-Custom":     "custom-value",
+			},
+			absentFields: []string{},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			logFile, err := os.CreateTemp(t.TempDir(), "*.log")
+			require.NoError(t, err)
+
+			config := &otypes.AccessLog{
+				FilePath: logFile.Name(),
+				Format:   JSONFormat,
+				Fields:   &test.accessLogFields,
+			}
+
+			logger, err := NewHandler(t.Context(), config)
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				err := logger.Close()
+				require.NoError(t, err)
+			})
+
+			req := &http.Request{
+				Header: map[string][]string{},
+				URL: &url.URL{
+					Path: testPath,
+				},
+			}
+
+			chain := alice.New()
+			chain = chain.Append(capture.Wrap)
+
+			// Injection of the observability variables in the request context.
+			chain = chain.Append(func(next http.Handler) (http.Handler, error) {
+				return observability.WithObservabilityHandler(next, observability.Observability{
+					AccessLogsEnabled: true,
+				}), nil
+			})
+
+			chain = chain.Append(logger.AliceConstructor())
+			handler, err := chain.Then(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				for k, v := range test.responseHeaders {
+					rw.Header().Set(k, v)
+				}
+				rw.WriteHeader(http.StatusOK)
+			}))
+			require.NoError(t, err)
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			logData, err := os.ReadFile(logFile.Name())
+			require.NoError(t, err)
+
+			jsonData := make(map[string]any)
+			err = json.Unmarshal(logData, &jsonData)
+			require.NoError(t, err)
+
+			for field, expected := range test.expectedFields {
+				assert.Equal(t, expected, jsonData[field], "expected %s = %v, got %v", field, expected, jsonData[field])
+			}
+
+			for _, absent := range test.absentFields {
+				_, exists := jsonData[absent]
+				assert.False(t, exists, "header %q should not be present", absent)
+			}
+		})
+	}
+}
+
 func TestCommonLogger(t *testing.T) {
 	logFilePath := filepath.Join(t.TempDir(), logFileNameSuffix)
 	config := &otypes.AccessLog{FilePath: logFilePath, Format: CommonFormat}
@@ -785,6 +989,12 @@ func TestLoggerJSON(t *testing.T) {
 					Headers: &otypes.FieldHeaders{
 						DefaultMode: "drop",
 					},
+					OriginHeaders: &otypes.FieldHeaders{
+						DefaultMode: "drop",
+					},
+					DownstreamHeaders: &otypes.FieldHeaders{
+						DefaultMode: "drop",
+					},
 				},
 			},
 			expected: map[string]func(t *testing.T, value any){
@@ -801,6 +1011,12 @@ func TestLoggerJSON(t *testing.T) {
 				Fields: &otypes.AccessLogFields{
 					DefaultMode: "drop",
 					Headers: &otypes.FieldHeaders{
+						DefaultMode: "redact",
+					},
+					OriginHeaders: &otypes.FieldHeaders{
+						DefaultMode: "redact",
+					},
+					DownstreamHeaders: &otypes.FieldHeaders{
 						DefaultMode: "redact",
 					},
 				},
@@ -830,6 +1046,12 @@ func TestLoggerJSON(t *testing.T) {
 							"Referer": "keep",
 						},
 					},
+					OriginHeaders: &otypes.FieldHeaders{
+						DefaultMode: "drop",
+					},
+					DownstreamHeaders: &otypes.FieldHeaders{
+						DefaultMode: "drop",
+					},
 				},
 			},
 			expected: map[string]func(t *testing.T, value any){
@@ -855,6 +1077,12 @@ func TestLoggerJSON(t *testing.T) {
 						Names: map[string]string{
 							"ReFeReR": "keep",
 						},
+					},
+					OriginHeaders: &otypes.FieldHeaders{
+						DefaultMode: "drop",
+					},
+					DownstreamHeaders: &otypes.FieldHeaders{
+						DefaultMode: "drop",
 					},
 				},
 			},

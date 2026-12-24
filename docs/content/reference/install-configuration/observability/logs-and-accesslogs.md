@@ -171,6 +171,18 @@ accessLog:
         User-Agent: redact
         # Drop the Authorization header value
         Authorization: drop
+    originHeaders:
+      # Drop origin response headers by default
+      defaultMode: drop
+      names:
+        # Keep the Location header from the origin
+        Location: keep
+    downstreamHeaders:
+      # Drop downstream response headers by default
+      defaultMode: drop
+      names:
+        # Keep the X-Custom header sent to the client
+        X-Custom: keep
     queryParameters:
       # Drop all query parameters
       defaultMode: drop
@@ -198,6 +210,18 @@ accessLog:
         User-Agent = "redact"
         Authorization = "drop"
 
+    [accessLog.fields.originHeaders]
+      defaultMode = "drop"
+
+      [accessLog.fields.originHeaders.names]
+        Location = "keep"
+
+    [accessLog.fields.downstreamHeaders]
+      defaultMode = "drop"
+
+      [accessLog.fields.downstreamHeaders.names]
+        X-Custom = "keep"
+
     [accessLog.fields.queryParameters]
       defaultMode = "drop"
 ```
@@ -214,6 +238,10 @@ accessLog:
 --accesslog.fields.headers.defaultmode=keep
 --accesslog.fields.headers.names.User-Agent=redact
 --accesslog.fields.headers.names.Authorization=drop
+--accesslog.fields.originHeaders.defaultMode=drop
+--accesslog.fields.originHeaders.names.Location=keep
+--accesslog.fields.downstreamHeaders.defaultMode=drop
+--accesslog.fields.downstreamHeaders.names.X-Custom=keep
 --accesslog.fields.queryparameters.defaultmode=drop
 ```
 
@@ -235,6 +263,10 @@ The section below describes how to configure Traefik access logs using the stati
 | <a id="opt-accesslog-fields-names" href="#opt-accesslog-fields-names" title="#opt-accesslog-fields-names">`accesslog.fields.names`</a> | Set the fields list to display in the access logs (format `name:mode`).<br /> Available fields list [here](#json-format-fields). |  [ ]    | No      |
 | <a id="opt-accesslog-fields-headers-defaultMode" href="#opt-accesslog-fields-headers-defaultMode" title="#opt-accesslog-fields-headers-defaultMode">`accesslog.fields.headers.defaultMode`</a> | Mode to apply by default to the access logs headers (`keep`, `redact` or `drop`).  | drop | No      |
 | <a id="opt-accesslog-fields-headers-names" href="#opt-accesslog-fields-headers-names" title="#opt-accesslog-fields-headers-names">`accesslog.fields.headers.names`</a> | Set the headers list to display in the access logs (format `name:mode`). |   [ ]   | No      |
+| <a id="opt-accesslog-fields-originHeaders-defaultMode" href="#opt-accesslog-fields-originHeaders-defaultMode" title="#opt-accesslog-fields-originHeaders-defaultMode">`accesslog.fields.originHeaders.defaultMode`</a> | Mode to apply by default to the origin response headers (`keep`, `redact` or `drop`). | drop | No      |
+| <a id="opt-accesslog-fields-originHeaders-names" href="#opt-accesslog-fields-originHeaders-names" title="#opt-accesslog-fields-originHeaders-names">`accesslog.fields.originHeaders.names`</a> | Set the origin response headers list to display in the access logs (format `name:mode`). |   [ ]   | No      |
+| <a id="opt-accesslog-fields-downstreamHeaders-defaultMode" href="#opt-accesslog-fields-downstreamHeaders-defaultMode" title="#opt-accesslog-fields-downstreamHeaders-defaultMode">`accesslog.fields.downstreamHeaders.defaultMode`</a> | Mode to apply by default to the downstream response headers (`keep`, `redact` or `drop`). | drop | No      |
+| <a id="opt-accesslog-fields-downstreamHeaders-names" href="#opt-accesslog-fields-downstreamHeaders-names" title="#opt-accesslog-fields-downstreamHeaders-names">`accesslog.fields.downstreamHeaders.names`</a> | Set the downstream response headers list to display in the access logs (format `name:mode`). |   [ ]   | No      |
 | <a id="opt-accesslog-fields-queryParameters-defaultMode" href="#opt-accesslog-fields-queryParameters-defaultMode" title="#opt-accesslog-fields-queryParameters-defaultMode">`accesslog.fields.queryParameters.defaultMode`</a> | Mode to apply by default to the access logs query parameters (`keep` or `drop`) | keep | No      |
 
 ### OpenTelemetry

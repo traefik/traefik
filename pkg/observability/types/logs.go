@@ -99,10 +99,12 @@ type FieldHeaders struct {
 
 // AccessLogFields holds configuration for access log fields.
 type AccessLogFields struct {
-	DefaultMode     string                `description:"Default mode for fields: keep | drop" json:"defaultMode,omitempty" toml:"defaultMode,omitempty" yaml:"defaultMode,omitempty"  export:"true"`
-	Names           map[string]string     `description:"Override mode for fields" json:"names,omitempty" toml:"names,omitempty" yaml:"names,omitempty" export:"true"`
-	Headers         *FieldHeaders         `description:"Headers to keep, drop or redact" json:"headers,omitempty" toml:"headers,omitempty" yaml:"headers,omitempty" export:"true"`
-	QueryParameters *FieldQueryParameters `description:"Keep or drop all query parameters" json:"queryParameters,omitempty" toml:"queryParameters,omitempty" yaml:"queryParameters,omitempty" export:"true"`
+	DefaultMode       string                `description:"Default mode for fields: keep | drop" json:"defaultMode,omitempty" toml:"defaultMode,omitempty" yaml:"defaultMode,omitempty"  export:"true"`
+	Names             map[string]string     `description:"Override mode for fields" json:"names,omitempty" toml:"names,omitempty" yaml:"names,omitempty" export:"true"`
+	Headers           *FieldHeaders         `description:"Request headers to keep, drop or redact" json:"headers,omitempty" toml:"headers,omitempty" yaml:"headers,omitempty" export:"true"`
+	OriginHeaders     *FieldHeaders         `description:"Origin response headers to keep, drop or redact" json:"originHeaders,omitempty" toml:"originHeaders,omitempty" yaml:"originHeaders,omitempty" export:"true"`
+	DownstreamHeaders *FieldHeaders         `description:"Downstream response headers to keep, drop or redact" json:"downstreamHeaders,omitempty" toml:"downstreamHeaders,omitempty" yaml:"downstreamHeaders,omitempty" export:"true"`
+	QueryParameters   *FieldQueryParameters `description:"Keep or drop all query parameters" json:"queryParameters,omitempty" toml:"queryParameters,omitempty" yaml:"queryParameters,omitempty" export:"true"`
 }
 
 // FieldQueryParameters holds configuration for access log query parameters.
@@ -114,6 +116,12 @@ type FieldQueryParameters struct {
 func (f *AccessLogFields) SetDefaults() {
 	f.DefaultMode = AccessLogKeep
 	f.Headers = &FieldHeaders{
+		DefaultMode: AccessLogDrop,
+	}
+	f.OriginHeaders = &FieldHeaders{
+		DefaultMode: AccessLogDrop,
+	}
+	f.DownstreamHeaders = &FieldHeaders{
 		DefaultMode: AccessLogDrop,
 	}
 	f.QueryParameters = &FieldQueryParameters{
@@ -135,16 +143,33 @@ func (f *AccessLogFields) Keep(field string) bool {
 }
 
 // KeepHeader checks if the headers need to be kept, dropped or redacted and returns the status.
-func (f *AccessLogFields) KeepHeader(header string) string {
-	defaultValue := AccessLogKeep
-	if f != nil && f.Headers != nil {
-		defaultValue = checkFieldHeaderValue(f.Headers.DefaultMode, defaultValue)
-
-		if v, ok := f.Headers.Names[header]; ok {
-			return checkFieldHeaderValue(v, defaultValue)
-		}
+// The prefix selects which field group to consult:
+//   - "origin_"    → OriginHeaders
+//   - "downstream_" → DownstreamHeaders
+//   - anything else → Headers (request headers)
+func (f *AccessLogFields) KeepHeader(header string, prefix string) string {
+	if f == nil {
+		return AccessLogKeep
 	}
-	return defaultValue
+
+	var fh *FieldHeaders
+	switch prefix {
+	case "origin_":
+		fh = f.OriginHeaders
+	case "downstream_":
+		fh = f.DownstreamHeaders
+	default:
+		fh = f.Headers
+	}
+
+	if fh == nil {
+		return AccessLogKeep
+	}
+
+	if v, ok := fh.Names[header]; ok {
+		return checkFieldHeaderValue(v)
+	}
+	return checkFieldHeaderValue(fh.DefaultMode)
 }
 
 // KeepQueryParameters checks if the query parameters need to be kept or dropped.
@@ -167,11 +192,12 @@ func checkFieldValue(value string, defaultKeep bool) bool {
 	}
 }
 
-func checkFieldHeaderValue(value, defaultValue string) string {
+// checkFieldHeaderValue ensures the header mode is valid.
+func checkFieldHeaderValue(value string) string {
 	if value == AccessLogKeep || value == AccessLogDrop || value == AccessLogRedact {
 		return value
 	}
-	return defaultValue
+	return AccessLogKeep
 }
 
 // OTelLog provides configuration settings for the open-telemetry logger.

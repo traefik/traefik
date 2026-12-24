@@ -58,6 +58,14 @@ accessLog:
       names:
         User-Agent: redact
         Content-Type: keep
+    originHeaders:
+      defaultMode: drop
+      names:
+        Location: keep
+    downstreamHeaders:
+      defaultMode: drop
+      names:
+        X-Custom: keep
 ```
 
 ```toml tab="Structured (TOML)"
@@ -73,6 +81,14 @@ accessLog:
       [accessLog.fields.headers.names]
         "User-Agent" = "redact"
         "Content-Type" = "keep"
+    [accessLog.fields.originHeaders]
+      defaultMode = "drop"
+      [accessLog.fields.originHeaders.names]
+        "Location" = "keep"
+    [accessLog.fields.downstreamHeaders]
+      defaultMode = "drop"
+      [accessLog.fields.downstreamHeaders.names]
+        "X-Custom" = "keep"
 ```
 
 ```yaml tab="Helm Chart Values"
@@ -93,6 +109,14 @@ accessLog:
       names:
         User-Agent: redact
         Content-Type: keep
+    originHeaders:
+      defaultMode: drop
+      names:
+        Location: keep
+    downstreamHeaders:
+      defaultMode: drop
+      names:
+        X-Custom: keep
 ```
 
 ## Per-Router Access Logs
