@@ -539,7 +539,7 @@ func TestOpenTelemetry_histogramAggregation(t *testing.T) {
 
 			require.Len(t, c, 1)
 
-			metrics := (<-c).ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+			metrics := scopeMetrics(t, <-c, "github.com/traefik/traefik")
 			require.Equal(t, 1, metrics.Len())
 
 			assert.Equal(t, "traefik_entrypoint_request_duration_seconds", metrics.At(0).Name())
@@ -588,7 +588,7 @@ func TestOpenTelemetry_explicitBoundaries(t *testing.T) {
 
 	require.Len(t, c, 1)
 
-	metrics := (<-c).ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	metrics := scopeMetrics(t, <-c, "github.com/traefik/traefik")
 
 	// The TCP connection durations share the explicit boundaries of the HTTP request durations.
 	boundaries := make(map[string][]float64)
@@ -603,6 +603,65 @@ func TestOpenTelemetry_explicitBoundaries(t *testing.T) {
 		"traefik.router.tcp.connection.duration":     {1, 60, 3600},
 		"traefik.router.tcp.tls.connection.duration": {1, 60, 3600},
 	}, boundaries)
+}
+
+func TestOpenTelemetry_goRuntimeMetrics(t *testing.T) {
+	c := make(chan pmetric.Metrics, 1)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gzr, err := gzip.NewReader(r.Body)
+		require.NoError(t, err)
+
+		body, err := io.ReadAll(gzr)
+		require.NoError(t, err)
+
+		req := pmetricotlp.NewExportRequest()
+		err = req.UnmarshalProto(body)
+		require.NoError(t, err)
+
+		c <- req.Metrics()
+	}))
+	t.Cleanup(ts.Close)
+
+	var cfg otypes.OTLP
+	(&cfg).SetDefaults()
+	cfg.HTTP = &otypes.OTelHTTP{
+		Endpoint: ts.URL,
+	}
+	cfg.PushInterval = ptypes.Duration(time.Hour)
+
+	registry := RegisterOpenTelemetry(t.Context(), &cfg)
+	require.NotNil(t, registry)
+
+	// Shutdown flushes the metrics.
+	StopOpenTelemetry()
+
+	require.Len(t, c, 1)
+
+	metrics := scopeMetrics(t, <-c, "go.opentelemetry.io/contrib/instrumentation/runtime")
+
+	var names []string
+	for i := range metrics.Len() {
+		names = append(names, metrics.At(i).Name())
+	}
+
+	assert.Subset(t, names, []string{"go.memory.used", "go.memory.gc.goal", "go.goroutine.count"})
+}
+
+// scopeMetrics returns the metrics of the instrumentation scope with the given name.
+func scopeMetrics(t *testing.T, metrics pmetric.Metrics, name string) pmetric.MetricSlice {
+	t.Helper()
+
+	scopes := metrics.ResourceMetrics().At(0).ScopeMetrics()
+	for i := range scopes.Len() {
+		if scopes.At(i).Scope().Name() == name {
+			return scopes.At(i).Metrics()
+		}
+	}
+
+	require.Failf(t, "scope not found", "no metrics for scope %q", name)
+
+	return pmetric.MetricSlice{}
 }
 
 func assertMessage(t *testing.T, msg string, expected []string) {
