@@ -2113,6 +2113,22 @@ type listenerRef struct {
 	SectionName      string
 	GatewayNamespace string
 	GatewayName      string
+	// ListenerSet is the ListenerSet declaring the listener, empty when the Gateway declares it itself.
+	// Listener names are only unique within the resource declaring them.
+	ListenerSet ktypes.NamespacedName
+}
+
+func newListenerRef(gatewayNamespace, gatewayName string, listener gatewayListener) listenerRef {
+	ref := listenerRef{
+		SectionName:      listener.SectionName,
+		GatewayNamespace: gatewayNamespace,
+		GatewayName:      gatewayName,
+	}
+	if listener.ListenerSet != nil {
+		ref.ListenerSet = ktypes.NamespacedName{Namespace: listener.ListenerSet.Namespace, Name: listener.ListenerSet.Name}
+	}
+
+	return ref
 }
 
 // attachedRoutes holds, for each listener, the kind of the route already attached to a hostname.

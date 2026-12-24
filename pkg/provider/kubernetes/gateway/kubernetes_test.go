@@ -20664,6 +20664,39 @@ func Test_loadHTTPAndGRPCRoutes_hostnameConflict(t *testing.T) {
 	}
 }
 
+func Test_loadHTTPAndGRPCRoutes_listenerSetSameListenerName(t *testing.T) {
+	k8sObjects, gwObjects := readResources(t, []string{"services.yml", "mixed/with_listenerset_same_listener_name.yml"})
+
+	gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+	client := NewClient(&Provider{}, kubefake.NewClientset(k8sObjects...), gwClient)
+
+	eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+	require.NoError(t, err)
+	<-eventCh
+
+	p := Provider{
+		EntryPoints: map[string]Entrypoint{"web": {Address: ":9080"}, "grpc": {Address: ":9090"}},
+		k8sClient:   client,
+	}
+
+	_, statusReport, err := p.BuildConfiguration(t.Context())
+	require.NoError(t, err)
+
+	statusReport.Flush(t.Context(), client)
+
+	httpRoute, err := gwClient.GatewayV1().HTTPRoutes("default").Get(t.Context(), "http-app", metav1.GetOptions{})
+	require.NoError(t, err)
+	grpcRoute, err := gwClient.GatewayV1().GRPCRoutes("default").Get(t.Context(), "grpc-app", metav1.GetOptions{})
+	require.NoError(t, err)
+
+	for _, parents := range [][]gatev1.RouteParentStatus{httpRoute.Status.Parents, grpcRoute.Status.Parents} {
+		require.Len(t, parents, 1)
+		acceptedCondition := findCondition(parents[0].Conditions, gatev1.RouteConditionAccepted)
+		require.NotNil(t, acceptedCondition)
+		assert.Equal(t, string(gatev1.RouteReasonAccepted), acceptedCondition.Reason)
+	}
+}
+
 func Test_attachedRoutes_conflicts(t *testing.T) {
 	testCases := []struct {
 		desc              string
@@ -20694,6 +20727,19 @@ func Test_attachedRoutes_conflicts(t *testing.T) {
 				GatewayNamespace: "default",
 				GatewayName:      "my-gateway",
 				SectionName:      "websecure",
+			},
+			kind:      kindGRPCRoute,
+			hostnames: []gatev1.Hostname{"foo.com"},
+		},
+		{
+			desc:              "listener of a ListenerSet with the same name",
+			attachedKind:      kindHTTPRoute,
+			attachedHostnames: []gatev1.Hostname{"foo.com"},
+			attachedListener: listenerRef{
+				GatewayNamespace: "default",
+				GatewayName:      "my-gateway",
+				SectionName:      "web",
+				ListenerSet:      ktypes.NamespacedName{Namespace: "default", Name: "my-listenerset"},
 			},
 			kind:      kindGRPCRoute,
 			hostnames: []gatev1.Hostname{"foo.com"},
