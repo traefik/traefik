@@ -49,6 +49,10 @@ func (m *Manager) BuildHandlers(rootCtx context.Context, entryPoints []string) m
 		if len(handlers) > 0 {
 			// As UDP support only one router per entrypoint, we only take the first one.
 			entryPointHandlers[entryPointName] = handlers[0]
+		} else {
+			// Set a nil handler so that Switch clears any handler left over
+			// from a previous configuration (e.g. the last router was removed).
+			entryPointHandlers[entryPointName] = nil
 		}
 	}
 	return entryPointHandlers
