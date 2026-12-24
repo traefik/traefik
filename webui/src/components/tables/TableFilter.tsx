@@ -1,8 +1,8 @@
 import { Box, Button, Flex, TextField, InputHandle } from '@traefik-labs/faency'
 import { isUndefined, omitBy } from 'lodash'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { FiSearch, FiXCircle } from 'react-icons/fi'
-import { URLSearchParamsInit, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { useDebounceCallback } from 'usehooks-ts'
 
 import IconButton from 'components/buttons/IconButton'
@@ -44,23 +44,33 @@ const statuses: Status[] = [
 export const TableFilter = ({ hideStatusFilter }: { hideStatusFilter?: boolean }) => {
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const [state, setState] = useState(searchParamsToState(searchParams))
+  const state = useMemo(() => searchParamsToState(searchParams), [searchParams])
   const searchInputRef = useRef<InputHandle>(null)
 
-  const onSearch = useDebounceCallback((search?: string) => {
-    const newState = omitBy({ ...state, search: search || undefined }, isUndefined)
-    setState(newState)
-    setSearchParams(newState as URLSearchParamsInit)
-  }, 500)
-
-  const onStatusClick = useCallback(
-    (status?: string) => {
-      const newState = omitBy({ ...state, status: status || undefined }, isUndefined)
-      setState(newState)
-      setSearchParams(newState as URLSearchParamsInit)
+  const updateParam = useCallback(
+    (key: 'search' | 'status', value?: string) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        if (value) {
+          next.set(key, value)
+        } else {
+          next.delete(key)
+        }
+        return next
+      })
     },
-    [setSearchParams, state],
+    [setSearchParams],
   )
+
+  const onSearch = useDebounceCallback((search?: string) => updateParam('search', search), 500)
+
+  const onStatusClick = useCallback((status?: string) => updateParam('status', status), [updateParam])
+
+  useEffect(() => {
+    if (!state.search) {
+      searchInputRef.current?.clear()
+    }
+  }, [state.search])
 
   return (
     <Flex css={{ alignItems: 'center', justifyContent: 'space-between', mb: '$5' }}>
