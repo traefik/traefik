@@ -81,6 +81,9 @@ These matchers will match the request's host in lowercase.
 
 The `Method` matchers allows matching requests sent based on their HTTP method (also known as request verb).
 
+The matcher converts `method` to uppercase, then compares it with the request method, which it does not convert.
+A request sent with the method `delete` therefore matches neither ```Method(`DELETE`)``` nor ```Method(`delete`)```.
+
 | Behavior                                                        | Rule                                                                    |
 |-----------------------------------------------------------------|:------------------------------------------------------------------------|
 | <a id="opt-Match-OPTIONS-requests" href="#opt-Match-OPTIONS-requests" title="#opt-Match-OPTIONS-requests">Match `OPTIONS` requests.</a> | ```Method(`OPTIONS`)``` |
