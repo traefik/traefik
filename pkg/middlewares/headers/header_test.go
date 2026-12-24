@@ -573,3 +573,72 @@ func TestNewHeader_customResponseHeaders(t *testing.T) {
 		})
 	}
 }
+
+func TestNewHeader_customResponseHeaders_setCookie(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		desc           string
+		config         map[string]string
+		expectedCookie []string
+		expectedCustom []string
+	}{
+		{
+			desc: "appends Set-Cookie to existing sticky session cookie",
+			config: map[string]string{
+				"Set-Cookie": "MYCHR=one; Path=/",
+			},
+			expectedCookie: []string{"MYSTICKY=abc; Path=/", "MYCHR=one; Path=/"},
+			expectedCustom: []string{"initial"},
+		},
+		{
+			desc: "appends case-insensitive set-cookie header key",
+			config: map[string]string{
+				"set-cookie": "MYCHR=one; Path=/",
+			},
+			expectedCookie: []string{"MYSTICKY=abc; Path=/", "MYCHR=one; Path=/"},
+			expectedCustom: []string{"initial"},
+		},
+		{
+			desc: "empty Set-Cookie value still deletes existing Set-Cookie headers",
+			config: map[string]string{
+				"Set-Cookie": "",
+			},
+			expectedCookie: nil,
+			expectedCustom: []string{"initial"},
+		},
+		{
+			desc: "non-Set-Cookie custom response header still overwrites existing value",
+			config: map[string]string{
+				"X-Custom": "override",
+			},
+			expectedCookie: []string{"MYSTICKY=abc; Path=/"},
+			expectedCustom: []string{"override"},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// Simulates a cookie written earlier in the chain (e.g. sticky session cookie)
+				// alongside a regular header from the upstream response.
+				w.Header().Add("Set-Cookie", "MYSTICKY=abc; Path=/")
+				w.Header().Set("X-Custom", "initial")
+				w.WriteHeader(http.StatusOK)
+			})
+
+			mid, err := NewHeader(handler, dynamic.Headers{CustomResponseHeaders: test.config})
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodGet, "/foo", nil)
+			rw := httptest.NewRecorder()
+			mid.ServeHTTP(rw, req)
+
+			resHeaders := rw.Result().Header
+			assert.Equal(t, test.expectedCookie, resHeaders.Values("Set-Cookie"))
+			assert.Equal(t, test.expectedCustom, resHeaders.Values("X-Custom"))
+		})
+	}
+}
