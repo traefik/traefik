@@ -71,7 +71,7 @@ func (ip *Checker) Contains(addr string) (bool, error) {
 		return false, fmt.Errorf("unable to parse address: %s: %w", addr, err)
 	}
 
-	return ip.ContainsIP(ipAddr), nil
+	return ip.ContainsIP(ipAddr[:]), nil
 }
 
 // ContainsIP checks if provided address is in the trusted IPs.
@@ -91,12 +91,11 @@ func (ip *Checker) ContainsIP(addr net.IP) bool {
 	return false
 }
 
-func parseIP(addr string) (net.IP, error) {
+func parseIP(addr string) ([16]byte, error) {
 	parsedAddr, err := netip.ParseAddr(addr)
 	if err != nil {
-		return nil, fmt.Errorf("can't parse IP from address %s", addr)
+		return [16]byte{}, fmt.Errorf("can't parse IP from address %s", addr)
 	}
 
-	ip := parsedAddr.As16()
-	return ip[:], nil
+	return parsedAddr.As16(), nil
 }
