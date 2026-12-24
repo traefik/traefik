@@ -216,6 +216,8 @@ func (p *Provider) BuildConfiguration(ctx context.Context, client Client) *dynam
 		}
 	}
 
+	ambiguousServiceKeys := p.findAmbiguousServiceKeys(ingresses, ingressClasses)
+
 	certConfigs := make(map[string]*tls.CertAndStores)
 	for _, ingress := range ingresses {
 		logger := log.Ctx(ctx).With().Str("ingress", ingress.Name).Str("namespace", ingress.Namespace).Logger()
@@ -335,7 +337,10 @@ func (p *Provider) BuildConfiguration(ctx context.Context, client Client) *dynam
 					continue
 				}
 
-				serviceName := provider.Normalize(ingress.Namespace + "-" + pa.Backend.Service.Name + "-" + portString(pa.Backend.Service.Port))
+				serviceName := makeServiceKey(ingress.Namespace, pa.Backend.Service)
+				if ambiguousServiceKeys[serviceName] {
+					serviceName = makeServiceKeyWithHash(serviceName, ingress.Namespace, pa.Backend.Service)
+				}
 
 				pathSource := fmt.Sprintf("/spec/rules/%d/http/paths/%d", ri, pi)
 
@@ -942,6 +947,57 @@ func getProtocol(portSpec corev1.ServicePort, portName string, svcConfig *Servic
 	}
 
 	return protocol
+}
+
+// findAmbiguousServiceKeys returns the service keys shared by distinct backends,
+// as hyphen-joining the namespace, service name and port is not injective.
+func (p *Provider) findAmbiguousServiceKeys(ingresses []*netv1.Ingress, ingressClasses []*netv1.IngressClass) map[string]bool {
+	backends := make(map[string]string)
+	ambiguous := make(map[string]bool)
+
+	for _, ingress := range ingresses {
+		if !p.shouldProcessIngress(ingress, ingressClasses) {
+			continue
+		}
+
+		for _, rule := range ingress.Spec.Rules {
+			if rule.HTTP == nil {
+				continue
+			}
+
+			for _, pa := range rule.HTTP.Paths {
+				if pa.Backend.Service == nil {
+					continue
+				}
+
+				key := makeServiceKey(ingress.Namespace, pa.Backend.Service)
+				keyWithHash := makeServiceKeyWithHash(key, ingress.Namespace, pa.Backend.Service)
+
+				if backend, ok := backends[key]; ok && backend != keyWithHash {
+					ambiguous[key] = true
+				}
+
+				backends[key] = keyWithHash
+			}
+		}
+	}
+
+	return ambiguous
+}
+
+func makeServiceKey(namespace string, backend *netv1.IngressServiceBackend) string {
+	return provider.Normalize(namespace + "-" + backend.Name + "-" + portString(backend.Port))
+}
+
+func makeServiceKeyWithHash(key, namespace string, backend *netv1.IngressServiceBackend) string {
+	h := sha256.New()
+
+	for _, c := range []string{namespace, backend.Name, portString(backend.Port)} {
+		// Length-prefixing to avoid ambiguity between distinct components with embedded delimiter.
+		fmt.Fprintf(h, "%d:%s", len(c), c)
+	}
+
+	return fmt.Sprintf("%s-%.10x", key, h.Sum(nil))
 }
 
 func makeRouterKeyWithHash(key, rule string) (string, error) {
