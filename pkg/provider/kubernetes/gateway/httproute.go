@@ -1374,7 +1374,39 @@ func mergeHTTPConfiguration(from, to *dynamic.Configuration) {
 	if to.HTTP.Routers == nil {
 		to.HTTP.Routers = map[string]*dynamic.Router{}
 	}
-	maps.Copy(to.HTTP.Routers, from.HTTP.Routers)
+	for name, router := range from.HTTP.Routers {
+		if router == nil {
+			continue
+		}
+
+		existing, ok := to.HTTP.Routers[name]
+		if !ok || existing == nil {
+			to.HTTP.Routers[name] = router
+			continue
+		}
+
+		// A route attaching to overlapping listeners on the same entry point produces the same router name
+		// for distinct parent routers; merge their parent references and Kubernetes sources instead of overwriting.
+		parentRefs := slices.Clone(existing.ParentRefs)
+		for _, parentRef := range router.ParentRefs {
+			if !slices.Contains(parentRefs, parentRef) {
+				parentRefs = append(parentRefs, parentRef)
+			}
+		}
+		existing.ParentRefs = parentRefs
+
+		if router.Metadata != nil && router.Metadata.Kubernetes != nil {
+			if existing.Metadata == nil {
+				existing.Metadata = &dynamic.Metadata{}
+			}
+			if existing.Metadata.Kubernetes == nil {
+				existing.Metadata.Kubernetes = &dynamic.KubernetesMetadata{
+					Primary: router.Metadata.Kubernetes.Primary,
+				}
+			}
+			existing.Metadata.Kubernetes.Sources.Add(router.Metadata.Kubernetes.Sources...)
+		}
+	}
 
 	if to.HTTP.Middlewares == nil {
 		to.HTTP.Middlewares = map[string]*dynamic.Middleware{}
