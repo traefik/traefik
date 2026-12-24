@@ -290,6 +290,120 @@ func TestRewriteTarget(t *testing.T) {
 			},
 			expectedStatusCode: http.StatusBadRequest,
 		},
+		{
+			desc: "regex replaces whole path instead of matched prefix",
+			path: "/api/v1",
+			config: dynamic.RewriteTarget{
+				Regex:       "/api",
+				Replacement: "/",
+			},
+			expectedPath: "/",
+		},
+		{
+			desc: "regex replaces whole path dropping unmatched suffix",
+			path: "/api/v1/users",
+			config: dynamic.RewriteTarget{
+				Regex:       "/api",
+				Replacement: "/new",
+			},
+			expectedPath: "/new",
+		},
+		{
+			desc: "regex replaces whole path once on repeated matches",
+			path: "/api/api",
+			config: dynamic.RewriteTarget{
+				Regex:       "/api",
+				Replacement: "/new",
+			},
+			expectedPath: "/new",
+		},
+		{
+			desc: "regex replaces whole path dropping leading and trailing unmatched segments",
+			path: "/foo/bar/qux",
+			config: dynamic.RewriteTarget{
+				Regex:       "/bar",
+				Replacement: "/baz",
+			},
+			expectedPath: "/baz",
+		},
+		{
+			desc: "regex with capture group replaces whole path dropping unmatched suffix",
+			path: "/api/v1/users",
+			config: dynamic.RewriteTarget{
+				Regex:       `^/api/([^/]+)`,
+				Replacement: "/svc/$1",
+			},
+			expectedPath: "/svc/v1",
+		},
+		{
+			desc: "regex with x-forwarded-prefix replaces whole prefix value",
+			path: "/api/v1",
+			config: dynamic.RewriteTarget{
+				Regex:            "/api",
+				Replacement:      "/new",
+				XForwardedPrefix: "/prefix",
+			},
+			expectedPath:             "/new",
+			expectedXForwardedPrefix: "/prefix",
+		},
+		{
+			desc: "regex with x-forwarded-prefix capture group drops unmatched suffix",
+			path: "/api/v1/users",
+			config: dynamic.RewriteTarget{
+				Regex:            `^/api/([^/]+)`,
+				Replacement:      "/new",
+				XForwardedPrefix: "/$1",
+			},
+			expectedPath:             "/new",
+			expectedXForwardedPrefix: "/v1",
+		},
+		{
+			desc: "regex alternation with full URL replacement does not leak suffix",
+			path: "/a/extra",
+			config: dynamic.RewriteTarget{
+				Regex:       `/a|/b`,
+				Replacement: "https://bar.example.org/dest",
+			},
+			expectedStatusCode:  http.StatusFound,
+			expectedRedirectURL: "https://bar.example.org/dest",
+		},
+		{
+			desc: "regex expanding to empty target returns 500",
+			path: "/api/v1",
+			config: dynamic.RewriteTarget{
+				Regex:       "/api",
+				Replacement: "$1",
+			},
+			expectedStatusCode: http.StatusInternalServerError,
+		},
+		{
+			desc: "root regex replaces whole multi-segment path once",
+			path: "/a/b",
+			config: dynamic.RewriteTarget{
+				Regex:       "/",
+				Replacement: "/app",
+			},
+			expectedPath: "/app",
+		},
+		{
+			desc: "regex replaces whole path dropping percent-encoded suffix",
+			path: "/api/foo%2Fbar",
+			config: dynamic.RewriteTarget{
+				Regex:       "/api",
+				Replacement: "/",
+			},
+			expectedPath: "/",
+		},
+		{
+			desc: "unanchored regex with full URL replacement drops leading and trailing segments",
+			path: "/foo/bar/qux",
+			config: dynamic.RewriteTarget{
+				Regex:       "/bar",
+				Replacement: "https://bar.example.org/dest",
+			},
+			expectedStatusCode:  http.StatusFound,
+			expectedRedirectURL: "https://bar.example.org/dest",
+		},
 	}
 
 	for _, test := range testCases {
