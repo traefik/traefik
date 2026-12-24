@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1927,6 +1928,323 @@ if ($http_x_block_auth = "yes") {
 
 			if test.expectedRedirectURL != "" {
 				assert.Contains(t, rw.Header().Get("Location"), test.expectedRedirectURL, "redirect URL")
+			}
+		})
+	}
+}
+
+func TestAuthSnippetReturn(t *testing.T) {
+	testCases := []struct {
+		desc                 string
+		authSnippet          string
+		serverSnippet        string
+		configurationSnippet string
+		path                 string
+		authStatus           int
+		wantAuthCalled       bool
+		wantNextCalled       bool
+		wantStatus           int
+		wantBody             string
+		wantLocation         string
+		wantUser             string
+	}{
+		{
+			desc:           "200",
+			authSnippet:    `return 200;`,
+			wantNextCalled: true,
+			wantStatus:     http.StatusCreated,
+			wantBody:       "backend",
+		},
+		{
+			desc:           "201 with body",
+			authSnippet:    `return 201 "auth only";`,
+			wantNextCalled: true,
+			wantStatus:     http.StatusCreated,
+			wantBody:       "backend",
+		},
+		{
+			desc:           "202",
+			authSnippet:    `return 202;`,
+			wantNextCalled: true,
+			wantStatus:     http.StatusCreated,
+			wantBody:       "backend",
+		},
+		{
+			desc:           "204",
+			authSnippet:    `return 204;`,
+			wantNextCalled: true,
+			wantStatus:     http.StatusCreated,
+			wantBody:       "backend",
+		},
+		{
+			desc:           "206",
+			authSnippet:    `return 206;`,
+			wantNextCalled: true,
+			wantStatus:     http.StatusCreated,
+			wantBody:       "backend",
+		},
+		{
+			desc:           "299",
+			authSnippet:    `return 299;`,
+			wantNextCalled: true,
+			wantStatus:     http.StatusCreated,
+			wantBody:       "backend",
+		},
+		{
+			desc:           "conditional allow before fallback deny",
+			authSnippet:    `if ($request_uri ~ "^/($|\?)") { return 200; } return 403;`,
+			path:           "/?x=1",
+			wantNextCalled: true,
+			wantStatus:     http.StatusCreated,
+			wantBody:       "backend",
+		},
+		{
+			desc:        "conditional deny before fallback allow",
+			authSnippet: `if ($request_uri = /private) { return 403 "denied"; } return 200;`,
+			path:        "/private",
+			wantStatus:  http.StatusForbidden,
+			wantBody:    "denied",
+		},
+		{
+			desc:        "first unconditional return wins",
+			authSnippet: `return 403; return 200;`,
+			wantStatus:  http.StatusForbidden,
+		},
+		{
+			desc:           "conditional miss calls auth server",
+			authSnippet:    `if ($request_uri = /public) { return 200; }`,
+			path:           "/private",
+			authStatus:     http.StatusUnauthorized,
+			wantAuthCalled: true,
+			wantStatus:     http.StatusUnauthorized,
+		},
+		{
+			desc:           "conditional miss preserves verified response headers",
+			authSnippet:    `if ($request_uri = /public) { return 200; }`,
+			path:           "/private",
+			authStatus:     http.StatusAccepted,
+			wantAuthCalled: true,
+			wantNextCalled: true,
+			wantStatus:     http.StatusCreated,
+			wantBody:       "backend",
+			wantUser:       "verified",
+		},
+		{
+			desc:        "300 does not allow",
+			authSnippet: `return 300;`,
+			wantStatus:  http.StatusMultipleChoices,
+		},
+		{
+			desc:         "redirect before fallback allow",
+			authSnippet:  `return 302 https://example.com/login; return 200;`,
+			wantStatus:   http.StatusFound,
+			wantBody:     "<a href=\"https://example.com/login\">Found</a>.\n\n",
+			wantLocation: "https://example.com/login",
+		},
+		{
+			desc:        "401 does not allow",
+			authSnippet: `return 401;`,
+			wantStatus:  http.StatusUnauthorized,
+		},
+		{
+			desc:        "403 does not allow",
+			authSnippet: `return 403 "denied";`,
+			wantStatus:  http.StatusForbidden,
+			wantBody:    "denied",
+		},
+		{
+			desc:        "500 does not allow",
+			authSnippet: `return 500;`,
+			wantStatus:  http.StatusInternalServerError,
+		},
+		{
+			desc:          "server snippet return still terminates main request",
+			serverSnippet: `return 200 "server";`,
+			authSnippet:   `return 200;`,
+			wantStatus:    http.StatusOK,
+			wantBody:      "server",
+		},
+		{
+			desc:                 "configuration snippet return still terminates main request",
+			configurationSnippet: `return 200 "configuration";`,
+			authSnippet:          `return 200;`,
+			wantStatus:           http.StatusOK,
+			wantBody:             "configuration",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var authCalls atomic.Int32
+			authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				authCalls.Add(1)
+				if !test.wantAuthCalled {
+					t.Error("unexpected auth server call")
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				w.Header().Set("X-Auth-User", "verified")
+				w.WriteHeader(test.authStatus)
+			}))
+			defer authServer.Close()
+
+			nextCalled := false
+			next := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				nextCalled = true
+				assert.Equal(t, test.wantUser, req.Header.Get("X-Auth-User"))
+				assert.Equal(t, "client", req.Header.Get("X-Unlisted"))
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte("backend"))
+			})
+
+			handler, err := New(t.Context(), next, &dynamic.Snippet{
+				ServerSnippet:        test.serverSnippet,
+				ConfigurationSnippet: test.configurationSnippet,
+				Auth: &dynamic.Auth{
+					Address:             authServer.URL,
+					Snippet:             test.authSnippet,
+					AuthResponseHeaders: []string{"X-Auth-User"},
+				},
+			}, "test-snippet")
+			require.NoError(t, err)
+
+			path := test.path
+			if path == "" {
+				path = "/"
+			}
+			req := httptest.NewRequest(http.MethodGet, "http://example.com"+path, nil)
+			req.Header.Set("X-Auth-User", "unverified")
+			req.Header.Set("X-Unlisted", "client")
+			rw := httptest.NewRecorder()
+
+			handler.ServeHTTP(rw, req)
+
+			var wantAuthCalls int32
+			if test.wantAuthCalled {
+				wantAuthCalls = 1
+			}
+			assert.Equal(t, wantAuthCalls, authCalls.Load())
+			assert.Equal(t, test.wantNextCalled, nextCalled)
+			assert.Equal(t, test.wantStatus, rw.Code)
+			assert.Equal(t, test.wantBody, rw.Body.String())
+			assert.Equal(t, test.wantLocation, rw.Header().Get("Location"))
+		})
+	}
+}
+
+func TestAuthSnippetReturnRequestIsolation(t *testing.T) {
+	var authCalls atomic.Int32
+	authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		authCalls.Add(1)
+		if req.Header.Get("X-Forwarded-Uri") == "/denied" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("X-Auth-User", "verified")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer authServer.Close()
+
+	nextCalls := 0
+	var nextHeaders http.Header
+	next := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		nextCalls++
+		nextHeaders = req.Header.Clone()
+		_, _ = w.Write([]byte("backend"))
+	})
+
+	handler, err := New(t.Context(), next, &dynamic.Snippet{
+		ConfigurationSnippet: `
+auth_request_set $auth_user $upstream_http_x_auth_user;
+proxy_set_header X-Resolved-User $auth_user;
+proxy_set_header X-Content content-phase;
+add_header X-Response response-phase;
+`,
+		Auth: &dynamic.Auth{
+			Address:             authServer.URL + "/check",
+			Snippet:             `if ($request_uri = /public) { return 204; }`,
+			AuthResponseHeaders: []string{"X-Auth-User"},
+		},
+	}, "test-snippet")
+	require.NoError(t, err)
+
+	// Reuse the handler across successful, denied and short-circuited requests.
+	testCases := []struct {
+		desc          string
+		path          string
+		wantStatus    int
+		wantBody      string
+		wantUser      string
+		wantAuthCalls int32
+		wantNextCalls int
+	}{
+		{
+			desc:          "initial protected request",
+			path:          "/protected",
+			wantStatus:    http.StatusOK,
+			wantBody:      "backend",
+			wantUser:      "verified",
+			wantAuthCalls: 1,
+			wantNextCalls: 1,
+		},
+		{
+			desc:          "first short-circuited public request",
+			path:          "/public",
+			wantStatus:    http.StatusOK,
+			wantBody:      "backend",
+			wantAuthCalls: 1,
+			wantNextCalls: 2,
+		},
+		{
+			desc:          "denied request",
+			path:          "/denied",
+			wantStatus:    http.StatusForbidden,
+			wantAuthCalls: 2,
+			wantNextCalls: 2,
+		},
+		{
+			desc:          "second short-circuited public request",
+			path:          "/public",
+			wantStatus:    http.StatusOK,
+			wantBody:      "backend",
+			wantAuthCalls: 2,
+			wantNextCalls: 3,
+		},
+		{
+			desc:          "subsequent protected request",
+			path:          "/protected",
+			wantStatus:    http.StatusOK,
+			wantBody:      "backend",
+			wantUser:      "verified",
+			wantAuthCalls: 3,
+			wantNextCalls: 4,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			nextHeaders = nil
+			req := httptest.NewRequest(http.MethodGet, "http://example.com"+test.path, nil)
+			req.Header.Set("X-Auth-User", "unverified")
+			req.Header.Set("X-Resolved-User", "unverified")
+			rw := httptest.NewRecorder()
+
+			handler.ServeHTTP(rw, req)
+
+			assert.Equal(t, test.wantStatus, rw.Code)
+			assert.Equal(t, test.wantBody, rw.Body.String())
+			assert.Equal(t, test.wantAuthCalls, authCalls.Load())
+			assert.Equal(t, test.wantNextCalls, nextCalls)
+			if test.wantStatus == http.StatusOK {
+				require.NotNil(t, nextHeaders)
+				assert.Equal(t, test.wantUser, nextHeaders.Get("X-Auth-User"))
+				assert.Equal(t, test.wantUser, nextHeaders.Get("X-Resolved-User"))
+				assert.Equal(t, "content-phase", nextHeaders.Get("X-Content"))
+				assert.Equal(t, "response-phase", rw.Header().Get("X-Response"))
+			} else {
+				assert.Nil(t, nextHeaders)
 			}
 		})
 	}
