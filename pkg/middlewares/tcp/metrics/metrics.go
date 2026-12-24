@@ -175,6 +175,11 @@ type bytesMetricsConn struct {
 	sentBytes     gokitmetrics.Counter
 }
 
+// Unwrap returns the wrapped connection.
+func (c *bytesMetricsConn) Unwrap() net.Conn {
+	return c.WriteCloser
+}
+
 func (c *bytesMetricsConn) Read(b []byte) (int, error) {
 	n, err := c.WriteCloser.Read(b)
 	if n > 0 {
@@ -228,6 +233,11 @@ type tlsMetricsConn struct {
 	tlsReceivedBytesCounterWithLabels        gokitmetrics.Counter
 	tlsSentBytesCounterWithLabels            gokitmetrics.Counter
 	tlsConnectionDurationHistogramWithLabels metrics.ScalableHistogram
+}
+
+// Unwrap returns the wrapped connection.
+func (c *tlsMetricsConn) Unwrap() net.Conn {
+	return c.tlsConnection
 }
 
 // A read or a write of a TLS connection only succeeds, or transfers bytes, once the handshake is done.
