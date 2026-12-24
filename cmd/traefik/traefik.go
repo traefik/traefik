@@ -658,11 +658,9 @@ func checkNewVersion(staticConfiguration *static.Configuration) {
 			}
 		})
 	} else {
-		logger.Info().Msg(`
-Version check is disabled.
-You will not be notified if a new version is available.
-More details: https://doc.traefik.io/traefik/contributing/data-collection/
-`)
+		logger.Info().Msg(`Version check is disabled.`)
+		logger.Info().Msg(`You will not be notified if a new version is available.`)
+		logger.Info().Msg(`More details: https://doc.traefik.io/traefik/contributing/data-collection/`)
 	}
 }
 
@@ -676,11 +674,9 @@ func stats(staticConfiguration *static.Configuration) {
 		logger.Info().Msg(`More details on: https://doc.traefik.io/traefik/contributing/data-collection/`)
 		collect(staticConfiguration)
 	} else {
-		logger.Info().Msg(`
-Stats collection is disabled.
-Help us improve Traefik by turning this feature on :)
-More details on: https://doc.traefik.io/traefik/contributing/data-collection/
-`)
+		logger.Info().Msg(`Stats collection is disabled.`)
+		logger.Info().Msg(`Help us improve Traefik by turning this feature on :)`)
+		logger.Info().Msg(`More details on: https://doc.traefik.io/traefik/contributing/data-collection/`)
 	}
 }
 
