@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"unicode/utf8"
 
 	"github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/observability"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	otelsdk "go.opentelemetry.io/otel/sdk/log"
@@ -203,10 +205,38 @@ func (o *OTelLog) NewLoggerProvider(ctx context.Context) (*otelsdk.LoggerProvide
 	bp := otelsdk.NewBatchProcessor(exporter)
 	loggerProvider := otelsdk.NewLoggerProvider(
 		otelsdk.WithResource(res),
-		otelsdk.WithProcessor(bp),
+		otelsdk.WithProcessor(validUTF8Processor{Processor: bp}),
 	)
 
 	return loggerProvider, nil
+}
+
+// validUTF8Processor replaces the invalid UTF-8 bytes of the records handed to the wrapped processor.
+// The body and the attributes of a record can come from the request.
+type validUTF8Processor struct {
+	otelsdk.Processor
+}
+
+func (p validUTF8Processor) OnEmit(ctx context.Context, record *otelsdk.Record) error {
+	if body := record.Body(); body.Type() == attribute.STRING {
+		record.SetBody(attribute.StringValue(observability.ValidUTF8(body.AsString())))
+	}
+
+	var attrs []attribute.KeyValue
+	record.WalkAttributes(func(attr attribute.KeyValue) bool {
+		if attr.Value.Type() == attribute.STRING && !utf8.ValidString(attr.Value.AsString()) {
+			attrs = append(attrs, attr.Key.String(observability.ValidUTF8(attr.Value.AsString())))
+		}
+
+		return true
+	})
+
+	// AddAttributes overwrites the attributes that have the same key.
+	if len(attrs) > 0 {
+		record.AddAttributes(attrs...)
+	}
+
+	return p.Processor.OnEmit(ctx, record)
 }
 
 func (o *OTelLog) buildHTTPExporter() (*otlploghttp.Exporter, error) {

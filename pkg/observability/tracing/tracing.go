@@ -86,7 +86,7 @@ func (t *Tracer) Start(ctx context.Context, spanName string, opts ...trace.SpanS
 		return ctx, nil
 	}
 
-	spanCtx, span := t.Tracer.Start(ctx, spanName, opts...)
+	spanCtx, span := t.Tracer.Start(ctx, observability.ValidUTF8(spanName), opts...)
 
 	wrappedSpan := &Span{Span: span, tracerProvider: &TracerProvider{TracerProvider: span.TracerProvider(), tracer: t}}
 
@@ -243,6 +243,31 @@ type Span struct {
 	trace.Span
 
 	tracerProvider *TracerProvider
+}
+
+// SetAttributes sets the attributes on the span.
+// Their values can come from the request, hence the replacement of the invalid UTF-8 bytes.
+func (s Span) SetAttributes(kv ...attribute.KeyValue) {
+	for i, attr := range kv {
+		switch attr.Value.Type() {
+		case attribute.STRING:
+			kv[i] = attr.Key.String(observability.ValidUTF8(attr.Value.AsString()))
+		case attribute.STRINGSLICE:
+			values := attr.Value.AsStringSlice()
+			for j, value := range values {
+				values[j] = observability.ValidUTF8(value)
+			}
+			kv[i] = attr.Key.StringSlice(values)
+		}
+	}
+
+	s.Span.SetAttributes(kv...)
+}
+
+// SetStatus sets the status of the span.
+// The description can come from the request, hence the replacement of the invalid UTF-8 bytes.
+func (s Span) SetStatus(code codes.Code, description string) {
+	s.Span.SetStatus(code, observability.ValidUTF8(description))
 }
 
 // TracerProvider returns the span's TraceProvider.
