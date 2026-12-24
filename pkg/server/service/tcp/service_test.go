@@ -2,9 +2,11 @@ package tcp
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/config/runtime"
 	"github.com/traefik/traefik/v3/pkg/server/provider"
@@ -277,6 +279,26 @@ func TestManager_BuildTCP(t *testing.T) {
 				},
 			},
 			providerName: "provider-1",
+		},
+		{
+			desc:        "load balancer with negative health check interval",
+			serviceName: "test",
+			stConfigs:   map[string]*dynamic.TCPServersTransport{"default@internal": {}},
+			configs: map[string]*runtime.TCPServiceInfo{
+				"test": {
+					TCPService: &dynamic.TCPService{
+						LoadBalancer: &dynamic.TCPServersLoadBalancer{
+							Servers: []dynamic.TCPServer{{Address: "192.168.0.12:80"}},
+							HealthCheck: &dynamic.TCPServerHealthCheck{
+								Interval: ptypes.Duration(-time.Second),
+							},
+						},
+					},
+				},
+			},
+			expectedError:  "creating health check: health check interval must not be negative: -1s",
+			expectedStatus: runtime.StatusDisabled,
+			expectedErrs:   []string{"creating health check: health check interval must not be negative: -1s"},
 		},
 		{
 			desc:        "negative weight in a weighted service",

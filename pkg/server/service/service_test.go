@@ -802,6 +802,32 @@ func (s serviceBuilderFunc) BuildHTTP(ctx context.Context, serviceName string) (
 	return s(ctx, serviceName)
 }
 
+func TestGetLoadBalancerServiceHandler_NegativeHealthCheckDuration(t *testing.T) {
+	pb := httputil.NewProxyBuilder(&transportManagerMock{}, nil)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(backend.Close)
+
+	serviceInfo := &runtime.ServiceInfo{
+		Service: &dynamic.Service{
+			LoadBalancer: &dynamic.ServersLoadBalancer{
+				Servers: []dynamic.Server{{URL: backend.URL}},
+				HealthCheck: &dynamic.ServerHealthCheck{
+					Timeout: ptypes.Duration(-time.Second),
+				},
+			},
+		},
+	}
+	configs := map[string]*runtime.ServiceInfo{"test@file": serviceInfo}
+	manager := NewManager(configs, nil, nil, &transportManagerMock{}, pb)
+
+	_, err := manager.BuildHTTP(t.Context(), "test@file")
+	require.EqualError(t, err, "creating health check: health check timeout must not be negative: -1s")
+	assert.Equal(t, runtime.StatusDisabled, serviceInfo.Status)
+	assert.Equal(t, []string{"creating health check: health check timeout must not be negative: -1s"}, serviceInfo.Err)
+}
+
 func TestGetServiceHandler_HealthCheck(t *testing.T) {
 	pb := httputil.NewProxyBuilder(&transportManagerMock{}, nil)
 

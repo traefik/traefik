@@ -68,12 +68,12 @@ type ServiceHealthChecker struct {
 	serviceName string
 }
 
-func NewServiceHealthChecker(ctx context.Context, metrics metricsHealthCheck, config *dynamic.ServerHealthCheck, service StatusSetter, info *runtime.ServiceInfo, transport http.RoundTripper, targets map[string]*url.URL, serviceName string) *ServiceHealthChecker {
-	logger := log.Ctx(ctx)
-
+func NewServiceHealthChecker(ctx context.Context, metrics metricsHealthCheck, config *dynamic.ServerHealthCheck, service StatusSetter, info *runtime.ServiceInfo, transport http.RoundTripper, targets map[string]*url.URL, serviceName string) (*ServiceHealthChecker, error) {
 	interval := time.Duration(config.Interval)
-	if interval <= 0 {
-		logger.Error().Msg("Health check interval smaller than zero, default value will be used instead.")
+	if interval < 0 {
+		return nil, fmt.Errorf("health check interval must not be negative: %s", interval)
+	}
+	if interval == 0 {
 		interval = time.Duration(dynamic.DefaultHealthCheckInterval)
 	}
 
@@ -84,15 +84,19 @@ func NewServiceHealthChecker(ctx context.Context, metrics metricsHealthCheck, co
 		unhealthyInterval = interval
 	} else {
 		unhealthyInterval = time.Duration(*config.UnhealthyInterval)
-		if unhealthyInterval <= 0 {
-			logger.Error().Msg("Health check unhealthy interval smaller than zero, default value will be used instead.")
+		if unhealthyInterval < 0 {
+			return nil, fmt.Errorf("health check unhealthy interval must not be negative: %s", unhealthyInterval)
+		}
+		if unhealthyInterval == 0 {
 			unhealthyInterval = time.Duration(dynamic.DefaultHealthCheckInterval)
 		}
 	}
 
 	timeout := time.Duration(config.Timeout)
-	if timeout <= 0 {
-		logger.Error().Msg("Health check timeout smaller than zero, default value will be used instead.")
+	if timeout < 0 {
+		return nil, fmt.Errorf("health check timeout must not be negative: %s", timeout)
+	}
+	if timeout == 0 {
 		timeout = time.Duration(dynamic.DefaultHealthCheckTimeout)
 	}
 
@@ -127,7 +131,7 @@ func NewServiceHealthChecker(ctx context.Context, metrics metricsHealthCheck, co
 		serviceName:       serviceName,
 		client:            client,
 		metrics:           metrics,
-	}
+	}, nil
 }
 
 func (shc *ServiceHealthChecker) Launch(ctx context.Context) {
