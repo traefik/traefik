@@ -5,19 +5,31 @@ import (
 	"crypto/tls"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-// TLSConn is a TLS connection that also carries the name of the TLS config used.
+// TLSConn is a TLS connection that also carries the name of the TLS options used.
 type TLSConn struct {
 	WriteCloser
 
-	TLSOptionsName string
+	tlsOptionsName atomic.Pointer[string]
+}
+
+// TLSOptionsName returns the name of the TLS options applied to the connection.
+func (c *TLSConn) TLSOptionsName() string {
+	return *c.tlsOptionsName.Load()
+}
+
+// SetTLSOptionsName records the TLS options selected during the handshake:
+// for ECH connections the effective options are only known after decryption.
+func (c *TLSConn) SetTLSOptionsName(name string) {
+	c.tlsOptionsName.Store(&name)
 }
 
 // Unwrap returns the wrapped connection.
-func (t TLSConn) Unwrap() net.Conn {
-	return t.WriteCloser
+func (c *TLSConn) Unwrap() net.Conn {
+	return c.WriteCloser
 }
 
 // TLSHandler handles TLS connections.
@@ -37,7 +49,10 @@ type TLSHandler struct {
 
 // ServeTCP terminates the TLS connection.
 func (t *TLSHandler) ServeTCP(conn WriteCloser) {
-	tlsConn := tls.Server(TLSConn{WriteCloser: conn, TLSOptionsName: t.TLSOptionsName}, t.Config)
+	connWithOptions := &TLSConn{WriteCloser: conn}
+	connWithOptions.SetTLSOptionsName(t.TLSOptionsName)
+
+	tlsConn := tls.Server(connWithOptions, t.Config)
 	if t.HandshakeTimeout <= 0 {
 		t.Next.ServeTCP(tlsConn)
 		return
@@ -89,9 +104,18 @@ func AddTLSOptionsNameInContext(ctx context.Context, name string) context.Contex
 	return context.WithValue(ctx, tlsOptionsNameKey{}, name)
 }
 
+// AddTLSConnInContext stores the connection itself, so that the TLS options
+// name is read after the handshake, once ECH may have updated it.
+func AddTLSConnInContext(ctx context.Context, conn *TLSConn) context.Context {
+	return context.WithValue(ctx, tlsOptionsNameKey{}, conn)
+}
+
 func GetTLSOptionsName(ctx context.Context) string {
-	if name, ok := ctx.Value(tlsOptionsNameKey{}).(string); ok {
-		return name
+	switch value := ctx.Value(tlsOptionsNameKey{}).(type) {
+	case string:
+		return value
+	case *TLSConn:
+		return value.TLSOptionsName()
 	}
 
 	return ""

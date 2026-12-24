@@ -137,7 +137,7 @@ func TestLogger_LogConnection_duration(t *testing.T) {
 		},
 		{
 			desc:     "TLS connection terminated by Traefik",
-			conn:     tls.Server(tcp.TLSConn{WriteCloser: timedConn{start: start}}, &tls.Config{}),
+			conn:     tls.Server(&tcp.TLSConn{WriteCloser: timedConn{start: start}}, &tls.Config{}),
 			expected: true,
 		},
 		{
@@ -147,7 +147,7 @@ func TestLogger_LogConnection_duration(t *testing.T) {
 		},
 		{
 			desc:     "TLS connection terminated by Traefik over a wrapped connection",
-			conn:     tls.Server(tcp.TLSConn{WriteCloser: unwrappingConn{WriteCloser: timedConn{start: start}}}, &tls.Config{}),
+			conn:     tls.Server(&tcp.TLSConn{WriteCloser: unwrappingConn{WriteCloser: timedConn{start: start}}}, &tls.Config{}),
 			expected: true,
 		},
 		{
