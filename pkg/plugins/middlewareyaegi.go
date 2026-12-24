@@ -129,6 +129,11 @@ func (m *YaegiMiddleware) NewHandler(ctx context.Context, next http.Handler) (ht
 }
 
 func newInterpreter(ctx context.Context, goPath string, manifest *Manifest, settings Settings) (*interp.Interpreter, error) {
+	// Yaegi v1 has no mounts, the setting would otherwise be dropped without a trace.
+	if len(settings.Mounts) > 0 {
+		log.Ctx(ctx).Warn().Msg("The mounts setting is ignored with Yaegi v1, it only applies to Wasm and Yaegi v2 plugins")
+	}
+
 	i := interp.New(interp.Options{
 		GoPath: goPath,
 		Env:    os.Environ(),
