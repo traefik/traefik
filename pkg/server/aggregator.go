@@ -237,6 +237,9 @@ func resolveHTTPTLSOptions(routers map[string]*dynamic.Router, strictTLSOptions 
 		conflictingRouters[ep] = findConflictingRouters(ep, epRouters, strictTLSOptions)
 	}
 
+	// Copies of the routers renamed because of a TLS options conflict, keyed by their original name.
+	conflictedCopies := map[string][]string{}
+
 	for name, router := range routers {
 		router.EntryPoints = slices.DeleteFunc(router.EntryPoints, func(ep string) bool {
 			deleted := slices.Contains(conflictingRouters[ep], name)
@@ -250,7 +253,9 @@ func resolveHTTPTLSOptions(routers map[string]*dynamic.Router, strictTLSOptions 
 				rt.EntryPoints = []string{ep}
 				// The new name is not collision free but has very small possibility to collide.
 				// TODO: rework this naming whenever we'll introduce a resource reference mechanism not based on a string.
-				newRouters[ep+"-conflicted-"+name] = rt
+				copyName := ep + "-conflicted-" + name
+				newRouters[copyName] = rt
+				conflictedCopies[name] = append(conflictedCopies[name], copyName)
 			}
 
 			return deleted
@@ -258,6 +263,36 @@ func resolveHTTPTLSOptions(routers map[string]*dynamic.Router, strictTLSOptions 
 
 		if len(router.EntryPoints) > 0 {
 			newRouters[name] = router
+		}
+	}
+
+	// Child routers reference their parent routers by name, so a parent router renamed
+	// because of a TLS options conflict must be replaced by its copies in the ParentRefs
+	// of its children. Otherwise the children are left attached to a parent that no longer
+	// serves the entryPoint, and the renamed parent is disabled as it has no child routers.
+	if len(conflictedCopies) > 0 {
+		for _, router := range newRouters {
+			if len(router.ParentRefs) == 0 {
+				continue
+			}
+
+			var parentRefs []string
+			for _, ref := range router.ParentRefs {
+				copies, renamed := conflictedCopies[ref]
+				if !renamed {
+					parentRefs = append(parentRefs, ref)
+					continue
+				}
+
+				// The parent keeps its name on the entryPoints on which it does not conflict.
+				if _, ok := newRouters[ref]; ok {
+					parentRefs = append(parentRefs, ref)
+				}
+
+				parentRefs = append(parentRefs, copies...)
+			}
+
+			router.ParentRefs = parentRefs
 		}
 	}
 
