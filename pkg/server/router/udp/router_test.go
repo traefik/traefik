@@ -137,3 +137,25 @@ func TestRuntimeConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildHandlers_AlwaysRegistersEntrypoint(t *testing.T) {
+	t.Parallel()
+
+	entryPoints := []string{"web"}
+
+	// No routers at all: BuildHandlers must still register the entrypoint
+	// (with a deny-all handler) so UDPEntryPoints.Switch clears any
+	// previously installed handler. Regression test for #14610.
+	conf := &runtime.Configuration{
+		UDPServices: map[string]*runtime.UDPServiceInfo{},
+		UDPRouters:  map[string]*runtime.UDPRouterInfo{},
+	}
+	serviceManager := udp.NewManager(conf)
+	routerManager := NewManager(conf, serviceManager)
+
+	handlers := routerManager.BuildHandlers(t.Context(), entryPoints)
+
+	assert.Contains(t, handlers, "web")
+	assert.NotNil(t, handlers["web"])
+	assert.IsType(t, denyAllHandler{}, handlers["web"])
+}
