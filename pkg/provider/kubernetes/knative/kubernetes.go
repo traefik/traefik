@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cenkalti/backoff/v4"
+	"github.com/cenkalti/backoff/v7"
 	"github.com/rs/zerolog/log"
 	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
@@ -130,7 +130,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 		notify := func(err error, time time.Duration) {
 			logger.Error().Msgf("Provider connection error: %v; retrying in %s", err, time)
 		}
-		err := backoff.RetryNotify(safe.OperationWithRecover(operation), backoff.WithContext(job.NewBackOff(backoff.NewExponentialBackOff()), ctxPool), notify)
+		_, err := backoff.Retry(ctxPool, safe.OperationWithRecover(operation), backoff.WithBackOff(job.NewBackOff(backoff.NewExponentialBackOff())), backoff.WithNotify(notify), backoff.WithMaxElapsedTime(0))
 		if err != nil {
 			logger.Error().Msgf("Cannot connect to Provider: %v", err)
 		}

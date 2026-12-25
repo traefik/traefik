@@ -6,7 +6,7 @@ import (
 	"runtime/debug"
 	"sync"
 
-	"github.com/cenkalti/backoff/v4"
+	"github.com/cenkalti/backoff/v7"
 	"github.com/rs/zerolog/log"
 )
 
@@ -66,14 +66,14 @@ func defaultRecoverGoroutine(err any) {
 }
 
 // OperationWithRecover wrap a backoff operation in a Recover.
-func OperationWithRecover(operation backoff.Operation) backoff.Operation {
-	return func() (err error) {
+func OperationWithRecover(operation func() error) backoff.Operation[struct{}] {
+	return func() (_ struct{}, err error) {
 		defer func() {
 			if res := recover(); res != nil {
 				defaultRecoverGoroutine(res)
 				err = fmt.Errorf("panic in operation: %w", err)
 			}
 		}()
-		return operation()
+		return struct{}{}, operation()
 	}
 }

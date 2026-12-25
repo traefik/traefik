@@ -8,7 +8,7 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/cenkalti/backoff/v4"
+	"github.com/cenkalti/backoff/v7"
 	"github.com/hashicorp/nomad/api"
 	"github.com/rs/zerolog/log"
 	ptypes "github.com/traefik/paerser/types"
@@ -237,10 +237,12 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 			logger.Error().Err(err).Msgf("Loading configuration, retrying in %s", d)
 		}
 
-		if retryErr := backoff.RetryNotify(
+		if _, retryErr := backoff.Retry(
+			ctxLog,
 			safe.OperationWithRecover(operation),
-			backoff.WithContext(job.NewBackOff(backoff.NewExponentialBackOff()), ctxLog),
-			failure,
+			backoff.WithBackOff(job.NewBackOff(backoff.NewExponentialBackOff())),
+			backoff.WithNotify(failure),
+			backoff.WithMaxElapsedTime(0),
 		); retryErr != nil {
 			logger.Error().Err(retryErr).Msg("Cannot connect to Nomad server")
 		}
