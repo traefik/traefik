@@ -122,14 +122,9 @@ var reservedCharacters = map[string]rune{
 }
 
 // getRoutingPath retrieves the routing path from the request context.
-// It returns nil if the routing path is not set in the context.
-func getRoutingPath(req *http.Request) *string {
-	routingPath := req.Context().Value(mux.RoutingPathKey)
-	if routingPath != nil {
-		rp := routingPath.(string)
-		return &rp
-	}
-	return nil
+func getRoutingPath(req *http.Request) (string, bool) {
+	routingPath, ok := req.Context().Value(mux.RoutingPathKey).(string)
+	return routingPath, ok
 }
 
 // withRoutingPath decodes non-reserved characters in the EscapedPath and stores it in the request context to be able to use it for routing.
