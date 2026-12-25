@@ -28,13 +28,26 @@ func TestTerminatingIsRaceFree(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/ping", nil)
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
-			if rec.Code != http.StatusServiceUnavailable {
-				t.Errorf("expected terminating status code, got %d", rec.Code)
+			// During the race window the flag may be true or false;
+			// the important property is that Load/Store never race.
+			if rec.Code != http.StatusOK && rec.Code != http.StatusServiceUnavailable {
+				t.Errorf("unexpected status code, got %d", rec.Code)
 			}
 		}()
 	}
 	wg.Wait()
 
-	// Give the background goroutine from WithContext time to finish.
-	time.Sleep(100 * time.Millisecond)
+	// Once all readers are done, the background Store(true) must have
+	// executed, so ServeHTTP must report terminating. Poll briefly to
+	// let the WithContext goroutine run rather than asserting timing.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ping", nil))
+		if rec.Code == http.StatusServiceUnavailable {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("handler never reported terminating after context cancel")
 }
