@@ -194,6 +194,9 @@ type gatewayListener struct {
 
 	Attached bool
 
+	// Listeners with unresolved references still count attached routes unless the Gateway itself rejects them.
+	ParentRejected bool
+
 	EPName string
 
 	// RouterNames holds one parent router per entry point hostname
@@ -502,16 +505,12 @@ func (p *Provider) BuildConfiguration(ctx context.Context) (*dynamic.Configurati
 			Str("namespace", gwl.gateway.Namespace).
 			Logger()
 
-		// A Gateway is accepted as soon as one of the listeners serving it is valid, whoever declares it.
-		// GEP-1713 forbids programming the listeners of a ListenerSet whose parent Gateway is not accepted,
-		// which holds on its own here:
-		// only a valid listener is programmed, and a valid one makes the Gateway accepted.
-		// It is decided before makeGatewayStatus reports the valid listeners with their conditions.
-		accepted := len(gwl.listeners) == 0 || slices.ContainsFunc(gwl.listeners, func(listener gatewayListener) bool {
+		// A ListenerSet can supply the only valid listener of a Gateway (GEP-1713).
+		listenersValid := len(gwl.listeners) == 0 || slices.ContainsFunc(gwl.listeners, func(listener gatewayListener) bool {
 			return len(listener.Status.Conditions) == 0
 		})
 
-		gatewayStatus, errConditions := p.makeGatewayStatus(gwl, addresses, accepted)
+		gatewayStatus, errConditions := p.makeGatewayStatus(gwl, addresses, listenersValid)
 		if len(errConditions) > 0 {
 			messages := map[string]struct{}{}
 			for _, condition := range errConditions {
@@ -534,6 +533,7 @@ func (p *Provider) BuildConfiguration(ctx context.Context) (*dynamic.Configurati
 			}
 		}
 
+		accepted := meta.IsStatusConditionTrue(gatewayStatus.Conditions, string(gatev1.GatewayConditionAccepted))
 		var attachedListenerSets int32
 		for listenerSet, listeners := range listenerSetListeners {
 			listenerSetStatus, listenerSetAccepted := makeListenerSetStatus(listenerSet.Generation, listeners, accepted)
@@ -655,6 +655,11 @@ func (p *Provider) loadHTTPAndGRPCRoutes(ctx context.Context, gateways []gateway
 	}
 }
 
+// Traefik does not support any Gateway infrastructure parameters.
+func hasInvalidParameters(gateway *gatev1.Gateway) bool {
+	return gateway.Spec.Infrastructure != nil && gateway.Spec.Infrastructure.ParametersRef != nil
+}
+
 // loadGatewayListeners loads the listeners of the given ListenerSet, or of the given Gateway when nil,
 // and records what the valid ones claim in claims.
 func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gateway, listenerSet *gatev1.ListenerSet, claims *listenerClaims, conf *dynamic.Configuration) []gatewayListener {
@@ -699,6 +704,7 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 			TLS:            listener.TLS,
 			Hostname:       listener.Hostname,
 			ListenerSet:    listenerSet,
+			ParentRejected: hasInvalidParameters(gateway),
 			ListenerSource: listenerSource,
 			Status: &gatev1.ListenerStatus{
 				Name:           listener.Name,
@@ -755,6 +761,19 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 		gatewayListeners[i].Status.SupportedKinds = routeKinds
 		if len(conditions) > 0 {
 			gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions, conditions...)
+			continue
+		}
+
+		// Keep the listener for route status updates without claiming filters or TLS settings shared with other Gateways.
+		if gatewayListeners[i].ParentRejected {
+			gatewayListeners[i].Status.Conditions = []metav1.Condition{{
+				Type:               string(gatev1.ListenerConditionProgrammed),
+				Status:             metav1.ConditionFalse,
+				ObservedGeneration: generation,
+				LastTransitionTime: metav1.Now(),
+				Reason:             string(gatev1.ListenerReasonInvalid),
+				Message:            "Parent Gateway is not accepted",
+			}}
 			continue
 		}
 
@@ -1475,7 +1494,7 @@ func (p *Provider) resolveClusterTrustBundleRef(gateway *gatev1.Gateway, ref gat
 	return ctb.Spec.TrustBundle, nil
 }
 
-func (p *Provider) makeGatewayStatus(gwl gatewayWithListeners, addresses []gatev1.GatewayStatusAddress, accepted bool) (gatev1.GatewayStatus, []metav1.Condition) {
+func (p *Provider) makeGatewayStatus(gwl gatewayWithListeners, addresses []gatev1.GatewayStatusAddress, listenersValid bool) (gatev1.GatewayStatus, []metav1.Condition) {
 	gatewayStatus := gatev1.GatewayStatus{Addresses: addresses}
 
 	// The spec requires the InsecureFrontendValidationMode condition when any validation allows an insecure fallback.
@@ -1543,9 +1562,7 @@ func (p *Provider) makeGatewayStatus(gwl gatewayWithListeners, addresses []gatev
 	// The ResolvedRefs condition does not impact the Accepted and Programmed conditions.
 	gatewayStatus.Conditions = append(gatewayStatus.Conditions, makeGatewayResolvedRefsCondition(gwl, unresolvedListenerRefs))
 
-	// Traefik supports no infrastructure parameters, and the specification requires
-	// a parametersRef that cannot be resolved to be reported instead of ignored.
-	if gwl.gateway.Spec.Infrastructure != nil && gwl.gateway.Spec.Infrastructure.ParametersRef != nil {
+	if hasInvalidParameters(gwl.gateway) {
 		condition := metav1.Condition{
 			Type:               string(gatev1.GatewayConditionAccepted),
 			Status:             metav1.ConditionFalse,
@@ -1559,7 +1576,7 @@ func (p *Provider) makeGatewayStatus(gwl gatewayWithListeners, addresses []gatev
 		return gatewayStatus, append(errorConditions, condition)
 	}
 
-	if !accepted {
+	if !listenersValid {
 		gatewayStatus.Conditions = append(gatewayStatus.Conditions,
 			// update "Accepted" status with "Accepted" reason
 			metav1.Condition{
@@ -2242,6 +2259,10 @@ func gatewayForOwner(gateways []gatewayWithListeners, owner listenerOwner) *gate
 }
 
 func matchListener(listener gatewayListener, parentRef gatev1.ParentReference) bool {
+	if listener.ParentRejected {
+		return false
+	}
+
 	sectionName := string(ptr.Deref(parentRef.SectionName, ""))
 	if sectionName != "" && sectionName != listener.SectionName {
 		return false
