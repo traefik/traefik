@@ -20,6 +20,8 @@ import (
 	ktesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/cache"
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
+	gatefake "sigs.k8s.io/gateway-api/pkg/client/clientset/versioned/fake"
+	gateinformers "sigs.k8s.io/gateway-api/pkg/client/informers/externalversions"
 )
 
 func TestWatchAll_clusterTrustBundleChecksError(t *testing.T) {
@@ -717,4 +719,72 @@ func Test_withoutForeignConditions(t *testing.T) {
 			assert.Equal(t, test.expected, result)
 		})
 	}
+}
+
+func TestClient_ListBackendTLSPoliciesForService(t *testing.T) {
+	sectionAPI := gatev1.SectionName("https-api")
+	sectionAdmin := gatev1.SectionName("https-admin")
+
+	multiSectionPolicy := &gatev1.BackendTLSPolicy{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "multi-section-policy",
+			Namespace: "default",
+		},
+		Spec: gatev1.BackendTLSPolicySpec{
+			TargetRefs: []gatev1.LocalPolicyTargetReferenceWithSectionName{
+				{
+					LocalPolicyTargetReference: gatev1.LocalPolicyTargetReference{
+						Group: "",
+						Kind:  kindService,
+						Name:  "multiport-svc",
+					},
+					SectionName: &sectionAPI,
+				},
+				{
+					LocalPolicyTargetReference: gatev1.LocalPolicyTargetReference{
+						Group: "",
+						Kind:  kindService,
+						Name:  "multiport-svc",
+					},
+					SectionName: &sectionAdmin,
+				},
+			},
+		},
+	}
+
+	otherServicePolicy := &gatev1.BackendTLSPolicy{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "other-svc-policy",
+			Namespace: "default",
+		},
+		Spec: gatev1.BackendTLSPolicySpec{
+			TargetRefs: []gatev1.LocalPolicyTargetReferenceWithSectionName{
+				{
+					LocalPolicyTargetReference: gatev1.LocalPolicyTargetReference{
+						Group: "",
+						Kind:  kindService,
+						Name:  "other-svc",
+					},
+				},
+			},
+		},
+	}
+
+	csGateway := gatefake.NewSimpleClientset(multiSectionPolicy, otherServicePolicy)
+	factory := gateinformers.NewSharedInformerFactoryWithOptions(csGateway, resyncPeriod, gateinformers.WithNamespace("default"))
+	informer := factory.Gateway().V1().BackendTLSPolicies().Informer()
+	require.NoError(t, informer.GetIndexer().Add(multiSectionPolicy))
+	require.NoError(t, informer.GetIndexer().Add(otherServicePolicy))
+
+	client := &Client{
+		watchedNamespaces: []string{"default"},
+		factoriesGateway: map[string]gateinformers.SharedInformerFactory{
+			"default": factory,
+		},
+	}
+
+	policies, err := client.ListBackendTLSPoliciesForService("default", "multiport-svc")
+	require.NoError(t, err)
+	require.Len(t, policies, 1)
+	assert.Equal(t, "multi-section-policy", policies[0].Name)
 }
