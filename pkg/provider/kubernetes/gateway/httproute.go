@@ -67,11 +67,7 @@ func (p *Provider) loadHTTPRoute(ctx context.Context, gateways []gatewayWithList
 				accepted = false
 			}
 
-			ref := listenerRef{
-				GatewayNamespace: match.GatewayNamespace,
-				GatewayName:      match.GatewayName,
-				SectionName:      listener.SectionName,
-			}
+			ref := makeListenerRef(match.GatewayNamespace, match.GatewayName, listener)
 			if accepted && attachedRoutes.Conflicts(ref, kindHTTPRoute, hostnames) {
 				if acceptedCondition.Status == metav1.ConditionFalse {
 					acceptedCondition.Reason = string(routeReasonHostnameConflict)
