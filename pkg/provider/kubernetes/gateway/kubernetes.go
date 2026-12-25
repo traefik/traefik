@@ -2108,11 +2108,33 @@ func (sr servedRules) register(name string, scope []string, rule string) (string
 	return "", false
 }
 
-// listenerRef identifies a listener of a Gateway.
+// listenerRef identifies a listener of a Gateway or a ListenerSet.
+// Scoping the section name to its declaring owner distinguishes a ListenerSet listener
+// from a listener with the same name on the parent Gateway or on another ListenerSet.
 type listenerRef struct {
-	SectionName      string
-	GatewayNamespace string
-	GatewayName      string
+	Owner       listenerOwner
+	SectionName string
+}
+
+// makeListenerRef returns the listenerRef identifying the given listener under its declaring Gateway or ListenerSet.
+func makeListenerRef(gatewayNamespace, gatewayName string, listener gatewayListener) listenerRef {
+	owner := listenerOwner{
+		Kind:      kindGateway,
+		Namespace: gatewayNamespace,
+		Name:      gatewayName,
+	}
+	if listener.ListenerSet != nil {
+		owner = listenerOwner{
+			Kind:      kindListenerSet,
+			Namespace: listener.ListenerSet.Namespace,
+			Name:      listener.ListenerSet.Name,
+		}
+	}
+
+	return listenerRef{
+		Owner:       owner,
+		SectionName: listener.SectionName,
+	}
 }
 
 // attachedRoutes holds, for each listener, the kind of the route already attached to a hostname.
