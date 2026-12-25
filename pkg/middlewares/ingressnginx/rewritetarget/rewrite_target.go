@@ -142,6 +142,8 @@ func (rt *rewriteTarget) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		req.Header.Set(xForwardedPrefix, prefix)
 	}
 
+	req = ingressnginx.WithRequestURI(req)
+
 	// As replacement can introduce escaped characters
 	// Path must remain an unescaped version of RawPath
 	// Doesn't handle multiple times encoded replacement (`/` => `%2F` => `%252F` => ...)
