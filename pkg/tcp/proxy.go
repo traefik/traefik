@@ -59,7 +59,7 @@ func (p *Proxy) ServeTCP(conn WriteCloser) {
 		}
 	}
 
-	<-errChan
+	<-errChan //nolint:errcheck // Waits for the other copy to end, its error is not relevant.
 }
 
 func (p *Proxy) dialBackend(clientConn net.Conn) (WriteCloser, error) {
@@ -104,4 +104,20 @@ func (p *Proxy) connCopy(dst, src WriteCloser, errCh chan error) {
 func isSocketNotConnectedError(err error) bool {
 	_, ok := errors.AsType[*net.OpError](err)
 	return ok && errors.Is(err, syscall.ENOTCONN)
+}
+
+// isReadConnResetError reports whether err is a connection reset error during a read operation.
+// The read error may be wrapped in another net.OpError (e.g. "readfrom" or "writeto"),
+// as io.Copy relies on (*net.TCPConn).ReadFrom or (*net.TCPConn).WriteTo when available.
+func isReadConnResetError(err error) bool {
+	oerr, ok := errors.AsType[*net.OpError](err)
+	if !ok {
+		return false
+	}
+
+	if oerr.Op == "read" {
+		return errors.Is(oerr.Err, errConnReset)
+	}
+
+	return isReadConnResetError(oerr.Err)
 }

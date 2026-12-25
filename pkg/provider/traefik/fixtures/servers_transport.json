@@ -1,0 +1,36 @@
+{
+  "http": {
+    "services": {
+      "noop": {}
+    },
+    "serversTransports": {
+      "default": {
+        "cipherSuites": [
+          "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+        ],
+        "minVersion": "VersionTLS12",
+        "maxVersion": "VersionTLS13",
+        "curvePreferences": [
+          "X25519MLKEM768"
+        ]
+      }
+    }
+  },
+  "tcp": {
+    "serversTransports": {
+      "default": {
+        "tls": {
+          "cipherSuites": [
+            "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+          ],
+          "minVersion": "VersionTLS12",
+          "maxVersion": "VersionTLS13",
+          "curvePreferences": [
+            "X25519MLKEM768"
+          ]
+        }
+      }
+    }
+  },
+  "tls": {}
+}

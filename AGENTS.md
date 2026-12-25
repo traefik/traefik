@@ -46,7 +46,7 @@ Read two or three existing files in the same package before adding a new one, an
 
 ## Build, test, lint
 
-The Go version is declared in [`go.mod`](./go.mod) — check there rather than hard-coding a version. All day-to-day commands go through `make`:
+The Go version is declared in [`go.mod`](./go.mod) — check there rather than hard-coding a version. The CI and the releases build with the latest patch of the Go version in [`.go-version`](./.go-version), and the `toolchain` directive of `go.mod` pins that patch so that vulnerability scanners do not report standard library issues already fixed in the binaries; if you notice a newer Go patch release on [go.dev/dl](https://go.dev/dl/), point out that the `toolchain` directive needs a bump (a CI check enforces it on pull requests that change `CHANGELOG.md`, i.e. when preparing a release). When bumping the Go minor, run `make update-go-toolchain` too: it drops the stale pin while the new minor has no patch release, because `go mod tidy` removes a `toolchain` directive equal to the `go` directive. All day-to-day commands go through `make`:
 
 ```bash
 make binary             # build the traefik binary (runs generate-webui first)
@@ -104,7 +104,7 @@ Follow the [documentation style guide](./docs/content/contributing/documentation
 
 Traefik welcomes AI-assisted contributions, provided a few simple rules are followed:
 
-- **Declare substantial AI assistance** with an `Assisted-by:` trailer at the bottom of the commit message whenever an agent produced a meaningful portion of the diff — for example `Assisted-by: Claude Opus 4.6`. Trivial edits such as a typo fix or a one-line rename do not need a trailer.
+- **Declare substantial AI assistance in the pull request description**, with `Assisted-by: <agent name>` (for example `Assisted-by: Claude Opus 4.6`), whenever an agent produced a meaningful portion of the diff. Trivial edits such as a typo fix or a one-line rename do not need it. Never add `Co-authored-by:`, `Assisted-by:` or any other AI attribution trailer to commit messages, and never make an agent the author of a commit.
 - **Keep issue and PR conversations human.** Do not let an agent post comments, review replies, or triage messages on your behalf. If an agent drafted a message for you, rewrite it in your own voice before sending — maintainers need to know they are talking to a person, not a bot.
 - **Align with a maintainer before generating code for anything larger than a bug fix.** An agent can produce thousands of lines in minutes; maintainer review capacity cannot scale the same way. Open an issue, state the intended approach, and wait for confirmation before asking an agent to implement it.
 

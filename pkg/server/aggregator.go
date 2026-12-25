@@ -290,6 +290,10 @@ func findConflictingRouters(ep string, routers map[string]*dynamic.Router, stric
 		}
 
 		for _, domain := range domains {
+			// The Host and HostSNI matchers ignore a trailing dot,
+			// so "example.com." and "example.com" are the same host.
+			domain = strings.TrimSuffix(domain, ".")
+
 			if routersByHostAndOption[domain] == nil {
 				routersByHostAndOption[domain] = map[string][]string{}
 			}
@@ -356,7 +360,9 @@ func applyModel(cfg dynamic.Configuration) dynamic.Configuration {
 					cp.EntryPoints = []string{epName}
 
 					if cp.TLS == nil {
-						cp.TLS = m.TLS
+						// The TLS options resolution writes into the router TLS config.
+						// Each router needs its own copy, or the routers of one entryPoint share one config.
+						cp.TLS = m.TLS.DeepCopy()
 					}
 
 					cp.Middlewares = append(m.Middlewares, cp.Middlewares...)

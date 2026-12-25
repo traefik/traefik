@@ -132,6 +132,8 @@ func (rt *rewriteTarget) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		return
 	}
 
+	req = ingressnginx.WithRequestURI(req)
+
 	if rt.xForwardedPrefix != "" {
 		prefix := rt.xForwardedPrefix
 		if rt.regexp != nil {

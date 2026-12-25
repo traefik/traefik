@@ -1,0 +1,26 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: ingress-nginx
+  namespace: kube-system
+spec:
+  repo: https://kubernetes.github.io/ingress-nginx
+  chart: ingress-nginx
+  version: "4.15.1"
+  targetNamespace: ingress-nginx
+  createNamespace: true
+  valuesContent: |-
+    controller:
+      allowSnippetAnnotations: true
+      config:
+        annotations-risk-level: Critical
+        use-forwarded-headers: "true"
+        # Nginx reuses a kept-alive upstream connection by address only,
+        # so a plain HTTP request could reuse a TLS connection opened to the same backend port.
+        upstream-keepalive-connections: "0"
+      extraArgs:
+        enable-ssl-passthrough: ""
+      service:
+        ports:
+          http: 30080
+          https: 30443

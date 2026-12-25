@@ -179,7 +179,7 @@ tls:
 
 ### Cipher Suites
 
-See [cipherSuites](https://godoc.org/crypto/tls#pkg-constants) for more information.
+See [cipherSuites](https://pkg.go.dev/crypto/tls#pkg-constants) for more information.
 
 ```yaml tab="Structured (YAML)"
 # Dynamic configuration
@@ -205,7 +205,7 @@ tls:
 
     Cipher suites defined for TLS 1.2 and below cannot be used in TLS 1.3, and vice versa. (<https://tools.ietf.org/html/rfc8446>)  
     With TLS 1.3, the cipher suites are not configurable (all supported cipher suites are safe in this case).
-    <https://golang.org/doc/go1.12#tls_1_3>
+    <https://go.dev/doc/go1.12#tls_1_3>
 
 ### Curve Preferences
 
@@ -215,15 +215,33 @@ The names of the curves defined by [`crypto`](https://godoc.org/crypto/tls#Curve
 
 See [CurveID](https://godoc.org/crypto/tls#CurveID) for more information.
 
+!!! warning "Post-quantum key exchange"
+
+    When `curvePreferences` is not set, Traefik uses the Go defaults,
+    which include post-quantum hybrid key exchanges (`X25519MLKEM768`, `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`) for TLS 1.3 clients that support them.
+    The pure post-quantum key exchange `MLKEM1024` is not enabled by default, and is only offered when listed.
+    Setting `curvePreferences` replaces these defaults.
+    Go ignores the order of the list, and uses its own preference order.
+    When the list contains only classical elliptic curves (`CurveP256`, `CurveP384`, `CurveP521`, `X25519`),
+    connections use a key exchange that is exposed to "harvest now, decrypt later" attacks,
+    where encrypted traffic recorded today is decrypted once quantum computers are available.
+    Traefik logs a warning for every TLS option that does not only allow TLS 1.3 and post-quantum key exchanges, including the default one.
+    See [TLS Algorithms](../../../../security/tls-algorithms.md) for more information.
+
+The following options only accept clients that support a post-quantum hybrid key exchange,
+and refuse the other clients, on all the routers that do not reference another TLS option.
+
 ```yaml tab="Structured (YAML)"
 # Dynamic configuration
 
 tls:
   options:
     default:
+      minVersion: VersionTLS13
       curvePreferences:
-        - CurveP521
-        - CurveP384
+        - X25519MLKEM768
+        - SecP256r1MLKEM768
+        - SecP384r1MLKEM1024
 ```
 
 ```toml tab="Structured (TOML)"
@@ -231,8 +249,11 @@ tls:
 
 [tls.options]
   [tls.options.default]
-    curvePreferences = ["CurveP521", "CurveP384"]
+    minVersion = "VersionTLS13"
+    curvePreferences = ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"]
 ```
+
+As it only allows TLS 1.3 and post-quantum key exchanges, this TLS option does not log the warning.
 
 ### Strict SNI Checking
 
