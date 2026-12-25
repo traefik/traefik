@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	"github.com/traefik/traefik/v3/pkg/middlewares/ingressnginx"
 )
 
 func TestRewriteTarget(t *testing.T) {
@@ -293,12 +294,13 @@ func TestRewriteTarget(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
-			var actualPath, actualRawPath, actualXForwardedPrefix, requestURI string
+			var actualPath, actualRawPath, actualXForwardedPrefix, requestURI, nginxRequestURI string
 			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				actualPath = r.URL.Path
 				actualRawPath = r.URL.RawPath
 				actualXForwardedPrefix = r.Header.Get(xForwardedPrefix)
 				requestURI = r.RequestURI
+				nginxRequestURI = ingressnginx.RequestURI(r)
 			})
 
 			handler, err := New(t.Context(), next, test.config, "test-rewrite-target")
@@ -339,6 +341,15 @@ func TestRewriteTarget(t *testing.T) {
 				assert.Equal(t, actualPath, requestURI, "Unexpected request URI.")
 			} else {
 				assert.Equal(t, actualRawPath, requestURI, "Unexpected request URI.")
+			}
+
+			// $request_uri keeps the URI sent by the client.
+			if expectedStatus == http.StatusOK {
+				clientRequestURI := test.path
+				if clientRequestURI == "" {
+					clientRequestURI = "/"
+				}
+				assert.Equal(t, clientRequestURI, nginxRequestURI)
 			}
 		})
 	}

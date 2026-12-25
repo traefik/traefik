@@ -160,6 +160,9 @@ func (s *Snippet) GetTracingInformation() (string, string) {
 }
 
 func (s *Snippet) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
+	// A rewrite directive changes the request URI, but not $request_uri.
+	req = ingressnginx.WithRequestURI(req)
+
 	ctx := &actionContext{
 		vars: make(map[string]string),
 		req:  req,

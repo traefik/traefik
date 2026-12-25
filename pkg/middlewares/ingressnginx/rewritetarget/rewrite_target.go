@@ -11,6 +11,7 @@ import (
 
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/middlewares"
+	"github.com/traefik/traefik/v3/pkg/middlewares/ingressnginx"
 	"github.com/traefik/traefik/v3/pkg/middlewares/observability"
 )
 
@@ -138,6 +139,8 @@ func (rt *rewriteTarget) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		}
 		req.Header.Set(xForwardedPrefix, prefix)
 	}
+
+	req = ingressnginx.WithRequestURI(req)
 
 	// As replacement can introduce escaped characters
 	// Path must remain an unescaped version of RawPath
