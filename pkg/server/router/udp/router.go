@@ -46,10 +46,19 @@ func (m *Manager) BuildHandlers(rootCtx context.Context, entryPoints []string) m
 
 		handlers := m.buildEntryPointHandlers(ctx, routers)
 
+		// As UDP support only one router per entrypoint, we only take the first one.
+		// Always register the entrypoint (even with no router) so that
+		// UDPEntryPoints.Switch clears a previously installed handler when
+		// the last UDP router is removed; otherwise new packets would still
+		// be forwarded to a deleted backend (#14610).
+		var handler udp.Handler
 		if len(handlers) > 0 {
-			// As UDP support only one router per entrypoint, we only take the first one.
-			entryPointHandlers[entryPointName] = handlers[0]
+			handler = handlers[0]
 		}
+		if handler == nil {
+			handler = denyAllHandler{}
+		}
+		entryPointHandlers[entryPointName] = handler
 	}
 	return entryPointHandlers
 }
@@ -97,4 +106,12 @@ func (m *Manager) buildEntryPointHandlers(ctx context.Context, configs map[strin
 	}
 
 	return handlers
+}
+
+// denyAllHandler drops every UDP connection.
+type denyAllHandler struct{}
+
+// ServeUDP implements udp.Handler by closing the connection without forwarding it anywhere.
+func (denyAllHandler) ServeUDP(conn *udp.Conn) {
+	_ = conn.Close()
 }
