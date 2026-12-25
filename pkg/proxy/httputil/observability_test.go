@@ -6,15 +6,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/middlewares/observability"
 	"github.com/traefik/traefik/v3/pkg/observability/metrics"
+	"github.com/traefik/traefik/v3/pkg/observability/tracing"
 	otypes "github.com/traefik/traefik/v3/pkg/observability/types"
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func TestObservabilityRoundTripper_metrics(t *testing.T) {
@@ -114,6 +118,31 @@ func TestObservabilityRoundTripper_metrics(t *testing.T) {
 			metricdatatest.AssertEqual[metricdata.Metrics](t, expected, got.ScopeMetrics[0].Metrics[0], metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreValue())
 		})
 	}
+}
+
+func TestObservabilityRoundTripper_serviceName(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	tracer := tracing.NewTracer(tracerProvider.Tracer("test"), nil, nil, nil)
+
+	ctx, entryPointSpan := tracer.Start(t.Context(), "EntryPoint")
+	defer entryPointSpan.End()
+
+	ctx = observability.WithObservability(ctx, observability.Observability{TracingEnabled: true})
+	req := httptest.NewRequest(http.MethodGet, "http://10.0.0.1/", http.NoBody).WithContext(ctx)
+
+	var err error
+	next := http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		_, err = newObservabilityRoundTripper(nil, mockRoundTripper{statusCode: http.StatusOK}).RoundTrip(req)
+	})
+	observability.NewService(t.Context(), "myService", next).ServeHTTP(httptest.NewRecorder(), req)
+	require.NoError(t, err)
+
+	// Only the client span is ended at this point.
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	assert.Equal(t, "ReverseProxy", spans[0].Name())
+	assert.Contains(t, spans[0].Attributes(), attribute.String("traefik.service.name", "myService"))
 }
 
 type mockRoundTripper struct {
