@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/traefik/traefik/v3/pkg/middlewares/observability"
+	traefikobservability "github.com/traefik/traefik/v3/pkg/observability"
 	"github.com/traefik/traefik/v3/pkg/observability/metrics"
 	"github.com/traefik/traefik/v3/pkg/observability/tracing"
 	"go.opentelemetry.io/otel/attribute"
@@ -80,7 +81,8 @@ func (t *wrapper) RoundTrip(req *http.Request) (*http.Response, error) {
 		attrs = append(attrs, attribute.Key("error.type").String(strconv.Itoa(statusCode)))
 	}
 
-	attrs = append(attrs, semconv.HTTPRequestMethodKey.String(req.Method))
+	// The metrics are cumulative: an invalid UTF-8 value from the request would break every later export.
+	attrs = append(attrs, semconv.HTTPRequestMethodKey.String(traefikobservability.ValidUTF8(req.Method)))
 	attrs = append(attrs, semconv.HTTPResponseStatusCode(statusCode))
 	attrs = append(attrs, semconv.NetworkProtocolName(strings.ToLower(req.Proto)))
 	attrs = append(attrs, semconv.NetworkProtocolVersion(observability.Proto(req.Proto)))
@@ -101,10 +103,10 @@ func (t *wrapper) RoundTrip(req *http.Request) (*http.Response, error) {
 		attrs = append(attrs, semconv.ServerPort(serverPort))
 	}
 
-	attrs = append(attrs, semconv.URLScheme(req.Header.Get("X-Forwarded-Proto")))
+	attrs = append(attrs, semconv.URLScheme(traefikobservability.ValidUTF8(req.Header.Get("X-Forwarded-Proto"))))
 
 	t.semConvMetricRegistry.HTTPClientRequestDuration().Record(req.Context(), end.Sub(start).Seconds(),
-		httpconv.RequestMethodAttr(req.Method), req.URL.Host, serverPort, attrs...)
+		httpconv.RequestMethodAttr(traefikobservability.ValidUTF8(req.Method)), traefikobservability.ValidUTF8(req.URL.Host), serverPort, attrs...)
 
 	return response, err
 }
