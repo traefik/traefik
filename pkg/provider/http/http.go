@@ -85,7 +85,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 		ctxLog := logger.WithContext(routineCtx)
 
 		operation := func() error {
-			if err := p.updateConfiguration(configurationChan); err != nil {
+			if err := p.updateConfiguration(ctxLog, configurationChan); err != nil {
 				return err
 			}
 
@@ -95,7 +95,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 			for {
 				select {
 				case <-ticker.C:
-					if err := p.updateConfiguration(configurationChan); err != nil {
+					if err := p.updateConfiguration(ctxLog, configurationChan); err != nil {
 						return err
 					}
 
@@ -117,8 +117,8 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 	return nil
 }
 
-func (p *Provider) updateConfiguration(configurationChan chan<- dynamic.Message) error {
-	configData, err := p.fetchConfigurationData()
+func (p *Provider) updateConfiguration(ctx context.Context, configurationChan chan<- dynamic.Message) error {
+	configData, err := p.fetchConfigurationData(ctx)
 	if err != nil {
 		return fmt.Errorf("cannot fetch configuration data: %w", err)
 	}
@@ -141,17 +141,21 @@ func (p *Provider) updateConfiguration(configurationChan chan<- dynamic.Message)
 		return fmt.Errorf("cannot decode configuration data: %w", err)
 	}
 
-	configurationChan <- dynamic.Message{
+	select {
+	case configurationChan <- dynamic.Message{
 		ProviderName:  "http",
 		Configuration: configuration,
+	}:
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 
 	return nil
 }
 
 // fetchConfigurationData fetches the configuration data from the configured endpoint.
-func (p *Provider) fetchConfigurationData() ([]byte, error) {
-	req, err := http.NewRequest(http.MethodGet, p.Endpoint, http.NoBody)
+func (p *Provider) fetchConfigurationData(ctx context.Context) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.Endpoint, http.NoBody)
 	if err != nil {
 		return nil, fmt.Errorf("create fetch request: %w", err)
 	}
