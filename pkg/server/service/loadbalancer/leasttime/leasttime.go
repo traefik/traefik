@@ -39,6 +39,22 @@ type namedHandler struct {
 	sampleCount     int                 // Number of samples collected so far.
 }
 
+func (s *namedHandler) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
+	// Track inflight requests.
+	s.inflightCount.Add(1)
+	defer s.inflightCount.Add(-1)
+
+	startTime := time.Now()
+	trace := &httptrace.ClientTrace{
+		GotFirstResponseByte: func() {
+			// Update average response time (TTFB).
+			s.updateResponseTime(time.Since(startTime))
+		},
+	}
+	traceCtx := httptrace.WithClientTrace(req.Context(), trace)
+	s.Handler.ServeHTTP(rw, req.WithContext(traceCtx))
+}
+
 // updateResponseTime updates the average response time for this server using a ring buffer.
 func (s *namedHandler) updateResponseTime(elapsed time.Duration) {
 	s.responseTimeMu.Lock()
@@ -220,19 +236,7 @@ func (b *Balancer) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		}
 	}
 
-	// Track inflight requests.
-	server.inflightCount.Add(1)
-	defer server.inflightCount.Add(-1)
-
-	startTime := time.Now()
-	trace := &httptrace.ClientTrace{
-		GotFirstResponseByte: func() {
-			// Update average response time (TTFB).
-			server.updateResponseTime(time.Since(startTime))
-		},
-	}
-	traceCtx := httptrace.WithClientTrace(req.Context(), trace)
-	server.ServeHTTP(rw, req.WithContext(traceCtx))
+	server.ServeHTTP(rw, req)
 }
 
 // AddServer adds a handler with a server.
@@ -277,7 +281,7 @@ func (b *Balancer) Add(name string, handler http.Handler, weight *int, fenced bo
 	b.handlersMu.Unlock()
 
 	if b.sticky != nil {
-		b.sticky.AddHandler(name, handler)
+		b.sticky.AddHandler(name, h)
 	}
 }
 
