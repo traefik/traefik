@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
+	"slices"
 	"strings"
 
 	containertypes "github.com/moby/moby/api/types/container"
@@ -413,7 +415,14 @@ func (p *DynConfBuilder) getIPAddress(ctx context.Context, container dockerData)
 	if netNotFound {
 		logger.Warn().Msgf("Could not find network named %q for container %q. Maybe you're missing the project's prefix in the label?", container.ExtraConf.Network, container.Name)
 	}
-	for _, network := range container.NetworkSettings.Networks {
+
+	// The map iteration order is random, and a different address on every refresh would reload the whole configuration.
+	for _, name := range slices.Sorted(maps.Keys(container.NetworkSettings.Networks)) {
+		network := container.NetworkSettings.Networks[name]
+		if network.Addr == "" {
+			continue
+		}
+
 		if netNotFound {
 			logger.Warn().Msgf("Defaulting to first available network (%q) for container %q.", network.Name, container.Name)
 		}

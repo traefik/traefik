@@ -4683,6 +4683,56 @@ func TestDynConfBuilder_getIPAddress_docker(t *testing.T) {
 	}
 }
 
+func TestDynConfBuilder_getIPAddress_severalNetworks(t *testing.T) {
+	testCases := []struct {
+		desc      string
+		container containertypes.InspectResponse
+		network   string
+	}{
+		{
+			desc: "no network label",
+			container: containerJSON(
+				withNetwork("foonet", ipv4("10.11.12.15")),
+				withNetwork("barnet", ipv4("10.11.12.13")),
+				withNetwork("baznet", ipv4("10.11.12.14")),
+			),
+		},
+		{
+			desc: "network label not found",
+			container: containerJSON(
+				withNetwork("foonet", ipv4("10.11.12.15")),
+				withNetwork("barnet", ipv4("10.11.12.13")),
+				withNetwork("baznet", ipv4("10.11.12.14")),
+			),
+			network: "unknown",
+		},
+		{
+			desc: "first network without address",
+			container: containerJSON(
+				withNetwork("abcnet"),
+				withNetwork("foonet", ipv4("10.11.12.15")),
+				withNetwork("barnet", ipv4("10.11.12.13")),
+			),
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			dData := parseContainer(test.container)
+			dData.ExtraConf.Network = test.network
+
+			builder := NewDynConfBuilder(Shared{}, nil, false)
+
+			// A single call could return the expected address by chance.
+			for range 50 {
+				require.Equal(t, "10.11.12.13", builder.getIPAddress(t.Context(), dData))
+			}
+		})
+	}
+}
+
 func TestDynConfBuilder_getIPAddress_swarm(t *testing.T) {
 	testCases := []struct {
 		service  swarmtypes.Service
