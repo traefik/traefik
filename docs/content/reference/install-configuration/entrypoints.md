@@ -516,6 +516,23 @@ You can configure Traefik to trust the forwarded headers information (`X-Forward
     --entryPoints.websecure.forwardedHeaders.addXForwardedSchemeHeaders=true
     ```
 
+### HTTP/2
+
+Traefik serves HTTP/2 through the Go standard library (`net/http`).
+Each entryPoint exposes [`http2.maxConcurrentStreams`](#opt-http2-maxConcurrentStreams), [`http2.maxDecoderHeaderTableSize`](#opt-http2-maxDecoderHeaderTableSize), and [`http2.maxEncoderHeaderTableSize`](#opt-http2-maxEncoderHeaderTableSize) in install configuration.
+
+#### Troubleshooting `ERR_HTTP2_PROTOCOL_ERROR` Behind TLS-Terminating Proxies
+
+Go's HTTP/2 server advertises `SETTINGS_NO_RFC7540_PRIORITIES` (`0x9`, [RFC 9218](https://www.rfc-editor.org/rfc/rfc9218#section-5.1)) in its initial `SETTINGS` frame.
+Direct clients accept this frame, but if a TLS-terminating intermediary copies setting `0x9` onto a subsequent `SETTINGS` frame of an already-initialized connection, strict HTTP/2 clients such as Chromium close the session with `ERR_HTTP2_PROTOCOL_ERROR` before the request reaches a router.
+Because no HTTP request is served on that connection, HTTP access logs stay empty (if TCP access logs are enabled, the closed connection is recorded with `no_http_request`).
+
+Traefik does not expose a per-entryPoint option to suppress `SETTINGS_NO_RFC7540_PRIORITIES` while keeping HTTP/2 enabled, as Go's `http.HTTP2Config` does not provide a toggle for it.
+To mitigate this behavior:
+
+- Fix or upgrade the TLS-terminating intermediary so it does not forward `SETTINGS_NO_RFC7540_PRIORITIES` after the initial `SETTINGS` frame.
+- If the intermediary is outside your control, omit `"h2"` from `alpnProtocols` (for example, `["http/1.1"]`) in the relevant [TLS Options](../routing-configuration/http/tls/tls-options.md) to negotiate HTTP/1.1 instead of HTTP/2.
+
 ### HTTP3
 
 As HTTP/3 actually uses UDP, when Traefik is configured with a TCP `entryPoint`
