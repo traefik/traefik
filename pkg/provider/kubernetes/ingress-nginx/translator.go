@@ -870,10 +870,10 @@ func (p *Provider) addAuthTLSErrorRouters(ctx context.Context, mc *model, srv *s
 
 	// ingress-nginx answers 403 without configuring client auth on the server block,
 	// so a host keeps a TLS option of its own, free of the client auth the default one may carry.
+	// It inherits the full default TLS options (minVersion, cipher suites, ...) so the
+	// provider-level default TLS option applies to every host.
 	if srv.Hostname != "" {
-		tlsOption := tls.Options{}
-		tlsOption.SetDefaults()
-		conf.TLS.Options[srv.TLSOptionName] = tlsOption
+		conf.TLS.Options[srv.TLSOptionName] = tls.DefaultTLSOptions
 	}
 }
 
