@@ -136,6 +136,11 @@ type Provider struct {
 
 	routerTransform k8s.RouterTransform
 	k8sClient       *Client
+
+	// managedGateways records the Gateways for which Traefik wrote a status, to clear the
+	// status of the ones it stops managing. It only grows, so that a failed clear is
+	// retried on the next build: clearing an already cleared Gateway does not write.
+	managedGateways map[ktypes.NamespacedName]struct{}
 }
 
 func (p *Provider) SetDefaults() {
@@ -545,6 +550,33 @@ func (p *Provider) BuildConfiguration(ctx context.Context) (*dynamic.Configurati
 		gatewayStatus.AttachedListenerSets = &attachedListenerSets
 
 		statusReport.RecordGatewayStatus(ktypes.NamespacedName{Name: gwl.gateway.Name, Namespace: gwl.gateway.Namespace}, gatewayStatus)
+	}
+
+	managedNow := make(map[ktypes.NamespacedName]struct{}, len(gatewaysWithListeners))
+	for _, gwl := range gatewaysWithListeners {
+		managedNow[ktypes.NamespacedName{Name: gwl.gateway.Name, Namespace: gwl.gateway.Namespace}] = struct{}{}
+	}
+	if p.managedGateways == nil {
+		p.managedGateways = map[ktypes.NamespacedName]struct{}{}
+	}
+	maps.Copy(p.managedGateways, managedNow)
+	for name := range p.managedGateways {
+		if _, ok := managedNow[name]; ok {
+			continue
+		}
+
+		gateway, err := p.k8sClient.GetGateway(name)
+		if err != nil {
+			// Keep the Gateway until its status is confirmed cleared.
+			log.Ctx(ctx).Debug().Err(err).Str("gateway", name.Name).Str("namespace", name.Namespace).Msg("Unable to get Gateway to clear its status")
+			continue
+		}
+		if gateway == nil || gatewayStatusEqual(gateway.Status, withoutTraefikOwnedStatus(gateway.Status)) {
+			delete(p.managedGateways, name)
+			continue
+		}
+
+		statusReport.RecordClearedGateway(name)
 	}
 
 	return conf, statusReport, nil
