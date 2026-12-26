@@ -18729,6 +18729,7 @@ func TestLoadIngresses(t *testing.T) {
 					},
 					Options: map[string]tls.Options{
 						"auth-tls-secret.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -19051,6 +19052,7 @@ func TestLoadIngresses(t *testing.T) {
 				TLS: &dynamic.TLSConfiguration{
 					Options: map[string]tls.Options{
 						"tls-option-collision-attacker.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----ATTACKER-----END CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -19073,6 +19075,7 @@ func TestLoadIngresses(t *testing.T) {
 							ALPNProtocols: []string{"h2", "http/1.1", tlsalpn01.ACMETLS1Protocol},
 						},
 						"tls-option-collision-victim.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----VICTIM-----END CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -19290,6 +19293,7 @@ func TestLoadIngresses(t *testing.T) {
 					Options: map[string]tls.Options{
 						"tls-option-cross-namespace-intruder.localhost": hostTLSOption(),
 						"tls-option-cross-namespace-owner.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----OWNER-----END CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -19631,6 +19635,7 @@ func TestLoadIngresses(t *testing.T) {
 				TLS: &dynamic.TLSConfiguration{
 					Options: map[string]tls.Options{
 						"tls-option-name-collision-dash.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----DASH-----END CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -19653,6 +19658,7 @@ func TestLoadIngresses(t *testing.T) {
 							ALPNProtocols: []string{"h2", "http/1.1", tlsalpn01.ACMETLS1Protocol},
 						},
 						"tls-option-name-collision-dot.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----DOT-----END CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -19877,6 +19883,7 @@ func TestLoadIngresses(t *testing.T) {
 					},
 					Options: map[string]tls.Options{
 						"auth-tls-verify-client.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.VerifyClientCertIfGiven,
@@ -20260,6 +20267,7 @@ func TestLoadIngresses(t *testing.T) {
 					},
 					Options: map[string]tls.Options{
 						"mtls-conflict.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -20764,6 +20772,7 @@ func TestLoadIngresses(t *testing.T) {
 					},
 					Options: map[string]tls.Options{
 						"mtls-mixed.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -20959,6 +20968,7 @@ func TestLoadIngresses(t *testing.T) {
 				TLS: &dynamic.TLSConfiguration{
 					Options: map[string]tls.Options{
 						"default": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -21403,6 +21413,7 @@ func TestLoadIngresses(t *testing.T) {
 					},
 					Options: map[string]tls.Options{
 						"default": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -21426,6 +21437,7 @@ func TestLoadIngresses(t *testing.T) {
 						},
 						"whoami.localhost": hostTLSOption(),
 						"auth-tls-verify-client.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.VerifyClientCertIfGiven,
@@ -21936,6 +21948,7 @@ func TestLoadIngresses(t *testing.T) {
 					},
 					Options: map[string]tls.Options{
 						"pass-cert-shared-host.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.RequestClientCert,
@@ -22428,6 +22441,7 @@ func TestLoadIngresses(t *testing.T) {
 				TLS: &dynamic.TLSConfiguration{
 					Options: map[string]tls.Options{
 						"auth-tls-without-ca.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -22881,6 +22895,7 @@ func TestLoadIngresses(t *testing.T) {
 				TLS: &dynamic.TLSConfiguration{
 					Options: map[string]tls.Options{
 						"auth-tls-canary.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -27780,6 +27795,7 @@ func TestLoadIngresses(t *testing.T) {
 					},
 					Options: map[string]tls.Options{
 						"auth-tls-pass-certificate-to-upstream.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -27991,6 +28007,7 @@ func TestLoadIngresses(t *testing.T) {
 					},
 					Options: map[string]tls.Options{
 						"auth-tls-pass-cert-ssl-redirect-disabled.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.RequireAndVerifyClientCert,
@@ -37276,6 +37293,7 @@ func TestLoadIngresses(t *testing.T) {
 					},
 					Options: map[string]tls.Options{
 						"auth-tls-pass-cert-optional-no-ca.localhost": {
+							MinVersion: "VersionTLS12",
 							ClientAuth: tls.ClientAuth{
 								CAFiles:        []types.FileOrContent{"-----BEGIN CERTIFICATE-----"},
 								ClientAuthType: tls.RequestClientCert,
@@ -39080,8 +39098,7 @@ func readResources(t *testing.T, paths []string) []runtime.Object {
 
 // hostTLSOption returns the TLS option of a host without client certificate authentication.
 func hostTLSOption() tls.Options {
-	opt := tls.Options{}
-	opt.SetDefaults()
+	opt := tls.DefaultTLSOptions
 
 	return opt
 }

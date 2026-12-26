@@ -1067,15 +1067,14 @@ func (p *Provider) buildClientAuthTLSOption(ingressNamespace string, cfg Ingress
 		return nil, errNoCACertificate
 	}
 
-	opt := &tls.Options{}
-	opt.SetDefaults()
+	opt := tls.DefaultTLSOptions
 	opt.ClientAuth = tls.ClientAuth{
 		CAFiles:        []types.FileOrContent{types.FileOrContent(blocks.ca)},
 		ClientAuthType: clientAuthType,
 	}
-	tlsOptionsCache[cacheKey] = opt
+	tlsOptionsCache[cacheKey] = &opt
 
-	return opt, nil
+	return &opt, nil
 }
 
 // applyDefaultBackendAuth pre-resolves the access-control annotations that are
@@ -1307,7 +1306,10 @@ func getOrCreateServer(m map[string]*server, hostname string) *server {
 	if hostname != "" {
 		tlsOptionName = hostname
 		tlsOption = &tls.Options{}
-		tlsOption.SetDefaults()
+		// Per-host servers inherit the default TLS options (minVersion,
+		// cipher suites, curve preferences, sniStrict, ...) so that a provider-level
+		// default TLS option applies to all hosts, matching ingress-nginx behavior.
+		*tlsOption = tls.DefaultTLSOptions
 	}
 
 	srv := &server{
