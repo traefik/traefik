@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -153,7 +154,7 @@ func TestProvider_fetchConfigurationData(t *testing.T) {
 			err := provider.Init()
 			require.NoError(t, err)
 
-			configData, err := provider.fetchConfigurationData()
+			configData, err := provider.fetchConfigurationData(t.Context())
 			test.expErr(t, err)
 
 			assert.True(t, handlerCalled)
@@ -301,4 +302,48 @@ func TestProvider_ProvideConfigurationOnlyOnceIfUnchanged(t *testing.T) {
 	time.Sleep(time.Second)
 
 	assert.Len(t, configurationChan, 1)
+}
+
+func TestProvider_fetchConfigurationDataCanceledContext(t *testing.T) {
+	handlerCalled := false
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		handlerCalled = true
+		rw.WriteHeader(http.StatusOK)
+		_, _ = rw.Write([]byte("{}"))
+	}))
+	defer srv.Close()
+
+	var provider Provider
+	provider.SetDefaults()
+	provider.Endpoint = srv.URL
+	require.NoError(t, provider.Init())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	configData, err := provider.fetchConfigurationData(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, configData)
+	assert.False(t, handlerCalled)
+}
+
+func TestProvider_updateConfigurationCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+		_, _ = rw.Write([]byte("{}"))
+		cancel()
+	}))
+	defer srv.Close()
+
+	var provider Provider
+	provider.SetDefaults()
+	provider.Endpoint = srv.URL
+	require.NoError(t, provider.Init())
+
+	configurationChan := make(chan dynamic.Message)
+	err := provider.updateConfiguration(ctx, configurationChan)
+	require.ErrorIs(t, err, context.Canceled)
 }
