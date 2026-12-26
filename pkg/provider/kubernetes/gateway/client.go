@@ -351,6 +351,23 @@ func (c *Client) ListGateways() []*gatev1.Gateway {
 	return result
 }
 
+// GetGateway returns the cached Gateway with the given name, nil when it does not exist.
+func (c *Client) GetGateway(gateway ktypes.NamespacedName) (*gatev1.Gateway, error) {
+	if !c.isWatchedNamespace(gateway.Namespace) {
+		return nil, fmt.Errorf("cannot get Gateway %s/%s: namespace is not within watched namespaces", gateway.Namespace, gateway.Name)
+	}
+
+	currentGateway, err := c.factoriesGateway[c.lookupNamespace(gateway.Namespace)].Gateway().V1().Gateways().Lister().Gateways(gateway.Namespace).Get(gateway.Name)
+	if err != nil {
+		if kerror.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	return currentGateway, nil
+}
+
 func (c *Client) ListListenerSets() []*gatev1.ListenerSet {
 	var result []*gatev1.ListenerSet
 
@@ -502,6 +519,74 @@ func (c *Client) UpdateGatewayStatus(ctx context.Context, gateway ktypes.Namespa
 	}
 
 	return nil
+}
+
+// ClearGatewayStatus removes the fields and conditions Traefik owns from the Gateway status,
+// keeping the conditions written by other controllers.
+func (c *Client) ClearGatewayStatus(ctx context.Context, gateway ktypes.NamespacedName) error {
+	if !c.isWatchedNamespace(gateway.Namespace) {
+		return fmt.Errorf("cannot clear Gateway status %s/%s: namespace is not within watched namespaces", gateway.Namespace, gateway.Name)
+	}
+
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		currentGateway, err := c.factoriesGateway[c.lookupNamespace(gateway.Namespace)].Gateway().V1().Gateways().Lister().Gateways(gateway.Namespace).Get(gateway.Name)
+		if err != nil {
+			if kerror.IsNotFound(err) {
+				return nil
+			}
+
+			// We have to return err itself here (not wrapped inside another error)
+			// so that RetryOnConflict can identify it correctly.
+			return err
+		}
+
+		cleared := withoutTraefikOwnedStatus(currentGateway.Status)
+		if gatewayStatusEqual(currentGateway.Status, cleared) {
+			return nil
+		}
+
+		currentGateway = currentGateway.DeepCopy()
+		currentGateway.Status = cleared
+
+		if _, err = c.csGateway.GatewayV1().Gateways(gateway.Namespace).UpdateStatus(ctx, currentGateway, metav1.UpdateOptions{}); err != nil {
+			// We have to return err itself here (not wrapped inside another error)
+			// so that RetryOnConflict can identify it correctly.
+			return err
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("failed to clear Gateway %s/%s status: %w", gateway.Namespace, gateway.Name, err)
+	}
+
+	return nil
+}
+
+// ClearBackendTLSPolicyAncestors removes the Traefik ancestor status entries referencing the given Gateway.
+func (c *Client) ClearBackendTLSPolicyAncestors(ctx context.Context, gateway ktypes.NamespacedName) error {
+	for _, namespace := range c.watchedNamespaces {
+		policies, err := c.factoriesGateway[c.lookupNamespace(namespace)].Gateway().V1().BackendTLSPolicies().Lister().BackendTLSPolicies(namespace).List(labels.Everything())
+		if err != nil {
+			return fmt.Errorf("failed to list BackendTLSPolicies in namespace %s: %w", namespace, err)
+		}
+
+		for _, policy := range policies {
+			if err := c.clearBackendTLSPolicyAncestors(ctx, policy, gateway); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func ancestorRefMatchesGateway(ref gatev1.ParentReference, policyNamespace string, gateway ktypes.NamespacedName) bool {
+	if ptr.Deref(ref.Group, groupGateway) != groupGateway || ptr.Deref(ref.Kind, kindGateway) != kindGateway {
+		return false
+	}
+
+	return string(ref.Name) == gateway.Name && string(ptr.Deref(ref.Namespace, gatev1.Namespace(policyNamespace))) == gateway.Namespace
 }
 
 func (c *Client) UpdateHTTPRouteStatus(ctx context.Context, route ktypes.NamespacedName, gateways []gatewayWithListeners, status gatev1.HTTPRouteStatus) error {
@@ -750,6 +835,45 @@ func (c *Client) UpdateListenerSetStatus(ctx context.Context, listenerSet ktypes
 	return nil
 }
 
+func (c *Client) clearBackendTLSPolicyAncestors(ctx context.Context, policy *gatev1.BackendTLSPolicy, gateway ktypes.NamespacedName) error {
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		currentPolicy, err := c.factoriesGateway[c.lookupNamespace(policy.Namespace)].Gateway().V1().BackendTLSPolicies().Lister().BackendTLSPolicies(policy.Namespace).Get(policy.Name)
+		if err != nil {
+			if kerror.IsNotFound(err) {
+				return nil
+			}
+
+			// We have to return err itself here (not wrapped inside another error)
+			// so that RetryOnConflict can identify it correctly.
+			return err
+		}
+
+		ancestors := slices.DeleteFunc(slices.Clone(currentPolicy.Status.Ancestors), func(ancestor gatev1.PolicyAncestorStatus) bool {
+			return ancestor.ControllerName == controllerName && ancestorRefMatchesGateway(ancestor.AncestorRef, policy.Namespace, gateway)
+		})
+		if len(ancestors) == len(currentPolicy.Status.Ancestors) {
+			return nil
+		}
+
+		currentPolicy = currentPolicy.DeepCopy()
+		currentPolicy.Status.Ancestors = ancestors
+
+		if _, err = c.csGateway.GatewayV1().BackendTLSPolicies(currentPolicy.Namespace).UpdateStatus(ctx, currentPolicy, metav1.UpdateOptions{}); err != nil {
+			// We have to return err itself here (not wrapped inside another error)
+			// so that RetryOnConflict can identify it correctly.
+			return err
+		}
+
+		return nil
+	})
+	if err != nil {
+		// Do not wrap the error returned by RetryOnConflict, it must stay identifiable.
+		return fmt.Errorf("failed to clear BackendTLSPolicy %s/%s status: %w", policy.Namespace, policy.Name, err)
+	}
+
+	return nil
+}
+
 // lookupNamespace returns the lookup namespace listenerKey for the given namespace.
 // When listening on all namespaces, it returns the client-go identifier ("")
 // for all-namespaces. Otherwise, it returns the given namespace.
@@ -992,6 +1116,34 @@ func withoutForeignConditions(status gatev1.GatewayStatus) gatev1.GatewayStatus 
 	}
 
 	return *filtered
+}
+
+// withoutTraefikOwnedStatus returns the status without the fields Traefik owns, keeping
+// the Gateway and listener conditions owned by other controllers.
+func withoutTraefikOwnedStatus(status gatev1.GatewayStatus) gatev1.GatewayStatus {
+	cleared := gatev1.GatewayStatus{}
+
+	for _, condition := range status.Conditions {
+		if !slices.Contains(gatewayConditionTypes, condition.Type) {
+			cleared.Conditions = append(cleared.Conditions, condition)
+		}
+	}
+
+	for _, listener := range status.Listeners {
+		kept := *listener.DeepCopy()
+		kept.Conditions = slices.DeleteFunc(kept.Conditions, func(condition metav1.Condition) bool {
+			return slices.Contains(listenerConditionTypes, condition.Type)
+		})
+		if len(kept.Conditions) == 0 {
+			continue
+		}
+
+		// AttachedRoutes is maintained by Traefik, only the foreign listener conditions are kept.
+		kept.AttachedRoutes = 0
+		cleared.Listeners = append(cleared.Listeners, kept)
+	}
+
+	return cleared
 }
 
 // mergeGatewayStatus returns the desired status, with the Gateway and listener conditions
