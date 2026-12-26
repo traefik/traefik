@@ -7,18 +7,18 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kubefake "k8s.io/client-go/kubernetes/fake"
-	"k8s.io/utils/ptr"
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 func TestProvider_ClearsStatusOfGatewaysNoLongerManaged(t *testing.T) {
 	gatewayClass := &gatev1.GatewayClass{
-		ObjectMeta: metav1.ObjectMeta{Name: "traefik"},
-		Spec:       gatev1.GatewayClassSpec{ControllerName: controllerName},
+		Name: "traefik",
+		Spec: gatev1.GatewayClassSpec{ControllerName: controllerName},
 	}
 
 	gateway := &gatev1.Gateway{
-		ObjectMeta: metav1.ObjectMeta{Name: "my-gateway", Namespace: "default"},
+		Name:      "my-gateway",
+		Namespace: "default",
 		Spec: gatev1.GatewaySpec{
 			GatewayClassName: "traefik",
 			Listeners: []gatev1.Listener{{
@@ -43,26 +43,27 @@ func TestProvider_ClearsStatusOfGatewaysNoLongerManaged(t *testing.T) {
 	}
 
 	policy := &gatev1.BackendTLSPolicy{
-		ObjectMeta: metav1.ObjectMeta{Name: "policy-1", Namespace: "default"},
+		Name:      "policy-1",
+		Namespace: "default",
 		Status: gatev1.PolicyStatus{
 			Ancestors: []gatev1.PolicyAncestorStatus{
 				{
 					AncestorRef: gatev1.ParentReference{
-						Group:       ptr.To(gatev1.Group(groupGateway)),
-						Kind:        ptr.To(gatev1.Kind(kindGateway)),
-						Namespace:   ptr.To(gatev1.Namespace("default")),
+						Group:       new(gatev1.Group(groupGateway)),
+						Kind:        new(gatev1.Kind(kindGateway)),
+						Namespace:   new(gatev1.Namespace("default")),
 						Name:        "my-gateway",
-						SectionName: ptr.To(gatev1.SectionName("http")),
+						SectionName: new(gatev1.SectionName("http")),
 					},
 					ControllerName: controllerName,
 				},
 				{
 					AncestorRef: gatev1.ParentReference{
-						Group:       ptr.To(gatev1.Group(groupGateway)),
-						Kind:        ptr.To(gatev1.Kind(kindGateway)),
-						Namespace:   ptr.To(gatev1.Namespace("default")),
+						Group:       new(gatev1.Group(groupGateway)),
+						Kind:        new(gatev1.Kind(kindGateway)),
+						Namespace:   new(gatev1.Namespace("default")),
 						Name:        "my-gateway",
-						SectionName: ptr.To(gatev1.SectionName("http")),
+						SectionName: new(gatev1.SectionName("http")),
 					},
 					ControllerName: "other.io/controller",
 				},

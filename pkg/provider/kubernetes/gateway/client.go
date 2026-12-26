@@ -581,45 +581,6 @@ func (c *Client) ClearBackendTLSPolicyAncestors(ctx context.Context, gateway kty
 	return nil
 }
 
-func (c *Client) clearBackendTLSPolicyAncestors(ctx context.Context, policy *gatev1.BackendTLSPolicy, gateway ktypes.NamespacedName) error {
-	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		currentPolicy, err := c.factoriesGateway[c.lookupNamespace(policy.Namespace)].Gateway().V1().BackendTLSPolicies().Lister().BackendTLSPolicies(policy.Namespace).Get(policy.Name)
-		if err != nil {
-			if kerror.IsNotFound(err) {
-				return nil
-			}
-
-			// We have to return err itself here (not wrapped inside another error)
-			// so that RetryOnConflict can identify it correctly.
-			return err
-		}
-
-		ancestors := slices.DeleteFunc(slices.Clone(currentPolicy.Status.Ancestors), func(ancestor gatev1.PolicyAncestorStatus) bool {
-			return ancestor.ControllerName == controllerName && ancestorRefMatchesGateway(ancestor.AncestorRef, policy.Namespace, gateway)
-		})
-		if len(ancestors) == len(currentPolicy.Status.Ancestors) {
-			return nil
-		}
-
-		currentPolicy = currentPolicy.DeepCopy()
-		currentPolicy.Status.Ancestors = ancestors
-
-		if _, err = c.csGateway.GatewayV1().BackendTLSPolicies(currentPolicy.Namespace).UpdateStatus(ctx, currentPolicy, metav1.UpdateOptions{}); err != nil {
-			// We have to return err itself here (not wrapped inside another error)
-			// so that RetryOnConflict can identify it correctly.
-			return err
-		}
-
-		return nil
-	})
-	if err != nil {
-		// Do not wrap the error returned by RetryOnConflict, it must stay identifiable.
-		return fmt.Errorf("failed to clear BackendTLSPolicy %s/%s status: %w", policy.Namespace, policy.Name, err)
-	}
-
-	return nil
-}
-
 func ancestorRefMatchesGateway(ref gatev1.ParentReference, policyNamespace string, gateway ktypes.NamespacedName) bool {
 	if ptr.Deref(ref.Group, groupGateway) != groupGateway || ptr.Deref(ref.Kind, kindGateway) != kindGateway {
 		return false
@@ -869,6 +830,45 @@ func (c *Client) UpdateListenerSetStatus(ctx context.Context, listenerSet ktypes
 	})
 	if err != nil {
 		return fmt.Errorf("failed to update ListenerSet %s/%s status: %w", listenerSet.Namespace, listenerSet.Name, err)
+	}
+
+	return nil
+}
+
+func (c *Client) clearBackendTLSPolicyAncestors(ctx context.Context, policy *gatev1.BackendTLSPolicy, gateway ktypes.NamespacedName) error {
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		currentPolicy, err := c.factoriesGateway[c.lookupNamespace(policy.Namespace)].Gateway().V1().BackendTLSPolicies().Lister().BackendTLSPolicies(policy.Namespace).Get(policy.Name)
+		if err != nil {
+			if kerror.IsNotFound(err) {
+				return nil
+			}
+
+			// We have to return err itself here (not wrapped inside another error)
+			// so that RetryOnConflict can identify it correctly.
+			return err
+		}
+
+		ancestors := slices.DeleteFunc(slices.Clone(currentPolicy.Status.Ancestors), func(ancestor gatev1.PolicyAncestorStatus) bool {
+			return ancestor.ControllerName == controllerName && ancestorRefMatchesGateway(ancestor.AncestorRef, policy.Namespace, gateway)
+		})
+		if len(ancestors) == len(currentPolicy.Status.Ancestors) {
+			return nil
+		}
+
+		currentPolicy = currentPolicy.DeepCopy()
+		currentPolicy.Status.Ancestors = ancestors
+
+		if _, err = c.csGateway.GatewayV1().BackendTLSPolicies(currentPolicy.Namespace).UpdateStatus(ctx, currentPolicy, metav1.UpdateOptions{}); err != nil {
+			// We have to return err itself here (not wrapped inside another error)
+			// so that RetryOnConflict can identify it correctly.
+			return err
+		}
+
+		return nil
+	})
+	if err != nil {
+		// Do not wrap the error returned by RetryOnConflict, it must stay identifiable.
+		return fmt.Errorf("failed to clear BackendTLSPolicy %s/%s status: %w", policy.Namespace, policy.Name, err)
 	}
 
 	return nil
