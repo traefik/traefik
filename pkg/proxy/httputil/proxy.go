@@ -199,6 +199,8 @@ func ErrorHandlerWithContext(ctx context.Context, w http.ResponseWriter, err err
 		logger.Debug().Err(err).Msgf("%d %s", statusCode, statusText(statusCode))
 	}
 
+	// The entry points disable the Content-Type auto-detection of net/http.
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(statusCode)
 	if _, werr := w.Write([]byte(statusText(statusCode))); werr != nil {
 		logger.Debug().Err(werr).Msg("Error while writing status code")
