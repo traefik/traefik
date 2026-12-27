@@ -517,7 +517,7 @@ func (c *Client) UpdateHTTPRouteStatus(ctx context.Context, route ktypes.Namespa
 			return err
 		}
 
-		parentStatuses := mergeRouteParentStatuses(route.Namespace, currentRoute.Status.Parents, status.Parents, gateways)
+		parentStatuses := mergeRouteParentStatuses(route.Namespace, currentRoute.Spec.ParentRefs, currentRoute.Status.Parents, status.Parents, gateways)
 
 		// do not update status when nothing has changed.
 		if routeParentStatusesEqual(currentRoute.Status.Parents, parentStatuses) {
@@ -557,7 +557,7 @@ func (c *Client) UpdateGRPCRouteStatus(ctx context.Context, route ktypes.Namespa
 			return err
 		}
 
-		parentStatuses := mergeRouteParentStatuses(route.Namespace, currentRoute.Status.Parents, status.Parents, gateways)
+		parentStatuses := mergeRouteParentStatuses(route.Namespace, currentRoute.Spec.ParentRefs, currentRoute.Status.Parents, status.Parents, gateways)
 
 		// do not update status when nothing has changed.
 		if routeParentStatusesEqual(currentRoute.Status.Parents, parentStatuses) {
@@ -597,7 +597,7 @@ func (c *Client) UpdateTCPRouteStatus(ctx context.Context, route ktypes.Namespac
 			return err
 		}
 
-		parentStatuses := mergeRouteParentStatuses(route.Namespace, currentRoute.Status.Parents, status.Parents, gateways)
+		parentStatuses := mergeRouteParentStatuses(route.Namespace, currentRoute.Spec.ParentRefs, currentRoute.Status.Parents, status.Parents, gateways)
 
 		// do not update status when nothing has changed.
 		if routeParentStatusesEqual(currentRoute.Status.Parents, parentStatuses) {
@@ -637,7 +637,7 @@ func (c *Client) UpdateTLSRouteStatus(ctx context.Context, route ktypes.Namespac
 			return err
 		}
 
-		parentStatuses := mergeRouteParentStatuses(route.Namespace, currentRoute.Status.Parents, status.Parents, gateways)
+		parentStatuses := mergeRouteParentStatuses(route.Namespace, currentRoute.Spec.ParentRefs, currentRoute.Status.Parents, status.Parents, gateways)
 
 		// do not update status when nothing has changed.
 		if routeParentStatusesEqual(currentRoute.Status.Parents, parentStatuses) {
@@ -931,10 +931,24 @@ func newExternalClusterClientsets(endpoint, caFilePath string, token types.FileO
 	return createClientsetsFromConfig(config, qps, burst)
 }
 
+func ownerForParentRef(routeNamespace string, ref gatev1.ParentReference) listenerOwner {
+	return listenerOwner{
+		Kind:      string(ptr.Deref(ref.Kind, kindGateway)),
+		Namespace: string(ptr.Deref(ref.Namespace, gatev1.Namespace(routeNamespace))),
+		Name:      string(ref.Name),
+	}
+}
+
 // mergeRouteParentStatuses returns the desired parentStatuses augmented with the current parentStatuses Traefik does not own.
-func mergeRouteParentStatuses(routeNamespace string, currentParents, desiredParents []gatev1.RouteParentStatus, gateways []gatewayWithListeners) []gatev1.RouteParentStatus {
+// Stale statuses written by Traefik for parents that are no longer referenced in the route's spec.parentRefs are dropped.
+func mergeRouteParentStatuses(routeNamespace string, specParentRefs []gatev1.ParentReference, currentParents, desiredParents []gatev1.RouteParentStatus, gateways []gatewayWithListeners) []gatev1.RouteParentStatus {
 	parentStatuses := make([]gatev1.RouteParentStatus, len(desiredParents))
 	copy(parentStatuses, desiredParents)
+
+	specOwners := make(map[listenerOwner]struct{}, len(specParentRefs))
+	for _, ref := range specParentRefs {
+		specOwners[ownerForParentRef(routeNamespace, ref)] = struct{}{}
+	}
 
 	for _, currentParent := range currentParents {
 		// Keep statuses added by other gateway controllers.
@@ -943,15 +957,12 @@ func mergeRouteParentStatuses(routeNamespace string, currentParents, desiredPare
 			continue
 		}
 
-		// TODO: Implement a mechanism to clean up old parentStatus for gateways that no instance manages.
-		// Also, keep statuses from gateways managed by other Traefik instances.
 		// We consider a status managed by the current instance when the parentRef targets one of the managed gateways.
 		// A ListenerSet parentRef is managed when one of the managed gateways loads the listeners of that ListenerSet.
 		// SectionName or Port is not used.
-		owner := listenerOwner{
-			Kind:      string(ptr.Deref(currentParent.ParentRef.Kind, kindGateway)),
-			Namespace: string(ptr.Deref(currentParent.ParentRef.Namespace, gatev1.Namespace(routeNamespace))),
-			Name:      string(currentParent.ParentRef.Name),
+		owner := ownerForParentRef(routeNamespace, currentParent.ParentRef)
+		if _, referenced := specOwners[owner]; !referenced {
+			continue
 		}
 		if gatewayForOwner(gateways, owner) == nil {
 			parentStatuses = append(parentStatuses, currentParent)
