@@ -18,6 +18,7 @@ import (
 	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/middlewares/ratelimiter/ttlmap"
+	"github.com/traefik/traefik/v3/pkg/proxy/httputil"
 	"github.com/traefik/traefik/v3/pkg/testhelpers"
 	"github.com/vulcand/oxy/v2/utils"
 	lua "github.com/yuin/gopher-lua"
@@ -682,4 +683,63 @@ func computeMinCount(wantCount int) int {
 	}
 
 	return wantCount * 95 / 100
+}
+
+type fixedDelayLimiter struct {
+	delay time.Duration
+}
+
+func (l fixedDelayLimiter) Allow(context.Context, string) (*time.Duration, error) {
+	return &l.delay, nil
+}
+
+func TestRateLimitClientClosedRequest(t *testing.T) {
+	testCases := []struct {
+		desc          string
+		delay         time.Duration
+		expNextCalled bool
+		expStatusCode int
+	}{
+		{
+			desc:          "canceled while waiting for a delay",
+			delay:         100 * time.Millisecond,
+			expStatusCode: httputil.StatusClientClosedRequest,
+		},
+		{
+			desc:          "canceled with no delay to wait for",
+			delay:         0,
+			expNextCalled: true,
+			expStatusCode: http.StatusOK,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var nextCalled bool
+			next := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				nextCalled = true
+				rw.WriteHeader(http.StatusOK)
+			})
+
+			h, err := New(t.Context(), next, dynamic.RateLimit{Average: 1}, "rate-limiter")
+			require.NoError(t, err)
+
+			rl, ok := h.(*rateLimiter)
+			require.True(t, ok)
+			rl.limiter = fixedDelayLimiter{delay: test.delay}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			req := httptest.NewRequest(http.MethodGet, "http://localhost", nil).WithContext(ctx)
+			rw := httptest.NewRecorder()
+
+			rl.ServeHTTP(rw, req)
+
+			assert.Equal(t, test.expStatusCode, rw.Code)
+			assert.Equal(t, test.expNextCalled, nextCalled)
+		})
+	}
 }
