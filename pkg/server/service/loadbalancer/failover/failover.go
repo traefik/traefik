@@ -23,11 +23,9 @@ type Failover struct {
 	// parent(s)), whenever the Failover status changes.
 	updaters []func(bool)
 
-	handlerStatusMu sync.RWMutex
-	handlerStatus   bool
-
-	fallbackStatusMu sync.RWMutex
-	fallbackStatus   bool
+	statusMu       sync.RWMutex
+	handlerStatus  bool
+	fallbackStatus bool
 
 	statusCode          types.HTTPCodeRanges
 	maxRequestBodyBytes int64
@@ -74,9 +72,9 @@ func (f *Failover) RegisterStatusUpdater(fn func(up bool)) error {
 }
 
 func (f *Failover) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	f.handlerStatusMu.RLock()
+	f.statusMu.RLock()
 	handlerStatus := f.handlerStatus
-	f.handlerStatusMu.RUnlock()
+	f.statusMu.RUnlock()
 
 	if handlerStatus {
 		if len(f.statusCode) == 0 {
@@ -108,9 +106,9 @@ func (f *Failover) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		req = rr.Clone(req.Context())
 	}
 
-	f.fallbackStatusMu.RLock()
+	f.statusMu.RLock()
 	fallbackStatus := f.fallbackStatus
-	f.fallbackStatusMu.RUnlock()
+	f.statusMu.RUnlock()
 
 	if fallbackStatus {
 		f.fallbackHandler.ServeHTTP(w, req)
@@ -122,8 +120,8 @@ func (f *Failover) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 // SetHandler sets the main http.Handler.
 func (f *Failover) SetHandler(handler http.Handler) {
-	f.handlerStatusMu.Lock()
-	defer f.handlerStatusMu.Unlock()
+	f.statusMu.Lock()
+	defer f.statusMu.Unlock()
 
 	f.handler = handler
 	f.handlerStatus = true
@@ -131,8 +129,8 @@ func (f *Failover) SetHandler(handler http.Handler) {
 
 // SetHandlerStatus sets the main handler status.
 func (f *Failover) SetHandlerStatus(ctx context.Context, up bool) {
-	f.handlerStatusMu.Lock()
-	defer f.handlerStatusMu.Unlock()
+	f.statusMu.Lock()
+	defer f.statusMu.Unlock()
 
 	status := "DOWN"
 	if up {
@@ -157,8 +155,8 @@ func (f *Failover) SetHandlerStatus(ctx context.Context, up bool) {
 
 // SetFallbackHandler sets the fallback http.Handler.
 func (f *Failover) SetFallbackHandler(handler http.Handler) {
-	f.fallbackStatusMu.Lock()
-	defer f.fallbackStatusMu.Unlock()
+	f.statusMu.Lock()
+	defer f.statusMu.Unlock()
 
 	f.fallbackHandler = handler
 	f.fallbackStatus = true
@@ -166,8 +164,8 @@ func (f *Failover) SetFallbackHandler(handler http.Handler) {
 
 // SetFallbackHandlerStatus sets the fallback handler status.
 func (f *Failover) SetFallbackHandlerStatus(ctx context.Context, up bool) {
-	f.fallbackStatusMu.Lock()
-	defer f.fallbackStatusMu.Unlock()
+	f.statusMu.Lock()
+	defer f.statusMu.Unlock()
 
 	status := "DOWN"
 	if up {
