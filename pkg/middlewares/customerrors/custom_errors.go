@@ -99,6 +99,14 @@ func (c *customErrors) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		return
 	}
 
+	// X-Original-Uri is $request_uri in ingress-nginx: the URI sent by the client.
+	// It is kept before calling next, because a downstream rewrite
+	// (rewrite-target, or a rewrite directive in a snippet) changes req.URL in place.
+	var originalURI string
+	if len(c.forwardNginxHeaders) > 0 {
+		originalURI = req.URL.RequestURI()
+	}
+
 	catcher := newCodeCatcher(rw, c.httpCodeRanges)
 	c.next.ServeHTTP(catcher, req)
 	if !catcher.isFilteredCode() {
@@ -175,7 +183,7 @@ func (c *customErrors) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		utils.CopyHeaders(pageReq.Header, c.forwardNginxHeaders)
 		pageReq.Header.Set("X-Code", strconv.Itoa(code))
 		pageReq.Header.Set("X-Format", req.Header.Get("Accept"))
-		pageReq.Header.Set("X-Original-Uri", req.URL.RequestURI())
+		pageReq.Header.Set("X-Original-Uri", originalURI)
 		if requestID := req.Header.Get("X-Request-ID"); requestID != "" {
 			pageReq.Header.Set("X-Request-ID", requestID)
 		}
