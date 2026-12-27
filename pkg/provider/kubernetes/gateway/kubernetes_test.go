@@ -20823,39 +20823,68 @@ func Test_mergeRouteParentStatuses(t *testing.T) {
 		}},
 	}
 
+	defaultSpecParentRefs := []gatev1.ParentReference{
+		{Namespace: new(gatev1.Namespace("default")), Name: "my-gateway"},
+		{Namespace: new(gatev1.Namespace("default")), Name: "other-traefik-gateway"},
+	}
+
+	staleRemoved := gatev1.RouteParentStatus{
+		ControllerName: controllerName,
+		ParentRef:      gatev1.ParentReference{Namespace: new(gatev1.Namespace("default")), Name: "my-gateway-sib"},
+	}
+
 	testCases := []struct {
-		desc    string
-		current []gatev1.RouteParentStatus
-		want    []gatev1.RouteParentStatus
+		desc           string
+		specParentRefs []gatev1.ParentReference
+		current        []gatev1.RouteParentStatus
+		want           []gatev1.RouteParentStatus
 	}{
 		{
-			desc: "no current status",
-			want: []gatev1.RouteParentStatus{desired},
+			desc:           "no current status",
+			specParentRefs: defaultSpecParentRefs,
+			want:           []gatev1.RouteParentStatus{desired},
 		},
 		{
-			desc:    "keeps status owned by another controller",
-			current: []gatev1.RouteParentStatus{otherController},
-			want:    []gatev1.RouteParentStatus{desired, otherController},
+			desc:           "keeps status owned by another controller",
+			specParentRefs: defaultSpecParentRefs,
+			current:        []gatev1.RouteParentStatus{otherController},
+			want:           []gatev1.RouteParentStatus{desired, otherController},
 		},
 		{
-			desc:    "keeps our status targeting a Gateway managed by another Traefik instance",
-			current: []gatev1.RouteParentStatus{otherTraefik},
-			want:    []gatev1.RouteParentStatus{desired, otherTraefik},
+			desc:           "keeps status owned by another controller even when removed from spec",
+			specParentRefs: []gatev1.ParentReference{{Name: "my-gateway"}},
+			current:        []gatev1.RouteParentStatus{otherController},
+			want:           []gatev1.RouteParentStatus{desired, otherController},
 		},
 		{
-			desc:    "drops our stale status targeting a managed Gateway",
-			current: []gatev1.RouteParentStatus{staleManaged},
-			want:    []gatev1.RouteParentStatus{desired},
+			desc:           "keeps our status targeting a Gateway managed by another Traefik instance",
+			specParentRefs: defaultSpecParentRefs,
+			current:        []gatev1.RouteParentStatus{otherTraefik},
+			want:           []gatev1.RouteParentStatus{desired, otherTraefik},
 		},
 		{
-			desc:    "drops our stale status targeting a managed Gateway via namespace defaulting",
-			current: []gatev1.RouteParentStatus{staleManagedDefaulted},
-			want:    []gatev1.RouteParentStatus{desired},
+			desc:           "drops our stale status when parentRef was removed from spec and Gateway is gone",
+			specParentRefs: []gatev1.ParentReference{{Name: "my-gateway"}},
+			current:        []gatev1.RouteParentStatus{staleRemoved, staleManagedDefaulted},
+			want:           []gatev1.RouteParentStatus{desired},
 		},
 		{
-			desc:    "mixed: keeps unmanaged, drops managed",
-			current: []gatev1.RouteParentStatus{otherController, otherTraefik, staleManaged},
-			want:    []gatev1.RouteParentStatus{desired, otherController, otherTraefik},
+			desc:           "drops our stale status targeting a managed Gateway",
+			specParentRefs: defaultSpecParentRefs,
+			current:        []gatev1.RouteParentStatus{staleManaged},
+			want:           []gatev1.RouteParentStatus{desired},
+		},
+		{
+			desc:           "drops our stale status targeting a managed Gateway via namespace defaulting",
+			specParentRefs: defaultSpecParentRefs,
+			current:        []gatev1.RouteParentStatus{staleManagedDefaulted},
+			want:           []gatev1.RouteParentStatus{desired},
+		},
+		{
+			desc:           "mixed: keeps unmanaged, drops managed",
+			specParentRefs: defaultSpecParentRefs,
+			current:        []gatev1.RouteParentStatus{otherController, otherTraefik, staleManaged},
+			want:           []gatev1.RouteParentStatus{desired, otherController, otherTraefik},
 		},
 	}
 
@@ -20863,7 +20892,7 @@ func Test_mergeRouteParentStatuses(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			got := mergeRouteParentStatuses("default", test.current, []gatev1.RouteParentStatus{desired}, gateways)
+			got := mergeRouteParentStatuses("default", test.specParentRefs, test.current, []gatev1.RouteParentStatus{desired}, gateways)
 			assert.Equal(t, test.want, got)
 		})
 	}
