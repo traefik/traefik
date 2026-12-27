@@ -53,6 +53,7 @@ Request → EntryPoint → Parent Router → Middleware → Child Router A → S
 - **Can** have `tls`, `observability`, and `entryPoints` configuration
 - Can be either parent routers (with children) or standalone routers (with service)
 - **Can** have models applied (non-root routers cannot have models)
+- Set `overrideEntryPointMiddlewares` only on a root router. Child routers cannot change the middleware chain that runs before they match.
 
 ### Intermediate Routers
 

@@ -39,15 +39,17 @@ func Test_parseRouterConfig(t *testing.T) {
 				"traefik.ingress.kubernetes.io/router.observability.metrics":           "true",
 				"traefik.ingress.kubernetes.io/router.observability.tracing":           "true",
 				"traefik.ingress.kubernetes.io/router.respondingtimeouts.readtimeout":  "5s",
+				"traefik.ingress.kubernetes.io/router.overrideentrypointmiddlewares":   "true",
 				"traefik.ingress.kubernetes.io/router.respondingtimeouts.writetimeout": "10s",
 			},
 			expected: &RouterConfig{
 				Router: &RouterIng{
-					PathMatcher: "foobar",
-					EntryPoints: []string{"foobar", "foobar"},
-					Middlewares: []string{"foobar", "foobar"},
-					Priority:    42,
-					RuleSyntax:  "foobar",
+					PathMatcher:                   "foobar",
+					EntryPoints:                   []string{"foobar", "foobar"},
+					Middlewares:                   []string{"foobar", "foobar"},
+					OverrideEntryPointMiddlewares: true,
+					Priority:                      42,
+					RuleSyntax:                    "foobar",
 					TLS: &dynamic.RouterTLSConfig{
 						CertResolver: "foobar",
 						Domains: []types.Domain{

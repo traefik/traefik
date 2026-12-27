@@ -3540,11 +3540,12 @@ func TestLoadIngressRoutes(t *testing.T) {
 				HTTP: &dynamic.HTTPConfiguration{
 					Routers: map[string]*dynamic.Router{
 						"default-test2-route-23c7f4c450289ee29016": {
-							EntryPoints: []string{"web"},
-							Service:     "default-test2-route-23c7f4c450289ee29016",
-							Rule:        "Host(`foo.com`) && PathPrefix(`/tobestripped`)",
-							Priority:    12,
-							Middlewares: []string{"default-stripprefix", "default-ratelimit", "foo-addprefix"},
+							EntryPoints:                   []string{"web"},
+							Service:                       "default-test2-route-23c7f4c450289ee29016",
+							Rule:                          "Host(`foo.com`) && PathPrefix(`/tobestripped`)",
+							Priority:                      12,
+							Middlewares:                   []string{"default-stripprefix", "default-ratelimit", "foo-addprefix"},
+							OverrideEntryPointMiddlewares: true,
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRoute", Namespace: "default", Name: "test2.route"},
@@ -3656,11 +3657,12 @@ func TestLoadIngressRoutes(t *testing.T) {
 				HTTP: &dynamic.HTTPConfiguration{
 					Routers: map[string]*dynamic.Router{
 						"default_test2.route_0": {
-							EntryPoints: []string{"web"},
-							Service:     "default_test2.route_0_lb",
-							Rule:        "Host(`foo.com`) && PathPrefix(`/tobestripped`)",
-							Priority:    12,
-							Middlewares: []string{"default_stripprefix", "default_ratelimit", "foo_addprefix"},
+							EntryPoints:                   []string{"web"},
+							Service:                       "default_test2.route_0_lb",
+							Rule:                          "Host(`foo.com`) && PathPrefix(`/tobestripped`)",
+							Priority:                      12,
+							Middlewares:                   []string{"default_stripprefix", "default_ratelimit", "foo_addprefix"},
+							OverrideEntryPointMiddlewares: true,
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRoute", Namespace: "default", Name: "test2.route"},
