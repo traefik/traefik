@@ -2,10 +2,12 @@ package cli
 
 import (
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/paerser/cli"
+	"github.com/traefik/paerser/env"
 	"github.com/traefik/paerser/file"
 	"github.com/traefik/paerser/flag"
 )
@@ -14,6 +16,8 @@ import (
 type FileLoader struct {
 	ConfigFileFlag string
 	filename       string
+	ignoredFlags   []string
+	ignoredEnvVars []string
 }
 
 // GetFilename returns the configuration file if any.
@@ -57,7 +61,67 @@ func (f *FileLoader) Load(args []string, cmd *cli.Command) (bool, error) {
 	content, _ := os.ReadFile(configFile)
 	log.Debug().Str("configFile", configFile).Bytes("content", content).Send()
 
+	f.ignoredFlags = findIgnoredFlags(ref, configFileFlag)
+	f.ignoredEnvVars = findIgnoredEnvVars(configFileFlag, cmd)
+
 	return true, nil
+}
+
+// WarnIgnoredConfiguration logs a warning when a configuration file was loaded while CLI flags or TRAEFIK_* environment variables were also set.
+// It must be called once the logger is set up, because the logs emitted while the configuration is loading are hidden.
+func (f *FileLoader) WarnIgnoredConfiguration() {
+	var sources []string
+	if len(f.ignoredFlags) > 0 {
+		sources = append(sources, "CLI flags: "+strings.Join(f.ignoredFlags, ", "))
+	}
+	if len(f.ignoredEnvVars) > 0 {
+		sources = append(sources, "environment variables: "+strings.Join(f.ignoredEnvVars, ", "))
+	}
+
+	if len(sources) == 0 {
+		return
+	}
+
+	log.Warn().Msgf("Configuration loaded from file %s, the following options are ignored: %s. "+
+		"The configuration file, CLI flags, and environment variables are mutually exclusive.",
+		f.filename, strings.Join(sources, "; "))
+}
+
+func findIgnoredFlags(ref map[string]string, configFileFlag string) []string {
+	var ignored []string
+	for key := range ref {
+		if strings.EqualFold(key, configFileFlag) {
+			continue
+		}
+		ignored = append(ignored, "--"+strings.TrimPrefix(key, "traefik."))
+	}
+	slices.Sort(ignored)
+
+	return ignored
+}
+
+func findIgnoredEnvVars(configFileFlag string, cmd *cli.Command) []string {
+	configFileEnvVar := envVarName(configFileFlag)
+
+	var ignored []string
+	for _, v := range env.FindPrefixedEnvVars(os.Environ(), env.DefaultNamePrefix, cmd.Configuration) {
+		name, _, _ := strings.Cut(v, "=")
+		if strings.EqualFold(name, configFileEnvVar) {
+			continue
+		}
+		ignored = append(ignored, name)
+	}
+	slices.Sort(ignored)
+
+	return ignored
+}
+
+// envVarName converts a flag key like "traefik.configFile" to its environment
+// variable equivalent like "TRAEFIK_CONFIGFILE".
+func envVarName(flagKey string) string {
+	name := strings.TrimPrefix(flagKey, "traefik.")
+	name = strings.ReplaceAll(name, ".", "_")
+	return env.DefaultNamePrefix + strings.ToUpper(name)
 }
 
 // loadConfigFiles tries to decode the given configuration file and all default locations for the configuration file.
