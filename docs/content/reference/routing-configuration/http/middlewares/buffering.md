@@ -1,13 +1,16 @@
 ---
 title: "Traefik Buffering Documentation"
-description: "The HTTP buffering middleware in Traefik Proxy limits the size of requests that can be forwarded to Services. Read the technical documentation."
+description: "Set request and response size limits and control when Traefik Proxy buffers bodies on disk."
 ---
 
-The `buffering` middleware limits the size of requests that can be forwarded to services.
+By default, the `buffering` middleware reads the entire request body before forwarding it to the service and the entire response body before sending it to the client.
 
-With buffering, Traefik reads the entire request into memory (possibly buffering large requests into disk), and rejects requests that are over a specified size limit.
+Use `maxRequestBodyBytes` and `maxResponseBodyBytes` to limit body sizes.
+Both default to `0`, so the middleware imposes no size limit.
 
-This can help services avoid large amounts of data (`multipart/form-data` for example), and can minimize the time spent sending data to a Service
+Use `memRequestBodyBytes` and `memResponseBodyBytes` to control when Traefik switches from memory to disk.
+For example, with the default settings, a 2 MiB request exceeds the 1 MiB memory threshold.
+Traefik buffers the request on disk and forwards it to the service.
 
 !!! info
 
@@ -64,9 +67,9 @@ spec:
 | Field | Description | Default | Required |
 |:------|:------------|:--------|:---------|
 | <a id="opt-maxRequestBodyBytes" href="#opt-maxRequestBodyBytes" title="#opt-maxRequestBodyBytes">`maxRequestBodyBytes`</a> | Maximum allowed body size for the request (in bytes). <br /> If the request exceeds the allowed size, it is not forwarded to the Service, and the client gets a `413` (Request Entity Too Large) response. <br /> `0` means unlimited. | 0 | No |
-| <a id="opt-memRequestBodyBytes" href="#opt-memRequestBodyBytes" title="#opt-memRequestBodyBytes">`memRequestBodyBytes`</a> | Threshold (in bytes) from which the request will be buffered on disk instead of in memory.| 1048576 | No |
+| <a id="opt-memRequestBodyBytes" href="#opt-memRequestBodyBytes" title="#opt-memRequestBodyBytes">`memRequestBodyBytes`</a> | Memory threshold for the request body, in bytes. Traefik buffers larger bodies on disk. | 1048576 | No |
 | <a id="opt-maxResponseBodyBytes" href="#opt-maxResponseBodyBytes" title="#opt-maxResponseBodyBytes">`maxResponseBodyBytes`</a> | Maximum allowed response size from the Service (in bytes). <br /> If the response exceeds the allowed size, it is not forwarded to the client. The client gets a `500` (Internal Server Error) response instead. <br /> `0` means unlimited. | 0 | No |
-| <a id="opt-memResponseBodyBytes" href="#opt-memResponseBodyBytes" title="#opt-memResponseBodyBytes">`memResponseBodyBytes`</a> | Threshold (in bytes) from which the response will be buffered on disk instead of in memory.| 1048576 | No |
+| <a id="opt-memResponseBodyBytes" href="#opt-memResponseBodyBytes" title="#opt-memResponseBodyBytes">`memResponseBodyBytes`</a> | Memory threshold for the response body, in bytes. Traefik buffers larger bodies on disk. | 1048576 | No |
 | <a id="opt-retryExpression" href="#opt-retryExpression" title="#opt-retryExpression">`retryExpression`</a> | Replay the request using `retryExpression`.<br /> More information [here](#retryexpression). | "" | No |
 
 ### retryExpression
