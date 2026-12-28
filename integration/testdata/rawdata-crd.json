@@ -39,6 +39,48 @@
 				"web"
 			]
 		},
+		"default-test-forwardauth-service-route-a856ffa74d5bb442d20f@kubernetescrd": {
+			"entryPoints": [
+				"web"
+			],
+			"middlewares": [
+				"default-forwardauth-service@kubernetescrd"
+			],
+			"service": "default-test-forwardauth-service-route-a856ffa74d5bb442d20f",
+			"rule": "Host(`forwardauth.com`)",
+			"priority": 23,
+			"observability": {
+				"accessLogs": true,
+				"metrics": true,
+				"tracing": true,
+				"traceVerbosity": "minimal"
+			},
+			"metadata": {
+				"kubernetes": {
+					"primary": {
+						"group": "traefik.io",
+						"version": "v1alpha1",
+						"kind": "IngressRoute",
+						"namespace": "default",
+						"name": "test-forwardauth-service.route"
+					},
+					"sources": [
+						{
+							"group": "traefik.io",
+							"version": "v1alpha1",
+							"kind": "IngressRoute",
+							"namespace": "default",
+							"name": "test-forwardauth-service.route",
+							"path": "/spec/routes/0"
+						}
+					]
+				}
+			},
+			"status": "enabled",
+			"using": [
+				"web"
+			]
+		},
 		"default-test-route-6b204d94623b3df4370c@kubernetescrd": {
 			"entryPoints": [
 				"web"
@@ -284,6 +326,42 @@
 		}
 	},
 	"middlewares": {
+		"default-forwardauth-service@kubernetescrd": {
+			"forwardAuth": {
+				"service": "default-forwardauth-service-forwardauth-service",
+				"path": "/verify",
+				"authResponseHeaders": [
+					"X-Auth-User"
+				],
+				"maxResponseBodySize": -1,
+				"maxBodySize": -1
+			},
+			"metadata": {
+				"kubernetes": {
+					"primary": {
+						"group": "traefik.io",
+						"version": "v1alpha1",
+						"kind": "Middleware",
+						"namespace": "default",
+						"name": "forwardauth-service"
+					},
+					"sources": [
+						{
+							"group": "traefik.io",
+							"version": "v1alpha1",
+							"kind": "Middleware",
+							"namespace": "default",
+							"name": "forwardauth-service",
+							"path": "/spec"
+						}
+					]
+				}
+			},
+			"status": "enabled",
+			"usedBy": [
+				"default-test-forwardauth-service-route-a856ffa74d5bb442d20f@kubernetescrd"
+			]
+		},
 		"default-mychain@kubernetescrd": {
 			"chain": {
 				"middlewares": [
@@ -385,6 +463,56 @@
 		"dashboard@internal": {
 			"status": "enabled"
 		},
+		"default-forwardauth-service-forwardauth-service@kubernetescrd": {
+			"loadBalancer": {
+				"servers": [
+					{
+						"url": "http://10.42.0.5:80"
+					},
+					{
+						"url": "http://10.42.0.2:80"
+					}
+				],
+				"strategy": "wrr",
+				"passHostHeader": true,
+				"responseForwarding": {
+					"flushInterval": "100ms"
+				}
+			},
+			"metadata": {
+				"kubernetes": {
+					"primary": {
+						"version": "v1",
+						"kind": "Service",
+						"namespace": "default",
+						"name": "whoami"
+					},
+					"sources": [
+						{
+							"version": "v1",
+							"kind": "Service",
+							"namespace": "default",
+							"name": "whoami",
+							"path": "/spec/ports/0"
+						},
+						{
+							"group": "traefik.io",
+							"version": "v1alpha1",
+							"kind": "Middleware",
+							"namespace": "default",
+							"name": "forwardauth-service",
+							"path": "/spec/forwardAuth/service"
+						}
+					],
+					"servicePort": "80"
+				}
+			},
+			"status": "enabled",
+			"serverStatus": {
+				"http://10.42.0.2:80": "UP",
+				"http://10.42.0.5:80": "UP"
+			}
+		},
 		"default-hrw1@kubernetescrd": {
 			"highestRandomWeight": {
 				"services": [
@@ -456,14 +584,67 @@
 			},
 			"status": "enabled"
 		},
+		"default-test-forwardauth-service-route-a856ffa74d5bb442d20f@kubernetescrd": {
+			"loadBalancer": {
+				"servers": [
+					{
+						"url": "http://10.42.0.5:80"
+					},
+					{
+						"url": "http://10.42.0.2:80"
+					}
+				],
+				"strategy": "wrr",
+				"passHostHeader": true,
+				"responseForwarding": {
+					"flushInterval": "100ms"
+				}
+			},
+			"metadata": {
+				"kubernetes": {
+					"primary": {
+						"version": "v1",
+						"kind": "Service",
+						"namespace": "default",
+						"name": "whoami"
+					},
+					"sources": [
+						{
+							"version": "v1",
+							"kind": "Service",
+							"namespace": "default",
+							"name": "whoami",
+							"path": "/spec/ports/0"
+						},
+						{
+							"group": "traefik.io",
+							"version": "v1alpha1",
+							"kind": "IngressRoute",
+							"namespace": "default",
+							"name": "test-forwardauth-service.route",
+							"path": "/spec/routes/0/services/0"
+						}
+					],
+					"servicePort": "80"
+				}
+			},
+			"status": "enabled",
+			"usedBy": [
+				"default-test-forwardauth-service-route-a856ffa74d5bb442d20f@kubernetescrd"
+			],
+			"serverStatus": {
+				"http://10.42.0.2:80": "UP",
+				"http://10.42.0.5:80": "UP"
+			}
+		},
 		"default-test-route-6b204d94623b3df4370c@kubernetescrd": {
 			"loadBalancer": {
 				"servers": [
 					{
-						"url": "http://10.42.0.9:80"
+						"url": "http://10.42.0.5:80"
 					},
 					{
-						"url": "http://10.42.0.3:80"
+						"url": "http://10.42.0.2:80"
 					}
 				],
 				"strategy": "wrr",
@@ -505,18 +686,18 @@
 				"default-test-route-6b204d94623b3df4370c@kubernetescrd"
 			],
 			"serverStatus": {
-				"http://10.42.0.3:80": "UP",
-				"http://10.42.0.9:80": "UP"
+				"http://10.42.0.2:80": "UP",
+				"http://10.42.0.5:80": "UP"
 			}
 		},
 		"default-test2-route-23c7f4c450289ee29016@kubernetescrd": {
 			"loadBalancer": {
 				"servers": [
 					{
-						"url": "http://10.42.0.9:80"
+						"url": "http://10.42.0.5:80"
 					},
 					{
-						"url": "http://10.42.0.3:80"
+						"url": "http://10.42.0.2:80"
 					}
 				],
 				"strategy": "wrr",
@@ -558,18 +739,18 @@
 				"default-test2-route-23c7f4c450289ee29016@kubernetescrd"
 			],
 			"serverStatus": {
-				"http://10.42.0.3:80": "UP",
-				"http://10.42.0.9:80": "UP"
+				"http://10.42.0.2:80": "UP",
+				"http://10.42.0.5:80": "UP"
 			}
 		},
 		"default-testst-route-60ad45fcb5fc1f5f3629@kubernetescrd": {
 			"loadBalancer": {
 				"servers": [
 					{
-						"url": "http://10.42.0.9:80"
+						"url": "http://10.42.0.5:80"
 					},
 					{
-						"url": "http://10.42.0.3:80"
+						"url": "http://10.42.0.2:80"
 					}
 				],
 				"strategy": "wrr",
@@ -612,18 +793,18 @@
 				"default-testst-route-60ad45fcb5fc1f5f3629@kubernetescrd"
 			],
 			"serverStatus": {
-				"http://10.42.0.3:80": "UP",
-				"http://10.42.0.9:80": "UP"
+				"http://10.42.0.2:80": "UP",
+				"http://10.42.0.5:80": "UP"
 			}
 		},
 		"default-whoami-80@kubernetescrd": {
 			"loadBalancer": {
 				"servers": [
 					{
-						"url": "http://10.42.0.9:80"
+						"url": "http://10.42.0.5:80"
 					},
 					{
-						"url": "http://10.42.0.3:80"
+						"url": "http://10.42.0.2:80"
 					}
 				],
 				"strategy": "wrr",
@@ -702,8 +883,8 @@
 			},
 			"status": "enabled",
 			"serverStatus": {
-				"http://10.42.0.3:80": "UP",
-				"http://10.42.0.9:80": "UP"
+				"http://10.42.0.2:80": "UP",
+				"http://10.42.0.5:80": "UP"
 			}
 		},
 		"default-wrr1@kubernetescrd": {
@@ -866,10 +1047,10 @@
 			"loadBalancer": {
 				"servers": [
 					{
-						"address": "10.42.0.8:8080"
+						"address": "10.42.0.7:8080"
 					},
 					{
-						"address": "10.42.0.7:8080"
+						"address": "10.42.0.4:8080"
 					}
 				]
 			},
@@ -903,8 +1084,8 @@
 			},
 			"status": "enabled",
 			"serverStatus": {
-				"10.42.0.7:8080": "UP",
-				"10.42.0.8:8080": "UP"
+				"10.42.0.4:8080": "UP",
+				"10.42.0.7:8080": "UP"
 			}
 		},
 		"default-test3.route-673acf455cb2dab0b43a@kubernetescrd": {
@@ -1023,10 +1204,10 @@
 			"loadBalancer": {
 				"servers": [
 					{
-						"address": "10.42.0.10:8090"
+						"address": "10.42.0.3:8090"
 					},
 					{
-						"address": "10.42.0.5:8090"
+						"address": "10.42.0.6:8090"
 					}
 				]
 			},
