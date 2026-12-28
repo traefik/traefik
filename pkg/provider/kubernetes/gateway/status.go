@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"github.com/rs/zerolog/log"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ktypes "k8s.io/apimachinery/pkg/types"
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
 )
@@ -105,6 +106,16 @@ func (r *StatusReport) RecordGatewayStatus(gateway ktypes.NamespacedName, status
 
 func (r *StatusReport) RecordListenerSetStatus(listenerSet ktypes.NamespacedName, status gatev1.ListenerSetStatus) {
 	r.listenerSets[listenerSet] = status
+}
+
+// When the last parent is refused there is no replacement status to trigger the merge.
+func (r *StatusReport) clearRefusedRouteParents(routes map[ktypes.NamespacedName]gatev1.RouteStatus, route metav1.Object, parents []gatev1.RouteParentStatus) {
+	for _, parent := range parents {
+		if isRefusedListenerSetParent(route.GetNamespace(), parent, r.gatewayListeners) {
+			routes[ktypes.NamespacedName{Namespace: route.GetNamespace(), Name: route.GetName()}] = gatev1.RouteStatus{}
+			return
+		}
+	}
 }
 
 func (r *StatusReport) RecordHTTPRouteStatus(route ktypes.NamespacedName, status gatev1.RouteParentStatus) {

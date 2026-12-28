@@ -35,6 +35,7 @@ func (p *Provider) loadHTTPRoute(ctx context.Context, gateways []gatewayWithList
 
 	routeParentRefs := matchingGatewayListenersForParentRef(gateways, route.Namespace, route.Spec.ParentRefs)
 	if len(routeParentRefs) == 0 {
+		statusReport.clearRefusedRouteParents(statusReport.httpRoutes, route, route.Status.Parents)
 		return
 	}
 
