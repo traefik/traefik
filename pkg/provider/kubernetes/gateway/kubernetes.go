@@ -492,6 +492,12 @@ func (p *Provider) BuildConfiguration(ctx context.Context) (*dynamic.Configurati
 
 	p.loadTCPRoutes(ctx, gatewaysWithListeners, conf, statusReport)
 
+	policies, err := p.k8sClient.ListBackendTLSPolicies()
+	if err != nil {
+		log.Ctx(ctx).Error().Err(err).Msg("Unable to list BackendTLSPolicies")
+	}
+	statusReport.RecordUnreferencedBackendTLSPolicies(policies)
+
 	// A listener with no route attached gives a parent router with no child,
 	// which the router manager reports in error as it has no service either.
 	dropChildlessListenerRouters(conf, listenerRouters)

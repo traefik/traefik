@@ -97,6 +97,49 @@ func TestWatchAll_clusterTrustBundleChecksError(t *testing.T) {
 	}
 }
 
+func TestClient_ListBackendTLSPolicies(t *testing.T) {
+	testCases := []struct {
+		desc       string
+		namespaces []string
+		want       []string
+	}{
+		{
+			desc: "all namespaces",
+			want: []string{"default", "bar", "foo"},
+		},
+		{
+			desc:       "only watched namespaces",
+			namespaces: []string{"default", "bar"},
+			want:       []string{"default", "bar"},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			gwClient := newGatewaySimpleClientSet(t,
+				&gatev1.BackendTLSPolicy{Namespace: "default", Name: "policy-1"},
+				&gatev1.BackendTLSPolicy{Namespace: "bar", Name: "policy-1"},
+				&gatev1.BackendTLSPolicy{Namespace: "foo", Name: "policy-1"},
+			)
+			client := NewClient(&Provider{}, kubefake.NewClientset(), gwClient)
+			_, err := client.WatchAll(t.Context(), test.namespaces, t.Context().Done())
+			require.NoError(t, err)
+
+			policies, err := client.ListBackendTLSPolicies()
+			require.NoError(t, err)
+
+			var namespaces []string
+			for _, policy := range policies {
+				namespaces = append(namespaces, policy.Namespace)
+			}
+
+			assert.ElementsMatch(t, test.want, namespaces)
+		})
+	}
+}
+
 func Test_newWatchErrorHandler(t *testing.T) {
 	testCases := []struct {
 		desc        string
@@ -542,6 +585,100 @@ func Test_listenerSetStatusEqual(t *testing.T) {
 			result := listenerSetStatusEqual(test.statusA, test.statusB)
 
 			assert.Equal(t, test.expected, result)
+		})
+	}
+}
+
+func Test_mergePolicyAncestorStatuses(t *testing.T) {
+	gateways := []gatewayWithListeners{
+		{
+			gateway: &gatev1.Gateway{Namespace: "apps", Name: "my-gateway"},
+			listeners: []gatewayListener{{
+				ListenerSet: &gatev1.ListenerSet{Namespace: "apps", Name: "my-gateway"},
+			}},
+		},
+		{gateway: &gatev1.Gateway{Namespace: "infra", Name: "other-gateway"}},
+	}
+
+	managed := gatev1.PolicyAncestorStatus{
+		ControllerName: controllerName,
+		AncestorRef:    gatev1.ParentReference{Name: "my-gateway", SectionName: new(gatev1.SectionName("web"))},
+	}
+	crossNamespace := gatev1.PolicyAncestorStatus{
+		ControllerName: controllerName,
+		AncestorRef: gatev1.ParentReference{
+			Group:     new(gatev1.Group(groupGateway)),
+			Kind:      new(gatev1.Kind(kindGateway)),
+			Namespace: new(gatev1.Namespace("infra")),
+			Name:      "other-gateway",
+		},
+	}
+	otherSection := managed
+	otherSection.AncestorRef.SectionName = new(gatev1.SectionName("websecure"))
+	otherController := managed
+	otherController.ControllerName = "example.com/other-controller"
+	otherInstance := managed
+	otherInstance.AncestorRef.Namespace = new(gatev1.Namespace("other"))
+	otherGroup := managed
+	otherGroup.AncestorRef.Group = new(gatev1.Group("example.com"))
+	emptyGroup := managed
+	emptyGroup.AncestorRef.Group = new(gatev1.Group(""))
+	customKind := managed
+	customKind.AncestorRef.Kind = new(gatev1.Kind("Custom"))
+	listenerSet := managed
+	listenerSet.AncestorRef.Kind = new(gatev1.Kind(kindListenerSet))
+
+	testCases := []struct {
+		desc    string
+		current []gatev1.PolicyAncestorStatus
+		desired []gatev1.PolicyAncestorStatus
+		want    []gatev1.PolicyAncestorStatus
+	}{
+		{
+			desc:    "clears the last Gateway ancestor with default group, kind and namespace",
+			current: []gatev1.PolicyAncestorStatus{managed},
+			want:    []gatev1.PolicyAncestorStatus{},
+		},
+		{
+			desc:    "clears a cross-namespace Gateway with explicit Gateway API group and kind",
+			current: []gatev1.PolicyAncestorStatus{crossNamespace},
+			want:    []gatev1.PolicyAncestorStatus{},
+		},
+		{
+			desc:    "keeps ancestors in the core and other non-Gateway API groups",
+			current: []gatev1.PolicyAncestorStatus{emptyGroup, otherGroup},
+			want:    []gatev1.PolicyAncestorStatus{emptyGroup, otherGroup},
+		},
+		{
+			desc:    "keeps a custom kind and an attached ListenerSet with the same name as a managed Gateway",
+			current: []gatev1.PolicyAncestorStatus{customKind, listenerSet},
+			want:    []gatev1.PolicyAncestorStatus{customKind, listenerSet},
+		},
+		{
+			desc:    "keeps other controllers and other Traefik instances",
+			current: []gatev1.PolicyAncestorStatus{otherController, managed, otherInstance},
+			want:    []gatev1.PolicyAncestorStatus{otherController, otherInstance},
+		},
+		{
+			desc:    "keeps the active Gateway and drops the stale Gateway",
+			current: []gatev1.PolicyAncestorStatus{managed, crossNamespace, otherInstance},
+			desired: []gatev1.PolicyAncestorStatus{crossNamespace},
+			want:    []gatev1.PolicyAncestorStatus{crossNamespace, otherInstance},
+		},
+		{
+			desc:    "keeps the active listener and drops the stale listener on the same Gateway",
+			current: []gatev1.PolicyAncestorStatus{managed, otherSection},
+			desired: []gatev1.PolicyAncestorStatus{managed},
+			want:    []gatev1.PolicyAncestorStatus{managed},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			got := mergePolicyAncestorStatuses("apps", test.current, test.desired, gateways)
+			assert.Equal(t, test.want, got)
 		})
 	}
 }

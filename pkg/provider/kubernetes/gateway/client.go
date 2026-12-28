@@ -383,6 +383,20 @@ func (c *Client) ListEndpointSlicesForService(namespace, serviceName string) ([]
 	)
 }
 
+func (c *Client) ListBackendTLSPolicies() ([]*gatev1.BackendTLSPolicy, error) {
+	var policies []*gatev1.BackendTLSPolicy
+	for namespace, factory := range c.factoriesGateway {
+		items, err := factory.Gateway().V1().BackendTLSPolicies().Lister().BackendTLSPolicies(namespace).List(labels.Everything())
+		if err != nil {
+			return nil, fmt.Errorf("listing BackendTLSPolicies in namespace %q: %w", namespace, err)
+		}
+
+		policies = append(policies, items...)
+	}
+
+	return policies, nil
+}
+
 // ListBackendTLSPoliciesForService returns the BackendTLSPolicy for the given service name in the given namespace.
 func (c *Client) ListBackendTLSPoliciesForService(namespace, serviceName string) ([]*gatev1.BackendTLSPolicy, error) {
 	if !c.isWatchedNamespace(namespace) {
@@ -664,7 +678,7 @@ func (c *Client) UpdateTLSRouteStatus(ctx context.Context, route ktypes.Namespac
 	return nil
 }
 
-func (c *Client) UpdateBackendTLSPolicyStatus(ctx context.Context, policy ktypes.NamespacedName, status gatev1.PolicyStatus) error {
+func (c *Client) UpdateBackendTLSPolicyStatus(ctx context.Context, policy ktypes.NamespacedName, gateways []gatewayWithListeners, status gatev1.PolicyStatus) error {
 	if !c.isWatchedNamespace(policy.Namespace) {
 		return fmt.Errorf("updating BackendTLSPolicy status %s/%s: namespace is not within watched namespaces", policy.Namespace, policy.Name)
 	}
@@ -677,16 +691,7 @@ func (c *Client) UpdateBackendTLSPolicyStatus(ctx context.Context, policy ktypes
 			return err
 		}
 
-		ancestorStatuses := make([]gatev1.PolicyAncestorStatus, len(status.Ancestors))
-		copy(ancestorStatuses, status.Ancestors)
-
-		for _, ancestorStatus := range currentPolicy.Status.Ancestors {
-			// Keep statuses added by other gateway controllers.
-			if ancestorStatus.ControllerName != controllerName {
-				ancestorStatuses = append(ancestorStatuses, ancestorStatus)
-				continue
-			}
-		}
+		ancestorStatuses := mergePolicyAncestorStatuses(policy.Namespace, currentPolicy.Status.Ancestors, status.Ancestors, gateways)
 
 		if len(ancestorStatuses) > 16 {
 			return fmt.Errorf("failed to update BackendTLSPolicy %s/%s status: PolicyAncestor statuses count exceeds 16", policy.Namespace, policy.Name)
@@ -959,6 +964,34 @@ func mergeRouteParentStatuses(routeNamespace string, currentParents, desiredPare
 	}
 
 	return parentStatuses
+}
+
+func mergePolicyAncestorStatuses(policyNamespace string, currentAncestors, desiredAncestors []gatev1.PolicyAncestorStatus, gateways []gatewayWithListeners) []gatev1.PolicyAncestorStatus {
+	// The Gateway API requires an array even when the last ancestor is removed.
+	ancestorStatuses := make([]gatev1.PolicyAncestorStatus, len(desiredAncestors))
+	copy(ancestorStatuses, desiredAncestors)
+
+	for _, currentAncestor := range currentAncestors {
+		ref := currentAncestor.AncestorRef
+		if currentAncestor.ControllerName != controllerName ||
+			ptr.Deref(ref.Group, groupGateway) != groupGateway ||
+			ptr.Deref(ref.Kind, kindGateway) != kindGateway {
+			ancestorStatuses = append(ancestorStatuses, currentAncestor)
+			continue
+		}
+
+		// Other Traefik instances can manage different Gateways with the same controller name.
+		owner := listenerOwner{
+			Kind:      kindGateway,
+			Namespace: string(ptr.Deref(ref.Namespace, gatev1.Namespace(policyNamespace))),
+			Name:      string(ref.Name),
+		}
+		if gatewayForOwner(gateways, owner) == nil {
+			ancestorStatuses = append(ancestorStatuses, currentAncestor)
+		}
+	}
+
+	return ancestorStatuses
 }
 
 // gatewayConditionTypes and listenerConditionTypes are the condition types Traefik writes,
