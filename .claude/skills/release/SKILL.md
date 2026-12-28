@@ -82,14 +82,20 @@ In `docs/content/migrate/`, keep the `raw.githubusercontent.com/traefik/traefik/
 each one belongs to the section of the release that introduced the CRD change, and must keep pointing to that minor's manifest
 (e.g. the `## v3.7.8` section says "manifest for v3.7").
 
-The URLs are not only in `docs/`: they are also in Go sources (`cmd/`, `pkg/cli/`, `pkg/config/dynamic/`, the CRD types and their generated applyconfiguration),
-and in `integration/fixtures/k8s/01-traefik-crd.yml`.
+The URLs are not only in `docs/`: they are also in Go sources (`cmd/`, `pkg/cli/`, `pkg/config/dynamic/`, and the CRD types).
 Bumping only `docs/` leaves the generated CRD definitions out of sync with the Go types.
+
+Do not hand-edit generated files. Exclude `pkg/provider/kubernetes/crd/generated/`, the generated `traefik.io_*.yaml` and `kubernetes-crd-definition-v1.yml` manifests, and `integration/fixtures/k8s/01-traefik-crd.yml` from the replacement; `make generate-crd` regenerates them from the updated CRD types.
 
 Use a literal string replacement on the listed files (no regex `sed`, where `.` matches any character):
 
 ```bash
-git grep -l -E "traefik/${OLD_MINOR//./\\.}/|traefik:${OLD_MINOR//./\\.}" -- . ':!CHANGELOG.md' ':!docs/dist/' > /tmp/bump-files.txt
+git grep -l -E "traefik/${OLD_MINOR//./\\.}/|traefik:${OLD_MINOR//./\\.}" -- . \
+  ':!CHANGELOG.md' ':!docs/dist/' \
+  ':!pkg/provider/kubernetes/crd/generated/' \
+  ':!docs/content/reference/dynamic-configuration/traefik.io_*.yaml' \
+  ':!docs/content/reference/dynamic-configuration/kubernetes-crd-definition-v1.yml' \
+  ':!integration/fixtures/k8s/01-traefik-crd.yml' > /tmp/bump-files.txt
 python3 - "${OLD_MINOR}" "${NEW_MINOR}" /tmp/bump-files.txt <<'EOF'
 import sys
 old, new, files = sys.argv[1:]
@@ -121,12 +127,11 @@ The URLs to older minors in `docs/content/migrate/` belong to historical section
 
 Build the changed Go packages (`go build ./cmd/... ./pkg/...`).
 
-The bump edits generated files (CRD definitions, applyconfiguration) by hand.
-Run the generators the `validate-generate` CI job runs, and check that they produce no diff:
+Regenerate the CRD client code, CRD definitions, and integration fixture from the updated source types with the generators the `validate-generate` CI job runs:
 
 ```bash
-make generate && git diff --exit-code
-make generate-crd && git diff --exit-code
+make generate
+make generate-crd
 ```
 
 On macOS, the last step of `script/code-gen.sh` (`sed -i '1{/^---$/d;}'`) only works with GNU sed:
