@@ -120,23 +120,24 @@ func (h *HTTPConfig) SetDefaults() {
 
 // EncodedCharacters configures which encoded characters are allowed in the request path.
 type EncodedCharacters struct {
-	AllowEncodedSlash         bool `description:"Defines whether requests with encoded slash characters in the path are allowed." json:"allowEncodedSlash,omitempty" toml:"allowEncodedSlash,omitempty" yaml:"allowEncodedSlash,omitempty" export:"true"`
-	AllowEncodedBackSlash     bool `description:"Defines whether requests with encoded back slash characters in the path are allowed." json:"allowEncodedBackSlash,omitempty" toml:"allowEncodedBackSlash,omitempty" yaml:"allowEncodedBackSlash,omitempty" export:"true"`
-	AllowEncodedNullCharacter bool `description:"Defines whether requests with encoded null characters in the path are allowed." json:"allowEncodedNullCharacter,omitempty" toml:"allowEncodedNullCharacter,omitempty" yaml:"allowEncodedNullCharacter,omitempty" export:"true"`
-	AllowEncodedSemicolon     bool `description:"Defines whether requests with encoded semicolon characters in the path are allowed." json:"allowEncodedSemicolon,omitempty" toml:"allowEncodedSemicolon,omitempty" yaml:"allowEncodedSemicolon,omitempty" export:"true"`
-	AllowEncodedPercent       bool `description:"Defines whether requests with encoded percent characters in the path are allowed." json:"allowEncodedPercent,omitempty" toml:"allowEncodedPercent,omitempty" yaml:"allowEncodedPercent,omitempty" export:"true"`
-	AllowEncodedQuestionMark  bool `description:"Defines whether requests with encoded question mark characters in the path are allowed." json:"allowEncodedQuestionMark,omitempty" toml:"allowEncodedQuestionMark,omitempty" yaml:"allowEncodedQuestionMark,omitempty" export:"true"`
-	AllowEncodedHash          bool `description:"Defines whether requests with encoded hash characters in the path are allowed." json:"allowEncodedHash,omitempty" toml:"allowEncodedHash,omitempty" yaml:"allowEncodedHash,omitempty" export:"true"`
+	DenyByDefault             bool  `description:"Defines whether the encoded characters whose option is not set are rejected, instead of allowed." json:"denyByDefault,omitempty" toml:"denyByDefault,omitempty" yaml:"denyByDefault,omitempty" export:"true"`
+	AllowEncodedSlash         *bool `description:"Defines whether requests with encoded slash characters in the path are allowed (when not set: allowed, unless denyByDefault is enabled)." json:"allowEncodedSlash,omitempty" toml:"allowEncodedSlash,omitempty" yaml:"allowEncodedSlash,omitempty" export:"true"`
+	AllowEncodedBackSlash     *bool `description:"Defines whether requests with encoded back slash characters in the path are allowed (when not set: allowed, unless denyByDefault is enabled)." json:"allowEncodedBackSlash,omitempty" toml:"allowEncodedBackSlash,omitempty" yaml:"allowEncodedBackSlash,omitempty" export:"true"`
+	AllowEncodedNullCharacter *bool `description:"Defines whether requests with encoded null characters in the path are allowed (when not set: allowed, unless denyByDefault is enabled)." json:"allowEncodedNullCharacter,omitempty" toml:"allowEncodedNullCharacter,omitempty" yaml:"allowEncodedNullCharacter,omitempty" export:"true"`
+	AllowEncodedSemicolon     *bool `description:"Defines whether requests with encoded semicolon characters in the path are allowed (when not set: allowed, unless denyByDefault is enabled)." json:"allowEncodedSemicolon,omitempty" toml:"allowEncodedSemicolon,omitempty" yaml:"allowEncodedSemicolon,omitempty" export:"true"`
+	AllowEncodedPercent       *bool `description:"Defines whether requests with encoded percent characters in the path are allowed (when not set: allowed, unless denyByDefault is enabled)." json:"allowEncodedPercent,omitempty" toml:"allowEncodedPercent,omitempty" yaml:"allowEncodedPercent,omitempty" export:"true"`
+	AllowEncodedQuestionMark  *bool `description:"Defines whether requests with encoded question mark characters in the path are allowed (when not set: allowed, unless denyByDefault is enabled)." json:"allowEncodedQuestionMark,omitempty" toml:"allowEncodedQuestionMark,omitempty" yaml:"allowEncodedQuestionMark,omitempty" export:"true"`
+	AllowEncodedHash          *bool `description:"Defines whether requests with encoded hash characters in the path are allowed (when not set: allowed, unless denyByDefault is enabled)." json:"allowEncodedHash,omitempty" toml:"allowEncodedHash,omitempty" yaml:"allowEncodedHash,omitempty" export:"true"`
 }
 
-func (ec *EncodedCharacters) SetDefaults() {
-	ec.AllowEncodedSlash = true
-	ec.AllowEncodedBackSlash = true
-	ec.AllowEncodedNullCharacter = true
-	ec.AllowEncodedSemicolon = true
-	ec.AllowEncodedPercent = true
-	ec.AllowEncodedQuestionMark = true
-	ec.AllowEncodedHash = true
+// Allows reports whether an encoded character is allowed, given its option:
+// as set, or else according to DenyByDefault.
+func (ec *EncodedCharacters) Allows(option *bool) bool {
+	if option != nil {
+		return *option
+	}
+
+	return !ec.DenyByDefault
 }
 
 // HTTP2Config is the HTTP2 configuration of an entry point.

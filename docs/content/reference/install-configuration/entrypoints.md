@@ -98,6 +98,7 @@ additionalArguments:
 | <a id="opt-http-redirections-entryPoint-permanent" href="#opt-http-redirections-entryPoint-permanent" title="#opt-http-redirections-entryPoint-permanent">`http.redirections.`<br />`entryPoint.permanent`</a> | Enable permanent redirecting of all incoming requests on an entry point to another one changing the scheme. <br /> The target element, it can be an entry point name (ex: `websecure`), or a port (`:443`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | true                                                               | No       |
 | <a id="opt-http-redirections-entryPoint-priority" href="#opt-http-redirections-entryPoint-priority" title="#opt-http-redirections-entryPoint-priority">`http.redirections.`<br />`entryPoint.priority`</a> | Default priority applied to the routers attached to the `entryPoint`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | MaxInt-1 (`2147483646` on 32-bit, `9223372036854775806` on 64-bit) | No       |
 | <a id="opt-http-encodedCharacters" href="#opt-http-encodedCharacters" title="#opt-http-encodedCharacters">`http.encodedCharacters`</a> | Defines which encoded characters are allowed in the request path. More information [here](#encoded-characters).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | false                                                              | No       |
+| <a id="opt-http-encodedCharacters-denyByDefault" href="#opt-http-encodedCharacters-denyByDefault" title="#opt-http-encodedCharacters-denyByDefault">`http.encodedCharacters.`<br />`denyByDefault`</a> | Defines whether the encoded characters whose option is not set are rejected, instead of allowed. More information [here](#encoded-characters).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | false                                                              | No       |
 | <a id="opt-http-encodedCharacters-allowEncodedSlash" href="#opt-http-encodedCharacters-allowEncodedSlash" title="#opt-http-encodedCharacters-allowEncodedSlash">`http.encodedCharacters.`<br />`allowEncodedSlash`</a> | Defines whether requests with encoded slash characters in the path are allowed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | true                                                               | No       |
 | <a id="opt-http-encodedCharacters-allowEncodedBackSlash" href="#opt-http-encodedCharacters-allowEncodedBackSlash" title="#opt-http-encodedCharacters-allowEncodedBackSlash">`http.encodedCharacters.`<br />`allowEncodedBackSlash`</a> | Defines whether requests with encoded back slash characters in the path are allowed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | true                                                               | No       |
 | <a id="opt-http-encodedCharacters-allowEncodedNullCharacter" href="#opt-http-encodedCharacters-allowEncodedNullCharacter" title="#opt-http-encodedCharacters-allowEncodedNullCharacter">`http.encodedCharacters.`<br />`allowEncodedNullCharacter`</a> | Defines whether requests with encoded null characters in the path are allowed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | true                                                               | No       |
@@ -370,6 +371,40 @@ Here is the list of the encoded characters that are allowed by default:
 | <a id="opt-25" href="#opt-25" title="#opt-25">`%25`</a> | `%` (percent)           |
 | <a id="opt-3f-or-3F" href="#opt-3f-or-3F" title="#opt-3f-or-3F">`%3f` or `%3F`</a> | `?` (question mark)     |
 | <a id="opt-23" href="#opt-23" title="#opt-23">`%23`</a> | `#` (hash)              |
+
+Each of them has its own option, which can be set to `false` to reject it.
+
+To reject all of them but the ones you need, set `denyByDefault` to `true`:
+the encoded characters whose option is not set are then rejected,
+including the ones a later version may add.
+
+```yaml tab="File (YAML)"
+## Static configuration
+entryPoints:
+  websecure:
+    address: ":443"
+    http:
+      encodedCharacters:
+        denyByDefault: true
+        allowEncodedSlash: true
+```
+
+```toml tab="File (TOML)"
+## Static configuration
+[entryPoints.websecure]
+  address = ":443"
+
+  [entryPoints.websecure.http.encodedCharacters]
+    denyByDefault = true
+    allowEncodedSlash = true
+```
+
+```bash tab="CLI"
+## Static configuration
+--entryPoints.websecure.address=:443
+--entryPoints.websecure.http.encodedCharacters.denyByDefault=true
+--entryPoints.websecure.http.encodedCharacters.allowEncodedSlash=true
+```
 
 
 ### Forwarded Headers

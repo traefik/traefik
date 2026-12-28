@@ -252,13 +252,13 @@ func (i *Provider) entryPointModels(cfg *dynamic.Configuration) {
 
 		if ep.HTTP.EncodedCharacters != nil {
 			httpModel.DeniedEncodedPathCharacters = &dynamic.RouterDeniedEncodedPathCharacters{
-				AllowEncodedSlash:         ep.HTTP.EncodedCharacters.AllowEncodedSlash,
-				AllowEncodedBackSlash:     ep.HTTP.EncodedCharacters.AllowEncodedBackSlash,
-				AllowEncodedPercent:       ep.HTTP.EncodedCharacters.AllowEncodedPercent,
-				AllowEncodedQuestionMark:  ep.HTTP.EncodedCharacters.AllowEncodedQuestionMark,
-				AllowEncodedSemicolon:     ep.HTTP.EncodedCharacters.AllowEncodedSemicolon,
-				AllowEncodedHash:          ep.HTTP.EncodedCharacters.AllowEncodedHash,
-				AllowEncodedNullCharacter: ep.HTTP.EncodedCharacters.AllowEncodedNullCharacter,
+				AllowEncodedSlash:         ep.HTTP.EncodedCharacters.Allows(ep.HTTP.EncodedCharacters.AllowEncodedSlash),
+				AllowEncodedBackSlash:     ep.HTTP.EncodedCharacters.Allows(ep.HTTP.EncodedCharacters.AllowEncodedBackSlash),
+				AllowEncodedPercent:       ep.HTTP.EncodedCharacters.Allows(ep.HTTP.EncodedCharacters.AllowEncodedPercent),
+				AllowEncodedQuestionMark:  ep.HTTP.EncodedCharacters.Allows(ep.HTTP.EncodedCharacters.AllowEncodedQuestionMark),
+				AllowEncodedSemicolon:     ep.HTTP.EncodedCharacters.Allows(ep.HTTP.EncodedCharacters.AllowEncodedSemicolon),
+				AllowEncodedHash:          ep.HTTP.EncodedCharacters.Allows(ep.HTTP.EncodedCharacters.AllowEncodedHash),
+				AllowEncodedNullCharacter: ep.HTTP.EncodedCharacters.Allows(ep.HTTP.EncodedCharacters.AllowEncodedNullCharacter),
 			}
 		}
 
