@@ -1272,6 +1272,57 @@ func Test_applyModel(t *testing.T) {
 	}
 }
 
+func Test_applyModel_tlsOptionsPerRouter(t *testing.T) {
+	cfg := dynamic.Configuration{
+		HTTP: &dynamic.HTTPConfiguration{
+			Routers: map[string]*dynamic.Router{
+				"foo@file": {EntryPoints: []string{"websecure"}, Rule: "Host(`foo.com`)"},
+				"bar@http": {EntryPoints: []string{"websecure"}, Rule: "Host(`bar.com`)"},
+			},
+			Models: map[string]*dynamic.Model{
+				"websecure@internal": {TLS: &dynamic.RouterTLSConfig{Options: "opts"}},
+			},
+		},
+	}
+
+	// The entryPoint options name is resolved with the provider of each router.
+	// With one shared TLS config, the two routers cannot resolve to different names.
+	routers := resolveHTTPTLSOptions(applyModel(cfg).HTTP.Routers, false)
+
+	require.NotNil(t, routers["foo@file"].TLS)
+	require.NotNil(t, routers["bar@http"].TLS)
+	assert.Equal(t, "opts@file", routers["foo@file"].TLS.ResolvedOptions)
+	assert.Equal(t, "opts@http", routers["bar@http"].TLS.ResolvedOptions)
+}
+
+func Test_applyModel_middlewaresPerRouter(t *testing.T) {
+	// The entryPoint middlewares slice may carry spare capacity (config
+	// decoders grow slices by appending), so prepending it to each router
+	// must not let one router overwrite another router's middlewares
+	// through the shared backing array.
+	modelMiddlewares := make([]string, 0, 4)
+	modelMiddlewares = append(modelMiddlewares, "model-mw")
+
+	cfg := dynamic.Configuration{
+		HTTP: &dynamic.HTTPConfiguration{
+			Routers: map[string]*dynamic.Router{
+				"foo@file": {EntryPoints: []string{"websecure"}, Rule: "Host(`foo.com`)", Middlewares: []string{"foo-mw"}},
+				"bar@http": {EntryPoints: []string{"websecure"}, Rule: "Host(`bar.com`)", Middlewares: []string{"bar-mw"}},
+			},
+			Models: map[string]*dynamic.Model{
+				"websecure@internal": {Middlewares: modelMiddlewares},
+			},
+		},
+	}
+
+	routers := applyModel(cfg).HTTP.Routers
+
+	require.NotNil(t, routers["foo@file"])
+	require.NotNil(t, routers["bar@http"])
+	assert.Equal(t, []string{"model-mw", "foo-mw"}, routers["foo@file"].Middlewares)
+	assert.Equal(t, []string{"model-mw", "bar-mw"}, routers["bar@http"].Middlewares)
+}
+
 func Test_resolveHTTPTLSOptions(t *testing.T) {
 	testCases := []struct {
 		desc              string

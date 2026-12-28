@@ -236,7 +236,7 @@ func buildRouterRespondingTimeouts(timeouts traefikv1alpha1.RouterRespondingTime
 	return &result, nil
 }
 
-func makeMiddlewareKeys(ctx context.Context, ingRouteNamespace string, middlewares []traefikv1alpha1.MiddlewareRef, crossProviderNamespaces []string, allowCrossNamespace bool, nb nameBuilder) ([]string, error) {
+func makeMiddlewareKeys(ctx context.Context, ingRouteNamespace string, middlewares []traefikv1alpha1.MiddlewareRef, crossProviderNamespaces *[]string, allowCrossNamespace bool, nb nameBuilder) ([]string, error) {
 	var mds []string
 
 	for _, mi := range middlewares {
@@ -316,7 +316,7 @@ type configBuilder struct {
 	allowEmptyServices           bool
 	nativeLBByDefault            bool
 	disableClusterScopeResources bool
-	crossProviderNamespaces      []string
+	crossProviderNamespaces      *[]string
 	nameBuilder                  nameBuilder
 }
 

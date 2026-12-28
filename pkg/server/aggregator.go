@@ -371,10 +371,15 @@ func applyModel(cfg dynamic.Configuration) dynamic.Configuration {
 					cp.EntryPoints = []string{epName}
 
 					if cp.TLS == nil {
-						cp.TLS = m.TLS
+						// The TLS options resolution writes into the router TLS config.
+						// Each router needs its own copy, or the routers of one entryPoint share one config.
+						cp.TLS = m.TLS.DeepCopy()
 					}
 
-					cp.Middlewares = append(m.Middlewares, cp.Middlewares...)
+					// The entryPoint middlewares must be copied: appending to them
+					// would reuse their backing array, so routers of one entryPoint
+					// would overwrite each other's middlewares.
+					cp.Middlewares = slices.Concat(m.Middlewares, cp.Middlewares)
 
 					if m.DeniedEncodedPathCharacters != nil {
 						// As the denied encoded path characters option is not configurable at the router level,

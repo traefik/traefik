@@ -243,7 +243,7 @@ func (m *Manager) getFailoverServiceHandler(ctx context.Context, serviceName str
 		return nil, fmt.Errorf("child service %v of %v not a healthcheck.StatusUpdater (%T)", config.Service, serviceName, serviceHandler)
 	}
 
-	f, err := failover.New(config)
+	f, err := failover.New(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("error creating failover service %v: %w", serviceName, err)
 	}
@@ -304,7 +304,7 @@ func (m *Manager) getMirrorServiceHandler(ctx context.Context, config *dynamic.M
 		return nil, errors.New("maxBodySize cannot be used with streamBody")
 	}
 
-	handler := mirror.New(serviceHandler, m.routinePool, mirrorBody, maxBodySize, config.StreamBody, config.HealthCheck)
+	handler := mirror.New(ctx, serviceHandler, m.routinePool, mirrorBody, maxBodySize, config.StreamBody, config.HealthCheck)
 
 	for _, mirrorConfig := range config.Mirrors {
 		mirrorHandler, err := m.BuildHTTP(ctx, mirrorConfig.Name)

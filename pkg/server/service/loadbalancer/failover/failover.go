@@ -34,24 +34,27 @@ type Failover struct {
 }
 
 // New creates a new Failover handler.
-func New(config *dynamic.Failover) (*Failover, error) {
+func New(ctx context.Context, config *dynamic.Failover) (*Failover, error) {
 	f := &Failover{wantsHealthCheck: config.HealthCheck != nil}
 
 	if config.Errors != nil {
+		f.maxRequestBodyBytes = dynamic.FailoverErrorsDefaultMaxRequestBodyBytes
+		if config.Errors.MaxRequestBodyBytes != nil {
+			f.maxRequestBodyBytes = *config.Errors.MaxRequestBodyBytes
+		}
+
 		if len(config.Errors.Status) > 0 {
 			httpCodeRanges, err := types.NewHTTPCodeRanges(config.Errors.Status)
 			if err != nil {
 				return nil, fmt.Errorf("creating HTTP code ranges: %w", err)
 			}
 			f.statusCode = httpCodeRanges
-		}
 
-		maxRequestBodyBytes := dynamic.FailoverErrorsDefaultMaxRequestBodyBytes
-		if config.Errors.MaxRequestBodyBytes != nil {
-			maxRequestBodyBytes = *config.Errors.MaxRequestBodyBytes
+			// The request body is only buffered when error status codes are configured.
+			if f.maxRequestBodyBytes < 0 {
+				log.Ctx(ctx).Warn().Msg("errors.maxRequestBodyBytes is set to -1, allowing unlimited request body size which can lead to memory exhaustion. Please set an appropriate limit.")
+			}
 		}
-
-		f.maxRequestBodyBytes = maxRequestBodyBytes
 	}
 
 	return f, nil

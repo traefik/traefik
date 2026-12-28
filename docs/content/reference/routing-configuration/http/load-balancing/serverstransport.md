@@ -119,6 +119,7 @@ labels:
 | <a id="opt-cipherSuites" href="#opt-cipherSuites" title="#opt-cipherSuites">`cipherSuites`</a> | Defines the cipher suites to use when contacting backend servers.                                                                        | []      | No |
 | <a id="opt-minVersion" href="#opt-minVersion" title="#opt-minVersion">`minVersion`</a> | Defines the minimum TLS version to use when contacting backend servers.                                                                  | ""      | No |
 | <a id="opt-maxVersion" href="#opt-maxVersion" title="#opt-maxVersion">`maxVersion`</a> | Defines the maximum TLS version to use when contacting backend servers.                                                                  | ""      | No |
+| <a id="opt-curvePreferences" href="#opt-curvePreferences" title="#opt-curvePreferences">`curvePreferences`</a> | Defines the key exchanges to offer when contacting backend servers, with the same values as the [TLS options `curvePreferences`](../tls/tls-options.md#curve-preferences).<br />It replaces the Go defaults, and the connections to a server that supports none of the listed key exchanges fail.<br />To only allow post-quantum key exchanges, also set `minVersion` to `VersionTLS13`. Otherwise, Traefik logs a warning, including for the default servers transport. |  | No |
 | <a id="opt-maxIdleConnsPerHost" href="#opt-maxIdleConnsPerHost" title="#opt-maxIdleConnsPerHost">`maxIdleConnsPerHost`</a> | Maximum idle (keep-alive) connections to keep per-host. If zero, `DefaultMaxIdleConnsPerHost` (2) is used.                               | 0       | No       |
 | <a id="opt-disableHTTP2" href="#opt-disableHTTP2" title="#opt-disableHTTP2">`disableHTTP2`</a> | Disables HTTP/2 for connections with servers.                                                                                            | false   | No       |
 | <a id="opt-peerCertSANs" href="#opt-peerCertSANs" title="#opt-peerCertSANs">`peerCertSANs`</a> | Defines the SANs (Subject Alternative Names) used to match against SANs during the peer certificate verification.                        | []      | No       |
@@ -131,6 +132,31 @@ labels:
 | <a id="opt-forwardingTimeouts-idleConnTimeout" href="#opt-forwardingTimeouts-idleConnTimeout" title="#opt-forwardingTimeouts-idleConnTimeout">`forwardingTimeouts.idleConnTimeout`</a> | Maximum amount of time an idle (keep-alive) connection will remain idle before closing itself.<br />0 = no timeout                       | 90s     | No       |
 | <a id="opt-forwardingTimeouts-readIdleTimeout" href="#opt-forwardingTimeouts-readIdleTimeout" title="#opt-forwardingTimeouts-readIdleTimeout">`forwardingTimeouts.readIdleTimeout`</a> | Defines the timeout after which a health check using ping frame will be carried out if no frame is received on the HTTP/2 connection.    | 0s      | No       |
 | <a id="opt-forwardingTimeouts-pingTimeout" href="#opt-forwardingTimeouts-pingTimeout" title="#opt-forwardingTimeouts-pingTimeout">`forwardingTimeouts.pingTimeout`</a> | Defines the timeout after which the HTTP/2 connection will be closed if a response to ping is not received.                              | 15s     | No       |
-| <a id="opt-spiffe" href="#opt-spiffe" title="#opt-spiffe">`spiffe`</a> | Defines the SPIFFE configuration. An empty `spiffe` section enables SPIFFE (that allows any SPIFFE ID).                                  |         | No       |
+| <a id="opt-spiffe" href="#opt-spiffe" title="#opt-spiffe">`spiffe`</a> | Defines the SPIFFE configuration. An empty `spiffe` section enables SPIFFE (that allows any SPIFFE ID).<br />It cannot be combined with `serverName`, `insecureSkipVerify`, `rootCAs`, `certificates`, and `peerCertSANs`. |         | No       |
 | <a id="opt-spiffe-ids" href="#opt-spiffe-ids" title="#opt-spiffe-ids">`spiffe.ids`</a> | Defines the allowed SPIFFE IDs.<br />This takes precedence over the SPIFFE TrustDomain.                                                  | []      | No       |
 | <a id="opt-spiffe-trustDomain" href="#opt-spiffe-trustDomain" title="#opt-spiffe-trustDomain">`spiffe.trustDomain`</a> | Defines the SPIFFE trust domain.                                                                                                         | ""      | No       |
+
+## Invalid TLS Options
+
+By default, when the TLS options of a servers transport are invalid, for instance an unknown cipher suite or key exchange,
+Traefik logs an error and uses the default TLS configuration for this servers transport, which ignores all its TLS options.
+
+The [`core.strictHTTPServersTransport`](../../../install-configuration/configuration-options.md#opt-core-stricthttpserverstransport) install configuration option disables this fallback:
+the routers using a service that references the invalid servers transport are in error, and are not built.
+
+```yaml tab="File (YAML)"
+## Install configuration
+core:
+  strictHTTPServersTransport: true
+```
+
+```toml tab="File (TOML)"
+## Install configuration
+[core]
+  strictHTTPServersTransport = true
+```
+
+```bash tab="CLI"
+## Install configuration
+--core.strictHTTPServersTransport=true
+```
