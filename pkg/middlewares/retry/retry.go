@@ -66,6 +66,9 @@ func WrapHandler(next http.Handler) http.Handler {
 				WroteRequest: func(httptrace.WroteRequestInfo) {
 					retryResponseWriter.wroteRequest.Store(true)
 				},
+				GotFirstResponseByte: func() {
+					retryResponseWriter.wroteRequest.Store(true)
+				},
 			}
 			newCtx := httptrace.WithClientTrace(req.Context(), trace)
 			next.ServeHTTP(rw, req.WithContext(newCtx))
