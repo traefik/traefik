@@ -22,7 +22,7 @@ func TestDigestAuthError(t *testing.T) {
 	auth := dynamic.DigestAuth{
 		Users: []string{"test:traefik:a2688e031edb4be6a3797f3882655c05", "test"},
 	}
-	_, err := NewDigest(t.Context(), next, auth, "authName")
+	_, err := NewDigest(t.Context(), next, auth, nil, "authName")
 	assert.EqualError(t, err, "parsing user at index 1: expected user:realm:hash format")
 }
 
@@ -34,7 +34,7 @@ func TestDigestAuthFail(t *testing.T) {
 	auth := dynamic.DigestAuth{
 		Users: []string{"test:traefik:a2688e031edb4be6a3797f3882655c05"},
 	}
-	authMiddleware, err := NewDigest(t.Context(), next, auth, "authName")
+	authMiddleware, err := NewDigest(t.Context(), next, auth, nil, "authName")
 	require.NoError(t, err)
 	assert.NotNil(t, authMiddleware, "this should not be nil")
 
@@ -108,7 +108,7 @@ func TestDigestAuthUsersFromFile(t *testing.T) {
 				fmt.Fprintln(w, "traefik")
 			})
 
-			authenticator, err := NewDigest(t.Context(), next, authenticatorConfiguration, "authName")
+			authenticator, err := NewDigest(t.Context(), next, authenticatorConfiguration, nil, "authName")
 			require.NoError(t, err)
 
 			ts := httptest.NewServer(authenticator)
@@ -163,7 +163,7 @@ func TestDigestAuthUserHeaderCanonical(t *testing.T) {
 		Users:       []string{"test:traefik:a2688e031edb4be6a3797f3882655c05"},
 		HeaderField: "x-user",
 	}
-	m, err := NewDigest(t.Context(), next, auth, "test")
+	m, err := NewDigest(t.Context(), next, auth, nil, "test")
 	require.NoError(t, err)
 
 	srv := httptest.NewServer(m)

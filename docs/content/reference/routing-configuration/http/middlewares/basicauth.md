@@ -79,6 +79,9 @@ Use `htpasswd` to generate the passwords.
 ### users & usersFile
 
 - If both `users` and `usersFile` are provided, they are merged. The values in `users` have precedence over the contents of `usersFile`.
+- Traefik watches `usersFile` and reloads it if modified, without a restart.
+- If the file becomes invalid or is removed, Traefik logs an error and keeps the previous users. If this is not fixed before the next routing configuration change or restart, the routers using the middleware are disabled.
+- To revoke the access of all the users of `usersFile`, empty the file instead of deleting it or remove `usersFile` from the configuration. Only the users declared in `users`, if any, can then log in.
 - Because referencing a file path isn’t feasible on Kubernetes, the `users` & `usersFile` field isn’t used in Kubernetes IngressRoute. Instead, use the `secret` field.
 
 #### Kubernetes Secrets

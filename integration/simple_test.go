@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -450,6 +451,35 @@ func (s *SimpleSuite) TestNoAuthOnPing() {
 	require.NoError(s.T(), err)
 
 	err = try.GetRequest("http://127.0.0.1:8001/ping", 1*time.Second, try.StatusCodeIs(http.StatusOK))
+	require.NoError(s.T(), err)
+}
+
+func (s *SimpleSuite) TestAuthUsersFileReload() {
+	usersFile := filepath.Join(s.T().TempDir(), "users")
+	err := os.WriteFile(usersFile, []byte("test:$apr1$H6uskkkW$IgXLP6ewTrSuBkTrqE8wj/\n"), 0o600)
+	require.NoError(s.T(), err)
+
+	file := s.adaptFile("./fixtures/users_file_auth.toml", struct{ UsersFile string }{UsersFile: usersFile})
+	s.traefikCmd(withConfigFile(file))
+
+	request := func(user string) *http.Request {
+		req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:8000/ping", nil)
+		require.NoError(s.T(), err)
+		req.SetBasicAuth(user, user)
+		return req
+	}
+
+	err = try.Request(request("test"), 5*time.Second, try.StatusCodeIs(http.StatusOK))
+	require.NoError(s.T(), err)
+	err = try.Request(request("test2"), time.Second, try.StatusCodeIs(http.StatusUnauthorized))
+	require.NoError(s.T(), err)
+
+	err = os.WriteFile(usersFile, []byte("test2:$apr1$d9hr9HBB$4HxwgUir3HP4EsggP/QNo0\n"), 0o600)
+	require.NoError(s.T(), err)
+
+	err = try.Request(request("test2"), 5*time.Second, try.StatusCodeIs(http.StatusOK))
+	require.NoError(s.T(), err)
+	err = try.Request(request("test"), time.Second, try.StatusCodeIs(http.StatusUnauthorized))
 	require.NoError(s.T(), err)
 }
 

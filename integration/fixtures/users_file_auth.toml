@@ -1,0 +1,29 @@
+[global]
+  checkNewVersion = false
+  sendAnonymousUsage = false
+
+[log]
+  level = "DEBUG"
+  noColor = true
+
+[entryPoints]
+  [entryPoints.web]
+    address = ":8000"
+
+[ping]
+  manualRouting = true
+
+[providers.file]
+  filename = "{{ .SelfFilename }}"
+
+## dynamic configuration ##
+
+[http.routers]
+  [http.routers.ping]
+    rule = "Path(`/ping`)"
+    middlewares = ["authentication"]
+    service = "ping@internal"
+
+[http.middlewares]
+  [http.middlewares.authentication.basicAuth]
+    usersFile = "{{ .UsersFile }}"

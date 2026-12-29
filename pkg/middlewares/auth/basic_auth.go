@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	goauth "github.com/abbot/go-http-auth"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
@@ -27,21 +28,44 @@ const (
 type basicAuth struct {
 	next         http.Handler
 	auth         *goauth.BasicAuth
-	users        map[string]string
+	users        atomic.Pointer[basicUsers]
 	headerField  string
 	removeHeader bool
 	name         string
 
-	notFoundSecret    string
 	checkSecret       func(password, secret string) bool
 	singleflightGroup *singleflight.Group
 }
 
-// NewBasic creates a basicAuth middleware.
-func NewBasic(ctx context.Context, next http.Handler, authConfig dynamic.BasicAuth, name string) (http.Handler, error) {
-	middlewares.GetLogger(ctx, name, typeNameBasic).Debug().Msg("Creating middleware")
+// basicUsers holds the users with the secret derived from them, so that both are always replaced together.
+type basicUsers struct {
+	secrets        map[string]string
+	notFoundSecret string
+}
 
-	users, err := getUsers(authConfig.UsersFile, authConfig.Users, basicUserParser)
+// NewBasic creates a basicAuth middleware.
+// The changes made to the users file are not taken into account when usersWatcher is nil.
+func NewBasic(ctx context.Context, next http.Handler, authConfig dynamic.BasicAuth, usersWatcher *UsersWatcher, name string) (http.Handler, error) {
+	logger := middlewares.GetLogger(ctx, name, typeNameBasic)
+	logger.Debug().Msg("Creating middleware")
+
+	ba := &basicAuth{
+		next:              next,
+		headerField:       authConfig.HeaderField,
+		removeHeader:      authConfig.RemoveHeader,
+		name:              name,
+		checkSecret:       goauth.CheckSecret,
+		singleflightGroup: new(singleflight.Group),
+	}
+
+	loader := &usersLoader{
+		fileName: authConfig.UsersFile,
+		users:    authConfig.Users,
+		parser:   basicUserParser,
+		onUpdate: ba.setUsers,
+	}
+
+	users, err := loader.load()
 	if err != nil {
 		return nil, err
 	}
@@ -50,28 +74,16 @@ func NewBasic(ctx context.Context, next http.Handler, authConfig dynamic.BasicAu
 		return nil, fmt.Errorf("no users found in %s", authConfig.UsersFile)
 	}
 
-	// To prevent timing attacks, we need to compute a hash even if the user is not found.
-	// We assume it to be safe only when the users hashes are all from the same algorithm,
-	// so we can pick the first one as a random hash to compute.
-	notFoundSecret := slices.Collect(maps.Values(users))[0]
-
-	ba := &basicAuth{
-		next:              next,
-		users:             users,
-		headerField:       authConfig.HeaderField,
-		removeHeader:      authConfig.RemoveHeader,
-		name:              name,
-		notFoundSecret:    notFoundSecret,
-		checkSecret:       goauth.CheckSecret,
-		singleflightGroup: new(singleflight.Group),
-	}
+	ba.setUsers(users)
 
 	realm := defaultRealm
 	if len(authConfig.Realm) > 0 {
 		realm = authConfig.Realm
 	}
 
-	ba.auth = &goauth.BasicAuth{Realm: realm, Secrets: ba.secretBasic}
+	ba.auth = &goauth.BasicAuth{Realm: realm}
+
+	loader.watch(ctx, logger, usersWatcher)
 
 	return ba, nil
 }
@@ -120,12 +132,27 @@ func (b *basicAuth) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	b.next.ServeHTTP(rw, req)
 }
 
+func (b *basicAuth) setUsers(users map[string]string) {
+	// To prevent timing attacks, we need to compute a hash even if the user is not found.
+	// We assume it to be safe only when the users hashes are all from the same algorithm,
+	// so we can pick the first one as a random hash to compute.
+	// When the users file has been emptied, there is no user left to protect from enumeration.
+	var notFoundSecret string
+	if len(users) > 0 {
+		notFoundSecret = slices.Collect(maps.Values(users))[0]
+	}
+
+	b.users.Store(&basicUsers{secrets: users, notFoundSecret: notFoundSecret})
+}
+
 func (b *basicAuth) checkPassword(user, password string) bool {
-	secret := b.auth.Secrets(user, b.auth.Realm)
+	// The users are loaded only once, as they can be replaced at any time.
+	users := b.users.Load()
+	secret := users.secrets[user]
 
 	match, _, _ := b.singleflightGroup.Do(singleflightKey(user, password), func() (any, error) {
 		if secret == "" {
-			_ = b.checkSecret(password, b.notFoundSecret)
+			_ = b.checkSecret(password, users.notFoundSecret)
 			return false, nil
 		}
 
@@ -141,14 +168,6 @@ func (b *basicAuth) checkPassword(user, password string) bool {
 // on the caller to reject a user containing a colon.
 func singleflightKey(user, password string) string {
 	return strconv.Itoa(len(user)) + ":" + user + ":" + password
-}
-
-func (b *basicAuth) secretBasic(user, _ string) string {
-	if secret, ok := b.users[user]; ok {
-		return secret
-	}
-
-	return ""
 }
 
 func basicUserParser(user string) (string, string, error) {
