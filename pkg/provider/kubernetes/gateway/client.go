@@ -72,14 +72,14 @@ type Client struct {
 // NewClient creates a client that reads the resources from the given clientsets, with the options of the provider.
 func NewClient(provider *Provider, csKube kclientset.Interface, csGateway gateclientset.Interface) *Client {
 	return &Client{
-		csGateway:        csGateway,
-		csKube:           csKube,
-		factoriesGateway: make(map[string]gateinformers.SharedInformerFactory),
-		factoriesKube:       make(map[string]kinformers.SharedInformerFactory),
-		factoriesSecret:     make(map[string]kinformers.SharedInformerFactory),
-		factoriesConfigMap:  make(map[string]kinformers.SharedInformerFactory),
-		gatewayClass:     provider.GatewayClass,
-		labelSelector:    provider.LabelSelector,
+		csGateway:          csGateway,
+		csKube:             csKube,
+		factoriesGateway:   make(map[string]gateinformers.SharedInformerFactory),
+		factoriesKube:      make(map[string]kinformers.SharedInformerFactory),
+		factoriesSecret:    make(map[string]kinformers.SharedInformerFactory),
+		factoriesConfigMap: make(map[string]kinformers.SharedInformerFactory),
+		gatewayClass:       provider.GatewayClass,
+		labelSelector:      provider.LabelSelector,
 	}
 }
 
