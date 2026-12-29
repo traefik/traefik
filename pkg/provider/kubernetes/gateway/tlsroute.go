@@ -43,6 +43,7 @@ func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithList
 
 		routeParentRefs := matchingGatewayListenersForParentRef(gateways, route.Namespace, route.Spec.ParentRefs)
 		if len(routeParentRefs) == 0 {
+			statusReport.clearStaleRouteParents(statusReport.tlsRoutes, route, route.Status.Parents)
 			continue
 		}
 
