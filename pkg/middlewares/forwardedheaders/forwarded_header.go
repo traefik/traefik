@@ -262,21 +262,8 @@ func removeIPv6Zone(clientIP string) string {
 
 // isWebsocketRequest returns whether the specified HTTP request is a websocket handshake request.
 func isWebsocketRequest(req *http.Request) bool {
-	containsHeader := func(name, value string) bool {
-		h := unsafeHeader(req.Header).Get(name)
-		for {
-			before, after, found := strings.Cut(h, ",")
-			if strings.EqualFold(value, strings.TrimSpace(before)) {
-				return true
-			}
-			if !found {
-				return false
-			}
-			h = after
-		}
-	}
-
-	return containsHeader(connection, "upgrade") && containsHeader(upgrade, "websocket")
+	return httpguts.HeaderValuesContainsToken(req.Header[connection], upgrade) &&
+		httpguts.HeaderValuesContainsToken(req.Header[upgrade], "websocket")
 }
 
 func forwardedPort(req *http.Request) string {

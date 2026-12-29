@@ -277,6 +277,17 @@ func TestServeHTTP(t *testing.T) {
 			},
 		},
 		{
+			desc: "xForwardedProto with websocket across multiple Connection header lines and tls",
+			tls:  true,
+			incomingHeaders: map[string][]string{
+				connection: {"keep-alive", "Upgrade"},
+				upgrade:    {"websocket"},
+			},
+			expectedHeaders: map[string]string{
+				XForwardedProto: "wss",
+			},
+		},
+		{
 			desc:             "xForwardedScheme headers with websocket and tls",
 			tls:              true,
 			websocket:        true,
@@ -722,52 +733,64 @@ func TestServeHTTP(t *testing.T) {
 
 func Test_isWebsocketRequest(t *testing.T) {
 	testCases := []struct {
-		desc             string
-		connectionHeader string
-		upgradeHeader    string
-		assert           assert.BoolAssertionFunc
+		desc              string
+		connectionHeaders []string
+		upgradeHeaders    []string
+		assert            assert.BoolAssertionFunc
 	}{
 		{
-			desc:             "connection Header multiple values middle",
-			connectionHeader: "foo,upgrade,bar",
-			upgradeHeader:    "websocket",
-			assert:           assert.True,
+			desc:              "connection Header multiple values middle",
+			connectionHeaders: []string{"foo,upgrade,bar"},
+			upgradeHeaders:    []string{"websocket"},
+			assert:            assert.True,
 		},
 		{
-			desc:             "connection Header multiple values end",
-			connectionHeader: "foo,bar,upgrade",
-			upgradeHeader:    "websocket",
-			assert:           assert.True,
+			desc:              "connection Header multiple values end",
+			connectionHeaders: []string{"foo,bar,upgrade"},
+			upgradeHeaders:    []string{"websocket"},
+			assert:            assert.True,
 		},
 		{
-			desc:             "connection Header multiple values begin",
-			connectionHeader: "upgrade,foo,bar",
-			upgradeHeader:    "websocket",
-			assert:           assert.True,
+			desc:              "connection Header multiple values begin",
+			connectionHeaders: []string{"upgrade,foo,bar"},
+			upgradeHeaders:    []string{"websocket"},
+			assert:            assert.True,
 		},
 		{
-			desc:             "connection Header no upgrade",
-			connectionHeader: "foo,bar",
-			upgradeHeader:    "websocket",
-			assert:           assert.False,
+			desc:              "connection Header across multiple header lines",
+			connectionHeaders: []string{"keep-alive", "Upgrade"},
+			upgradeHeaders:    []string{"websocket"},
+			assert:            assert.True,
 		},
 		{
-			desc:             "connection Header empty",
-			connectionHeader: "",
-			upgradeHeader:    "websocket",
-			assert:           assert.False,
+			desc:              "upgrade Header across multiple header lines",
+			connectionHeaders: []string{"Upgrade"},
+			upgradeHeaders:    []string{"h2c", "WebSocket"},
+			assert:            assert.True,
 		},
 		{
-			desc:             "no header values",
-			connectionHeader: "foo,bar",
-			upgradeHeader:    "foo,bar",
-			assert:           assert.False,
+			desc:              "connection Header no upgrade",
+			connectionHeaders: []string{"foo,bar"},
+			upgradeHeaders:    []string{"websocket"},
+			assert:            assert.False,
 		},
 		{
-			desc:             "upgrade header multiple values",
-			connectionHeader: "upgrade",
-			upgradeHeader:    "foo,bar,websocket",
-			assert:           assert.True,
+			desc:              "connection Header empty",
+			connectionHeaders: []string{""},
+			upgradeHeaders:    []string{"websocket"},
+			assert:            assert.False,
+		},
+		{
+			desc:              "no header values",
+			connectionHeaders: []string{"foo,bar"},
+			upgradeHeaders:    []string{"foo,bar"},
+			assert:            assert.False,
+		},
+		{
+			desc:              "upgrade header multiple values",
+			connectionHeaders: []string{"upgrade"},
+			upgradeHeaders:    []string{"foo,bar,websocket"},
+			assert:            assert.True,
 		},
 	}
 
@@ -777,8 +800,12 @@ func Test_isWebsocketRequest(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodGet, "http://localhost", nil)
 
-			req.Header.Set(connection, test.connectionHeader)
-			req.Header.Set(upgrade, test.upgradeHeader)
+			for _, v := range test.connectionHeaders {
+				req.Header.Add(connection, v)
+			}
+			for _, v := range test.upgradeHeaders {
+				req.Header.Add(upgrade, v)
+			}
 
 			ok := isWebsocketRequest(req)
 
