@@ -51,6 +51,7 @@ Run these checks in order:
 4. **CODENAME**: read `.github/workflows/release.yaml` at `${RANGE_END}`, extract value after `CODENAME:`. If missing: ask "What is the current release codename? (check .github/workflows/release.yaml)"
 5. **GITHUB_TOKEN**: use `$GITHUB_TOKEN` if set, else run `gh auth token`. Export for use in git-cliff.
 6. **Fork remote**: run `git remote -v` and `gh api user --jq .login` to find the remote whose push URL contains the GitHub username. If ambiguous: ask "Which remote is your fork?"
+7. **Third-party attribution**: run `make validate-third-party` in a temporary detached worktree at `${RANGE_END}`, then remove that worktree. Do not validate the current checkout, which may be on another branch. If validation fails, stop before creating the release branch. Run the **Third-party attribution** workflow for `${BRANCH}`, review and merge its PR, then restart this procedure so `${RANGE_END}` includes the regenerated files. Until the workflow is present on the default branch, generate locally with `make refresh-third-party BRANCH=${BRANCH}`, commit the result, and merge it into `${BRANCH}`.
 
 Show summary and ask **"Proceed? (y to continue)"**:
 ```
@@ -209,6 +210,8 @@ git commit -m "Prepare release ${NEW_TAG}"
 ```
 
 ## Step 8 — Push
+
+Run `make validate-third-party` again after the release preparation commit and before pushing. The freshness check uses the commit time, so the upstream-tip check alone cannot validate the new release commit. Stop if it fails.
 
 **Pause 3** — ask: "Ready to push branch ${RELEASE_BRANCH} to ${FORK_REMOTE}. (y to push)"
 

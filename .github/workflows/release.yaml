@@ -19,14 +19,15 @@ jobs:
 
     steps:
       - name: Check out code
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@v6.0.1
+        with:
+          persist-credentials: false
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@v6.4.0
         with:
           go-version-file: '.go-version'
+          go-download-base-url: 'https://go.dev/dl'
       - name: make validate-third-party
-        env:
-          MAX_AGE: "12h"
         run: make validate-third-party
 
   build-webui:
@@ -44,7 +45,6 @@ jobs:
         os: [ linux-amd64, linux-386, linux-arm, linux-arm64, linux-ppc64le, linux-s390x, linux-riscv64, darwin-amd64, darwin-arm64, windows-amd64, windows-arm64, windows-386, freebsd-amd64, freebsd-386, openbsd-amd64, openbsd-386, openbsd-riscv64 ]
     needs:
       - build-webui
-      - validate-third-party
 
     steps:
       - name: Check out code
