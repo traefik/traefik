@@ -53,6 +53,7 @@ type Builder struct {
 	configs        map[string]*runtime.MiddlewareInfo
 	pluginBuilder  PluginsBuilder
 	serviceBuilder serviceBuilder
+	usersWatcher   *auth.UsersWatcher
 }
 
 type serviceBuilder interface {
@@ -62,7 +63,12 @@ type serviceBuilder interface {
 
 // NewBuilder creates a new Builder.
 func NewBuilder(configs map[string]*runtime.MiddlewareInfo, serviceBuilder serviceBuilder, pluginBuilder PluginsBuilder) *Builder {
-	return &Builder{configs: configs, serviceBuilder: serviceBuilder, pluginBuilder: pluginBuilder}
+	return &Builder{
+		configs:        configs,
+		serviceBuilder: serviceBuilder,
+		pluginBuilder:  pluginBuilder,
+		usersWatcher:   auth.NewUsersWatcher(),
+	}
 }
 
 // BuildMiddlewareChain creates a middleware chain.
@@ -129,7 +135,7 @@ func (b *Builder) buildConstructor(ctx context.Context, middlewareName string) (
 			return nil, badConf
 		}
 		middleware = func(next http.Handler) (http.Handler, error) {
-			return auth.NewBasic(ctx, next, *config.BasicAuth, middlewareName)
+			return auth.NewBasic(ctx, next, *config.BasicAuth, b.usersWatcher, middlewareName)
 		}
 	}
 
@@ -215,7 +221,7 @@ func (b *Builder) buildConstructor(ctx context.Context, middlewareName string) (
 			return nil, badConf
 		}
 		middleware = func(next http.Handler) (http.Handler, error) {
-			return auth.NewDigest(ctx, next, *config.DigestAuth, middlewareName)
+			return auth.NewDigest(ctx, next, *config.DigestAuth, b.usersWatcher, middlewareName)
 		}
 	}
 

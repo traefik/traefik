@@ -25,7 +25,7 @@ func TestNewBasicEmpty(t *testing.T) {
 		Users: []string{},
 	}
 
-	_, err := NewBasic(t.Context(), nil, auth, "authName")
+	_, err := NewBasic(t.Context(), nil, auth, nil, "authName")
 	require.Error(t, err)
 }
 
@@ -62,7 +62,7 @@ func TestNewBasicInvalidUser(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := NewBasic(t.Context(), nil, test.auth, "authName")
+			_, err := NewBasic(t.Context(), nil, test.auth, nil, "authName")
 			assert.EqualError(t, err, test.expectedErr)
 		})
 	}
@@ -72,11 +72,11 @@ func TestNewBasicNotFoundSecretIsSet(t *testing.T) {
 	auth := dynamic.BasicAuth{
 		Users: []string{"test:$apr1$H6uskkkW$IgXLP6ewTrSuBkTrqE8wj/"},
 	}
-	middleware, err := NewBasic(t.Context(), nil, auth, "authName")
+	middleware, err := NewBasic(t.Context(), nil, auth, nil, "authName")
 	require.NoError(t, err)
 
 	ba := middleware.(*basicAuth)
-	assert.Equal(t, "$apr1$H6uskkkW$IgXLP6ewTrSuBkTrqE8wj/", ba.notFoundSecret)
+	assert.Equal(t, "$apr1$H6uskkkW$IgXLP6ewTrSuBkTrqE8wj/", ba.users.Load().notFoundSecret)
 }
 
 func TestBasicAuthFail(t *testing.T) {
@@ -87,13 +87,13 @@ func TestBasicAuthFail(t *testing.T) {
 	auth := dynamic.BasicAuth{
 		Users: []string{"test"},
 	}
-	_, err := NewBasic(t.Context(), next, auth, "authName")
+	_, err := NewBasic(t.Context(), next, auth, nil, "authName")
 	require.Error(t, err)
 
 	auth2 := dynamic.BasicAuth{
 		Users: []string{"test:test"},
 	}
-	authMiddleware, err := NewBasic(t.Context(), next, auth2, "authTest")
+	authMiddleware, err := NewBasic(t.Context(), next, auth2, nil, "authTest")
 	require.NoError(t, err)
 
 	ts := httptest.NewServer(authMiddleware)
@@ -116,7 +116,7 @@ func TestBasicAuthSuccess(t *testing.T) {
 	auth := dynamic.BasicAuth{
 		Users: []string{"test:$apr1$H6uskkkW$IgXLP6ewTrSuBkTrqE8wj/"},
 	}
-	authMiddleware, err := NewBasic(t.Context(), next, auth, "authName")
+	authMiddleware, err := NewBasic(t.Context(), next, auth, nil, "authName")
 	require.NoError(t, err)
 
 	ts := httptest.NewServer(authMiddleware)
@@ -165,7 +165,7 @@ func TestBasicAuthPasswordLength(t *testing.T) {
 			auth := dynamic.BasicAuth{
 				Users: []string{"test:" + string(hash)},
 			}
-			authMiddleware, err := NewBasic(t.Context(), next, auth, "authName")
+			authMiddleware, err := NewBasic(t.Context(), next, auth, nil, "authName")
 			require.NoError(t, err)
 
 			req := httptest.NewRequest(http.MethodGet, "http://localhost", nil)
@@ -189,7 +189,7 @@ func TestBasicAuthUserHeader(t *testing.T) {
 		Users:       []string{"test:$apr1$H6uskkkW$IgXLP6ewTrSuBkTrqE8wj/"},
 		HeaderField: "X-Webauth-User",
 	}
-	middleware, err := NewBasic(t.Context(), next, auth, "authName")
+	middleware, err := NewBasic(t.Context(), next, auth, nil, "authName")
 	require.NoError(t, err)
 
 	ts := httptest.NewServer(middleware)
@@ -221,7 +221,7 @@ func TestBasicAuthUserHeaderCanonical(t *testing.T) {
 		Users:       []string{"test:$apr1$H6uskkkW$IgXLP6ewTrSuBkTrqE8wj/"},
 		HeaderField: "x-user",
 	}
-	m, err := NewBasic(t.Context(), next, auth, "test")
+	m, err := NewBasic(t.Context(), next, auth, nil, "test")
 	require.NoError(t, err)
 
 	req := httptest.NewRequest(http.MethodGet, "http://localhost/", nil)
@@ -244,7 +244,7 @@ func TestBasicAuthHeaderRemoved(t *testing.T) {
 		RemoveHeader: true,
 		Users:        []string{"test:$apr1$H6uskkkW$IgXLP6ewTrSuBkTrqE8wj/"},
 	}
-	middleware, err := NewBasic(t.Context(), next, auth, "authName")
+	middleware, err := NewBasic(t.Context(), next, auth, nil, "authName")
 	require.NoError(t, err)
 
 	ts := httptest.NewServer(middleware)
@@ -275,7 +275,7 @@ func TestBasicAuthHeaderPresent(t *testing.T) {
 	auth := dynamic.BasicAuth{
 		Users: []string{"test:$apr1$H6uskkkW$IgXLP6ewTrSuBkTrqE8wj/"},
 	}
-	middleware, err := NewBasic(t.Context(), next, auth, "authName")
+	middleware, err := NewBasic(t.Context(), next, auth, nil, "authName")
 	require.NoError(t, err)
 
 	ts := httptest.NewServer(middleware)
@@ -305,7 +305,7 @@ func TestBasicAuthConcurrentHashOnce(t *testing.T) {
 		Users: []string{"test:$2a$04$.8sTYfcxbSplCtoxt5TdJOgpBYkarKtZYsYfYxQ1edbYRuO1DNi0e"},
 	}
 
-	authMiddleware, err := NewBasic(t.Context(), next, auth, "authName")
+	authMiddleware, err := NewBasic(t.Context(), next, auth, nil, "authName")
 	require.NoError(t, err)
 
 	var hashCount atomic.Int64
@@ -347,7 +347,7 @@ func TestBasicAuthConcurrentNoUserEnumeration(t *testing.T) {
 		Users: []string{"test:$2a$04$.8sTYfcxbSplCtoxt5TdJOgpBYkarKtZYsYfYxQ1edbYRuO1DNi0e"},
 	}
 
-	authMiddleware, err := NewBasic(t.Context(), next, auth, "authName")
+	authMiddleware, err := NewBasic(t.Context(), next, auth, nil, "authName")
 	require.NoError(t, err)
 
 	var hashCount atomic.Int64
@@ -407,7 +407,7 @@ func TestBasicAuthConcurrentNoKeyCollision(t *testing.T) {
 		HeaderField: "X-WebAuth-User",
 	}
 
-	authMiddleware, err := NewBasic(t.Context(), next, auth, "authName")
+	authMiddleware, err := NewBasic(t.Context(), next, auth, nil, "authName")
 	require.NoError(t, err)
 
 	// Validate only the configured pair, and stay in flight long enough for the
@@ -587,7 +587,7 @@ func TestBasicAuthUsersFromFile(t *testing.T) {
 				fmt.Fprintln(w, "traefik")
 			})
 
-			authenticator, err := NewBasic(t.Context(), next, authenticatorConfiguration, "authName")
+			authenticator, err := NewBasic(t.Context(), next, authenticatorConfiguration, nil, "authName")
 			require.NoError(t, err)
 
 			ts := httptest.NewServer(authenticator)

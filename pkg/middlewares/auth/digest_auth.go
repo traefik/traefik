@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 
 	goauth "github.com/abbot/go-http-auth"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
@@ -21,34 +22,45 @@ const (
 type digestAuth struct {
 	next         http.Handler
 	auth         *goauth.DigestAuth
-	users        map[string]string
+	users        atomic.Pointer[map[string]string]
 	headerField  string
 	removeHeader bool
 	name         string
 }
 
 // NewDigest creates a digest auth middleware.
-func NewDigest(ctx context.Context, next http.Handler, authConfig dynamic.DigestAuth, name string) (http.Handler, error) {
-	middlewares.GetLogger(ctx, name, typeNameDigest).Debug().Msg("Creating middleware")
-
-	users, err := getUsers(authConfig.UsersFile, authConfig.Users, digestUserParser)
-	if err != nil {
-		return nil, err
-	}
+// The changes made to the users file are not taken into account when usersWatcher is nil.
+func NewDigest(ctx context.Context, next http.Handler, authConfig dynamic.DigestAuth, usersWatcher *UsersWatcher, name string) (http.Handler, error) {
+	logger := middlewares.GetLogger(ctx, name, typeNameDigest)
+	logger.Debug().Msg("Creating middleware")
 
 	da := &digestAuth{
 		next:         next,
-		users:        users,
 		headerField:  authConfig.HeaderField,
 		removeHeader: authConfig.RemoveHeader,
 		name:         name,
 	}
+
+	loader := &usersLoader{
+		fileName: authConfig.UsersFile,
+		users:    authConfig.Users,
+		parser:   digestUserParser,
+		onUpdate: da.setUsers,
+	}
+
+	users, err := loader.load()
+	if err != nil {
+		return nil, err
+	}
+	da.setUsers(users)
 
 	realm := defaultRealm
 	if len(authConfig.Realm) > 0 {
 		realm = authConfig.Realm
 	}
 	da.auth = goauth.NewDigestAuthenticator(realm, da.secretDigest)
+
+	loader.watch(ctx, logger, usersWatcher)
 
 	return da, nil
 }
@@ -111,12 +123,12 @@ func (d *digestAuth) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	d.next.ServeHTTP(rw, req)
 }
 
-func (d *digestAuth) secretDigest(user, realm string) string {
-	if secret, ok := d.users[user+":"+realm]; ok {
-		return secret
-	}
+func (d *digestAuth) setUsers(users map[string]string) {
+	d.users.Store(&users)
+}
 
-	return ""
+func (d *digestAuth) secretDigest(user, realm string) string {
+	return (*d.users.Load())[user+":"+realm]
 }
 
 func digestUserParser(user string) (string, string, error) {
