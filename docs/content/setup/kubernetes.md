@@ -180,7 +180,7 @@ gateway:
 # Enable Observability
 log:
   level: INFO
-# This enables access logs, outputting them to Traefik's standard output by default. The [Access Logs Documentation](https://doc.traefik.io/traefik/observability/access-logs/) covers formatting, filtering, and output options.
+# This enables access logs, outputting them to Traefik's standard output by default. The [Access Logs Documentation](https://doc.traefik.io/traefik/reference/install-configuration/observability/logs-and-accesslogs/) covers formatting, filtering, and output options.
 accessLog:
   enabled: true
 
