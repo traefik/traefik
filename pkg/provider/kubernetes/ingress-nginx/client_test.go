@@ -80,6 +80,36 @@ func TestIsLoadBalancerIngressEquals(t *testing.T) {
 			},
 			expectedEqual: false,
 		},
+		{
+			desc: "same content with same ports unordered",
+			aSlice: []netv1.IngressLoadBalancerIngress{
+				{IP: "198.51.100.10", Ports: []netv1.IngressPortStatus{{Port: 8080, Protocol: corev1.ProtocolTCP}, {Port: 443, Protocol: corev1.ProtocolTCP}}},
+			},
+			bSlice: []netv1.IngressLoadBalancerIngress{
+				{IP: "198.51.100.10", Ports: []netv1.IngressPortStatus{{Port: 443, Protocol: corev1.ProtocolTCP}, {Port: 8080, Protocol: corev1.ProtocolTCP}}},
+			},
+			expectedEqual: true,
+		},
+		{
+			desc: "same address with different ports",
+			aSlice: []netv1.IngressLoadBalancerIngress{
+				{IP: "198.51.100.10", Ports: []netv1.IngressPortStatus{{Port: 80, Protocol: corev1.ProtocolTCP}}},
+			},
+			bSlice: []netv1.IngressLoadBalancerIngress{
+				{IP: "198.51.100.10", Ports: []netv1.IngressPortStatus{{Port: 8080, Protocol: corev1.ProtocolTCP}, {Port: 443, Protocol: corev1.ProtocolTCP}}},
+			},
+			expectedEqual: false,
+		},
+		{
+			desc: "same port with different protocol",
+			aSlice: []netv1.IngressLoadBalancerIngress{
+				{IP: "198.51.100.10", Ports: []netv1.IngressPortStatus{{Port: 80, Protocol: corev1.ProtocolTCP}}},
+			},
+			bSlice: []netv1.IngressLoadBalancerIngress{
+				{IP: "198.51.100.10", Ports: []netv1.IngressPortStatus{{Port: 80, Protocol: corev1.ProtocolUDP}}},
+			},
+			expectedEqual: false,
+		},
 	}
 
 	for _, test := range testCases {
