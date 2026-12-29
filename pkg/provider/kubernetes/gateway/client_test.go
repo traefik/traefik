@@ -7,12 +7,14 @@ import (
 	"io"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	certificatesv1 "k8s.io/api/certificates/v1"
+	corev1 "k8s.io/api/core/v1"
 	kerror "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -20,6 +22,7 @@ import (
 	ktesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/cache"
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
+	gatefake "sigs.k8s.io/gateway-api/pkg/client/clientset/versioned/fake"
 )
 
 func TestWatchAll_clusterTrustBundleChecksError(t *testing.T) {
@@ -717,4 +720,49 @@ func Test_withoutForeignConditions(t *testing.T) {
 			assert.Equal(t, test.expected, result)
 		})
 	}
+}
+
+func TestClientIgnoresHelmOwnedConfigMaps(t *testing.T) {
+	configMap := &corev1.ConfigMap{
+		Namespace: "default",
+		Name:      "config-map",
+	}
+	helmConfigMap := &corev1.ConfigMap{
+		Namespace: "default",
+		Name:      "helm-config-map",
+		Labels: map[string]string{
+			"owner": "helm",
+		},
+	}
+
+	kubeClient := kubefake.NewClientset(helmConfigMap, configMap)
+	gwClient := gatefake.NewSimpleClientset()
+
+	client := NewClient(&Provider{}, kubeClient, gwClient)
+
+	stopCh := make(chan struct{})
+	eventCh, err := client.WatchAll(t.Context(), nil, stopCh)
+	require.NoError(t, err)
+
+	select {
+	case event := <-eventCh:
+		cm, ok := event.(*corev1.ConfigMap)
+		require.True(t, ok)
+
+		assert.NotEqual(t, "helm-config-map", cm.Name)
+	case <-time.After(50 * time.Millisecond):
+		assert.Fail(t, "expected to receive event for config map")
+	}
+
+	select {
+	case <-eventCh:
+		assert.Fail(t, "received more than one event")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	_, err = client.GetConfigMap("default", "config-map")
+	require.NoError(t, err)
+
+	_, err = client.GetConfigMap("default", "helm-config-map")
+	assert.True(t, kerror.IsNotFound(err))
 }
