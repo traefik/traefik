@@ -306,7 +306,9 @@ func (p *Provider) loadService(ctx context.Context, gatewayName, gatewayNamespac
 		}
 	}
 
-	serviceName := fmt.Sprintf("%s-svc-%s-%s-%d", routerName, namespace, backendRef.Name, backendIndex)
+	// The name is normalized because the @ of a cross-provider reference would make the service,
+	// and the middlewares named after it, resolve to another provider.
+	serviceName := provider.Normalize(fmt.Sprintf("%s-svc-%s-%s-%d", routerName, namespace, backendRef.Name, backendIndex))
 
 	if err := p.isReferenceGranted(kindHTTPRoute, route.Namespace, group, string(kind), string(backendRef.Name), namespace); err != nil {
 		return serviceName, &metav1.Condition{
@@ -346,11 +348,23 @@ func (p *Provider) loadService(ctx context.Context, gatewayName, gatewayNamespac
 		}
 
 		if service != nil {
-			service.Middlewares = middlewares
 			conf.HTTP.Services[name] = service
 		}
 
-		return name, nil
+		if len(middlewares) == 0 {
+			return name, nil
+		}
+
+		// The referenced service can be built by another provider, and shared with other routes,
+		// so the middlewares are attached to a service dedicated to this backendRef.
+		conf.HTTP.Services[serviceName] = &dynamic.Service{
+			Weighted: &dynamic.WeightedRoundRobin{
+				Services: []dynamic.WRRService{{Name: name, Weight: new(1)}},
+			},
+			Middlewares: middlewares,
+		}
+
+		return serviceName, nil
 	}
 
 	port := ptr.Deref(backendRef.Port, gatev1.PortNumber(0))

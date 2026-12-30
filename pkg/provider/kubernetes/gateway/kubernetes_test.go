@@ -3174,6 +3174,7 @@ func TestLoadHTTPRoutes_backendExtensionRef(t *testing.T) {
 		desc                  string
 		paths                 []string
 		groupKindBackendFuncs map[string]map[string]BuildBackendFunc
+		groupKindFilterFuncs  map[string]map[string]BuildFilterFunc
 		expected              *dynamic.Configuration
 		entryPoints           map[string]Entrypoint
 	}{
@@ -3272,6 +3273,240 @@ func TestLoadHTTPRoutes_backendExtensionRef(t *testing.T) {
 							},
 						},
 						"whoami": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Strategy: dynamic.BalancerStrategyWRR,
+								Servers: []dynamic.Server{
+									{URL: "foobar"},
+								},
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{},
+			},
+		},
+		{
+			desc:  "HTTPRoute with backend filters on TraefikServices",
+			paths: []string{"services.yml", "httproute/backend_filters_with_TraefikService.yml"},
+			groupKindBackendFuncs: map[string]map[string]BuildBackendFunc{
+				traefikv1alpha1.GroupName: {"TraefikService": func(name, namespace string) (string, *dynamic.Service, error) {
+					return namespace + "-" + name + "@kubernetescrd", nil, nil
+				}},
+			},
+			groupKindFilterFuncs: map[string]map[string]BuildFilterFunc{
+				traefikv1alpha1.GroupName: {"Middleware": func(name, namespace string) (string, *dynamic.Middleware, error) {
+					return namespace + "-" + name + "@kubernetescrd", nil, nil
+				}},
+			},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					Services:          map[string]*dynamic.TCPService{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa": {
+							EntryPoints: []string{"web"},
+							Service:     "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-wrr",
+							Rule:        `Host("foo.com") && Path("/same-namespace")`,
+							Priority:    100009,
+							RuleSyntax:  "default",
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339": {
+							EntryPoints: []string{"web"},
+							Service:     "httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-wrr",
+							Rule:        `Host("foo.com") && Path("/cross-provider")`,
+							Priority:    100008,
+							RuleSyntax:  "default",
+						},
+					},
+					Middlewares: map[string]*dynamic.Middleware{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-svc-default-my-service-0-requestheadermodifier-1": {
+							RequestHeaderModifier: &dynamic.HeaderModifier{
+								Set: map[string]string{"X-Foo": "Bar"},
+								Add: map[string]string{},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-svc-default-service-file-0-requestheadermodifier-1": {
+							RequestHeaderModifier: &dynamic.HeaderModifier{
+								Set: map[string]string{"X-Foo": "Bar"},
+								Add: map[string]string{},
+							},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-svc-default-my-service-0",
+										Weight: new(1),
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-svc-default-my-service-0": {
+							Middlewares: []string{
+								"default-my-middleware@kubernetescrd",
+								"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-svc-default-my-service-0-requestheadermodifier-1",
+							},
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "default-my-service@kubernetescrd",
+										Weight: new(1),
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-svc-default-service-file-0",
+										Weight: new(1),
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-svc-default-service-file-0": {
+							Middlewares: []string{
+								"default-my-middleware@kubernetescrd",
+								"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-svc-default-service-file-0-requestheadermodifier-1",
+							},
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "service@file",
+										Weight: new(1),
+									},
+								},
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{},
+			},
+		},
+		{
+			desc:  "HTTPRoute with backend filters on TraefikServices with service configuration",
+			paths: []string{"services.yml", "httproute/backend_filters_with_TraefikService.yml"},
+			groupKindBackendFuncs: map[string]map[string]BuildBackendFunc{
+				traefikv1alpha1.GroupName: {"TraefikService": func(name, namespace string) (string, *dynamic.Service, error) {
+					return name, &dynamic.Service{LoadBalancer: &dynamic.ServersLoadBalancer{Strategy: dynamic.BalancerStrategyWRR, Servers: []dynamic.Server{{URL: "foobar"}}}}, nil
+				}},
+			},
+			groupKindFilterFuncs: map[string]map[string]BuildFilterFunc{
+				traefikv1alpha1.GroupName: {"Middleware": func(name, namespace string) (string, *dynamic.Middleware, error) {
+					return namespace + "-" + name + "@kubernetescrd", nil, nil
+				}},
+			},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					Services:          map[string]*dynamic.TCPService{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa": {
+							EntryPoints: []string{"web"},
+							Service:     "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-wrr",
+							Rule:        `Host("foo.com") && Path("/same-namespace")`,
+							Priority:    100009,
+							RuleSyntax:  "default",
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339": {
+							EntryPoints: []string{"web"},
+							Service:     "httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-wrr",
+							Rule:        `Host("foo.com") && Path("/cross-provider")`,
+							Priority:    100008,
+							RuleSyntax:  "default",
+						},
+					},
+					Middlewares: map[string]*dynamic.Middleware{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-svc-default-my-service-0-requestheadermodifier-1": {
+							RequestHeaderModifier: &dynamic.HeaderModifier{
+								Set: map[string]string{"X-Foo": "Bar"},
+								Add: map[string]string{},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-svc-default-service-file-0-requestheadermodifier-1": {
+							RequestHeaderModifier: &dynamic.HeaderModifier{
+								Set: map[string]string{"X-Foo": "Bar"},
+								Add: map[string]string{},
+							},
+						},
+					},
+					Services: map[string]*dynamic.Service{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-svc-default-my-service-0",
+										Weight: new(1),
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-svc-default-my-service-0": {
+							Middlewares: []string{
+								"default-my-middleware@kubernetescrd",
+								"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-312c0d4e11440cdac2aa-svc-default-my-service-0-requestheadermodifier-1",
+							},
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "my-service",
+										Weight: new(1),
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-svc-default-service-file-0",
+										Weight: new(1),
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-svc-default-service-file-0": {
+							Middlewares: []string{
+								"default-my-middleware@kubernetescrd",
+								"httproute-default-http-app-1-gw-default-my-gateway-ep-web-1-8e5c6ffb0bfc37611339-svc-default-service-file-0-requestheadermodifier-1",
+							},
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "service@file",
+										Weight: new(1),
+									},
+								},
+							},
+						},
+						"my-service": {
 							LoadBalancer: &dynamic.ServersLoadBalancer{
 								Strategy: dynamic.BalancerStrategyWRR,
 								Servers: []dynamic.Server{
@@ -3626,6 +3861,12 @@ func TestLoadHTTPRoutes_backendExtensionRef(t *testing.T) {
 					p.RegisterBackendFuncs(group, kind, backendFunc)
 				}
 			}
+			for group, kindFuncs := range test.groupKindFilterFuncs {
+				for kind, filterFunc := range kindFuncs {
+					p.RegisterFilterFuncs(group, kind, filterFunc)
+				}
+			}
+
 			conf := p.loadConfigurationFromGateways(t.Context())
 			assert.Equal(t, test.expected, conf)
 		})
