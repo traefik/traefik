@@ -230,7 +230,11 @@ func createIfCollectable(d config.IDirective) (CollectableAction, error) {
 		paramStrs = append(paramStrs, p.String())
 	}
 	condition := strings.Join(paramStrs, " ")
-	condition = strings.Trim(condition, "()")
+	// The value can itself end with a parenthesis, e.g. ($http_user_agent ~* (bot|crawler)),
+	// so each opening parenthesis removes at most one closing parenthesis.
+	for strings.HasPrefix(condition, "(") {
+		condition = strings.TrimSuffix(condition[1:], ")")
+	}
 
 	block := d.GetBlock()
 	if block == nil {
