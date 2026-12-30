@@ -36,10 +36,12 @@ openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
 Generate a hashed username / password pair that Traefik’s middleware will validate:
 
 ```bash
-htpasswd -nb admin "P@ssw0rd" | sed -e 's/\$/\$\$/g'
+htpasswd -n admin | sed -e 's/\$/\$\$/g'
 ```
 
-Copy the full output (e.g., `admin:$$apr1$$…`) — we’ll paste it into the middleware label.
+Provide your password at the prompt and copy the full output (e.g., `admin:$$apr1$$…`) — we’ll paste it into the middleware label.
+The sed command escapes the result so Docker Compose doesn't interpret the `$` characters in the hash as variable references. Avoid providing your password directly in the htpasswd command: special characters may not escape properly inside
+the command, and it's a good idea to not have your passwords hanging around in your command history.
 
 ## Create a docker‑compose‑swarm.yaml
 
