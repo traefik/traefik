@@ -22,6 +22,7 @@ import (
 	"github.com/traefik/traefik/v3/pkg/tls"
 	"github.com/traefik/traefik/v3/pkg/types"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	kubefake "k8s.io/client-go/kubernetes/fake"
@@ -13779,6 +13780,139 @@ func TestParseServiceProtocol(t *testing.T) {
 			} else {
 				assert.Equal(t, test.expected, protocol)
 			}
+		})
+	}
+}
+
+func TestGetHTTPEndpointPort(t *testing.T) {
+	testCases := []struct {
+		desc   string
+		change func(*corev1.ServiceSpec, *discoveryv1.EndpointSlice)
+		want   int32
+	}{
+		{
+			desc: "nil endpoint port name",
+			want: 80,
+		},
+		{
+			desc: "empty endpoint port name and omitted target and protocols",
+			change: func(s *corev1.ServiceSpec, e *discoveryv1.EndpointSlice) {
+				s.Ports[0].TargetPort = intstr.IntOrString{}
+				s.Ports[0].Protocol = ""
+				e.Ports[0].Name = new("")
+				e.Ports[0].Protocol = nil
+			},
+			want: 80,
+		},
+		{
+			desc: "distinct numeric target and default endpoint protocol",
+			change: func(s *corev1.ServiceSpec, e *discoveryv1.EndpointSlice) {
+				s.Ports[0].TargetPort = intstr.FromInt32(8080)
+				e.Ports[0].Port = new(int32(8080))
+				e.Ports[0].Protocol = nil
+			},
+			want: 8080,
+		},
+		{
+			desc: "explicit match still uses endpoint number with named target",
+			change: func(s *corev1.ServiceSpec, e *discoveryv1.EndpointSlice) {
+				s.ClusterIP = "10.0.0.1"
+				s.Ports[0].TargetPort = intstr.FromString("web")
+				e.Ports = append(e.Ports, discoveryv1.EndpointPort{Name: new("http"), Port: new(int32(8080))})
+			},
+			want: 8080,
+		},
+		{
+			desc: "non-headless service",
+			change: func(s *corev1.ServiceSpec, _ *discoveryv1.EndpointSlice) {
+				s.ClusterIP = "10.0.0.1"
+			},
+		},
+		{
+			desc: "service with selector",
+			change: func(s *corev1.ServiceSpec, _ *discoveryv1.EndpointSlice) {
+				s.Selector = map[string]string{"app": "web"}
+			},
+		},
+		{
+			desc: "multiple service ports",
+			change: func(s *corev1.ServiceSpec, _ *discoveryv1.EndpointSlice) {
+				s.Ports = append(s.Ports, corev1.ServicePort{Name: "https", Port: 443})
+			},
+		},
+		{
+			desc: "multiple endpoint ports",
+			change: func(_ *corev1.ServiceSpec, e *discoveryv1.EndpointSlice) {
+				e.Ports = append(e.Ports, discoveryv1.EndpointPort{Name: new("https"), Port: new(int32(443))})
+			},
+		},
+		{
+			desc: "unnamed service port and nil endpoint name",
+			change: func(s *corev1.ServiceSpec, _ *discoveryv1.EndpointSlice) {
+				s.Ports[0].Name = ""
+			},
+		},
+		{
+			desc: "different endpoint name",
+			change: func(_ *corev1.ServiceSpec, e *discoveryv1.EndpointSlice) {
+				e.Ports[0].Name = new("web")
+			},
+		},
+		{
+			desc: "missing endpoint number",
+			change: func(_ *corev1.ServiceSpec, e *discoveryv1.EndpointSlice) {
+				e.Ports[0].Port = nil
+			},
+		},
+		{
+			desc: "named target",
+			change: func(s *corev1.ServiceSpec, _ *discoveryv1.EndpointSlice) {
+				s.Ports[0].TargetPort = intstr.FromString("web")
+			},
+		},
+		{
+			desc: "service number matches but target differs",
+			change: func(s *corev1.ServiceSpec, _ *discoveryv1.EndpointSlice) {
+				s.Ports[0].TargetPort = intstr.FromInt32(8080)
+			},
+		},
+		{
+			desc: "endpoint left by the selector-based controller",
+			change: func(_ *corev1.ServiceSpec, e *discoveryv1.EndpointSlice) {
+				e.Labels = map[string]string{discoveryv1.LabelManagedBy: "endpointslice-controller.k8s.io"}
+			},
+		},
+		{
+			desc: "non-TCP service and endpoint",
+			change: func(s *corev1.ServiceSpec, e *discoveryv1.EndpointSlice) {
+				s.Ports[0].Protocol = corev1.ProtocolUDP
+				e.Ports[0].Protocol = new(corev1.ProtocolUDP)
+			},
+		},
+		{
+			desc: "incompatible protocol",
+			change: func(_ *corev1.ServiceSpec, e *discoveryv1.EndpointSlice) {
+				e.Ports[0].Protocol = new(corev1.ProtocolUDP)
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			service := &corev1.Service{Spec: corev1.ServiceSpec{
+				ClusterIP: corev1.ClusterIPNone,
+				Ports: []corev1.ServicePort{{
+					Name: "http", Port: 80, TargetPort: intstr.FromInt32(80), Protocol: corev1.ProtocolTCP,
+				}},
+			}}
+			endpoints := &discoveryv1.EndpointSlice{Ports: []discoveryv1.EndpointPort{{
+				Port: new(int32(80)), Protocol: new(corev1.ProtocolTCP),
+			}}}
+			if test.change != nil {
+				test.change(&service.Spec, endpoints)
+			}
+
+			assert.Equal(t, test.want, getHTTPEndpointPort(service, &service.Spec.Ports[0], endpoints))
 		})
 	}
 }
