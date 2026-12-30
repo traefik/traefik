@@ -109,7 +109,9 @@ func encodedPrefixLen(rawPath, decodedPrefix string) int {
 	i := 0
 	for i < len(rawPath) && decoded < len(decodedPrefix) {
 		if rawPath[i] == '%' && i+2 < len(rawPath) {
-			// A percent-encoded slash is not a slash of the prefix.
+			// Never strip a percent-encoded slash: it is the only character
+			// whose decoding changes the segments of the path.
+			// Keeping it in the raw path makes it differ from the path, and the caller rejects the request.
 			if strings.EqualFold(rawPath[i:i+3], "%2F") {
 				break
 			}
