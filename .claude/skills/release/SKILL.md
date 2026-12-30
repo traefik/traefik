@@ -211,7 +211,7 @@ git commit -m "Prepare release ${NEW_TAG}"
 
 ## Step 8 — Push
 
-Run `make validate-third-party` again after the release preparation commit and before pushing. The freshness check uses the commit time, so the upstream-tip check alone cannot validate the new release commit. Stop if it fails.
+Run `make validate-third-party` again after the release preparation commit and before pushing. Stop if the committed SBOM does not cover the release dependencies.
 
 **Pause 3** — ask: "Ready to push branch ${RELEASE_BRANCH} to ${FORK_REMOTE}. (y to push)"
 

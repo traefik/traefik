@@ -85,7 +85,8 @@ crossbinary-default: generate generate-webui
 	$(CURDIR)/script/crossbinary-default.sh
 
 # Requires Assimilis >= v2.2.0 (repo-code lookup).
-ASSIMILIS_VERSION ?= v2.2.0
+# Dependency validation requires Assimilis >= v2.3.0.
+ASSIMILIS_VERSION ?= v2.3.0
 THIRD_PARTY_ENV_FILE ?= $(CURDIR)/script/.third-party.env
 
 .PHONY: third-party refresh-third-party
@@ -108,9 +109,10 @@ third-party refresh-third-party:
 		--repo-name traefik
 
 .PHONY: validate-third-party
-#? validate-third-party: Validate that third-party attribution files were generated within MAX_AGE of the release commit
+#? validate-third-party: Check the committed SBOM against go.mod and webui/yarn.lock
 validate-third-party:
-	go run github.com/traefik/assimilis/v2/cmd/assimilis@$(ASSIMILIS_VERSION) validate
+	go run github.com/traefik/assimilis/v2/cmd/assimilis@$(ASSIMILIS_VERSION) \
+		--repo-name traefik validate --check-go-modules --yarn-lock webui/yarn.lock --skip-freshness
 
 .PHONY: test
 #? test: Run the unit and integration tests
