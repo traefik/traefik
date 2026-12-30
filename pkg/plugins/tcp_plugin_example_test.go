@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 // Config holds the plugin configuration.
@@ -44,8 +45,8 @@ func NewTCP(
 		host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
 
 		// The next middlewares read the same map.
-		if metadata, ok := ctx.Value("metadata").(map[string]string); ok {
-			metadata["X-Client-IP"] = host
+		if metadata, ok := ctx.Value("metadata").(*sync.Map); ok {
+			metadata.Store("X-Client-IP", host)
 		}
 
 		if !strings.HasPrefix(host, config.AllowedPrefix) {

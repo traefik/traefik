@@ -14,6 +14,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/observability/logs"
+	"github.com/traefik/traefik/v3/pkg/tcp"
 	"github.com/traefik/yaegi/v2/host"
 	// Gives plugins the expvar package (used by prometheus/client_golang).
 	// Traefik already imports expvar and net/http/pprof, so the side effects
@@ -214,6 +215,14 @@ func (m *YaegiV2Middleware) NewHandler(ctx context.Context, next http.Handler) (
 
 		return handler, nil
 	})
+}
+
+// NewTCPHandler always returns an error.
+// Yaegi v2 runs a func returned by a plugin as a background callback, which holds one of the goroutines
+// allowed to the plugin (vm.Options.MaxGoroutines) for as long as the connection is open:
+// past that number of open connections, the new ones would be left unserved.
+func (m *YaegiV2Middleware) NewTCPHandler(_ context.Context, _ tcp.Handler) (func(tcp.Handler) (tcp.Handler, error), error) {
+	return nil, errors.New("plugins run by Yaegi v2 do not support TCP")
 }
 
 func newYaegiV2Provider(plugin *vm.Plugin, config map[string]any, providerName string) (*Provider, error) {

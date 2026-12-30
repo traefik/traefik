@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 // Config holds the plugin configuration.
@@ -112,8 +113,8 @@ func (t *tcpConnection) reject() {
 
 func (t *tcpConnection) setMetadata(key, value string) {
 	// The map is updated in place: the next middlewares read the same map.
-	if metadata, ok := t.ctx.Value("metadata").(map[string]string); ok {
-		metadata[key] = value
+	if metadata, ok := t.ctx.Value("metadata").(*sync.Map); ok {
+		metadata.Store(key, value)
 	}
 }
 

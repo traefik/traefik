@@ -2,9 +2,11 @@ package plugins
 
 import (
 	"context"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -94,14 +96,14 @@ func TestCombinedPlugin_TCP(t *testing.T) {
 		prefix           string
 		remoteAddr       string
 		expectedNext     bool
-		expectedMetadata map[string]string
+		expectedMetadata map[any]any
 	}{
 		{
 			desc:         "allowed IP",
 			prefix:       "127",
 			remoteAddr:   "127.0.0.1:1234",
 			expectedNext: true,
-			expectedMetadata: map[string]string{
+			expectedMetadata: map[any]any{
 				"X-Combined-Plugin": "combined",
 				"X-Client-IP":       "127.0.0.1",
 			},
@@ -110,14 +112,14 @@ func TestCombinedPlugin_TCP(t *testing.T) {
 			desc:             "blocked IP",
 			prefix:           "127",
 			remoteAddr:       "192.168.1.1:1234",
-			expectedMetadata: map[string]string{},
+			expectedMetadata: map[any]any{},
 		},
 		{
 			desc:         "configured prefix",
 			prefix:       "10",
 			remoteAddr:   "10.0.0.1:1234",
 			expectedNext: true,
-			expectedMetadata: map[string]string{
+			expectedMetadata: map[any]any{
 				"X-Combined-Plugin": "combined",
 				"X-Client-IP":       "10.0.0.1",
 			},
@@ -136,7 +138,7 @@ func TestCombinedPlugin_TCP(t *testing.T) {
 			require.NoError(t, err)
 
 			var nextCalled bool
-			var nextMetadata map[string]string
+			var nextMetadata *sync.Map
 			handler, err := constructor(tcp.HandlerFunc(func(ctx context.Context, _ tcp.WriteCloser) {
 				nextCalled = true
 				nextMetadata = tcp.Metadata(ctx)
@@ -150,9 +152,9 @@ func TestCombinedPlugin_TCP(t *testing.T) {
 
 			assert.Equal(t, test.expectedNext, nextCalled)
 			assert.Equal(t, !test.expectedNext, conn.closed)
-			assert.Equal(t, test.expectedMetadata, tcp.Metadata(ctx))
+			assert.Equal(t, test.expectedMetadata, maps.Collect(tcp.Metadata(ctx).Range))
 			if test.expectedNext {
-				assert.Equal(t, test.expectedMetadata, nextMetadata)
+				assert.Same(t, tcp.Metadata(ctx), nextMetadata)
 			}
 		})
 	}
@@ -163,6 +165,17 @@ func TestBuildTCP_pluginWithoutTCP(t *testing.T) {
 
 	_, err := pluginBuilder.BuildTCP("safe", nil, "test")
 	require.ErrorContains(t, err, "does not support TCP")
+}
+
+func TestBuildTCP_yaegiV2(t *testing.T) {
+	pkg := "testplugincombined"
+	builder, err := newMiddlewareBuilder(t.Context(), "fixtures", &Manifest{Import: pkg, RuntimeVersion: YaegiV2}, pkg, Settings{}, YaegiV1, false)
+	require.NoError(t, err)
+
+	pluginBuilder := Builder{middlewareBuilders: map[string]middlewareBuilder{"combined": builder}}
+
+	_, err = pluginBuilder.BuildTCP("combined", nil, "test")
+	require.ErrorContains(t, err, "Yaegi v2 do not support TCP")
 }
 
 func TestBuildTCP_invalidNewTCPSignature(t *testing.T) {

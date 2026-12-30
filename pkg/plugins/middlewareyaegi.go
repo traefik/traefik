@@ -175,7 +175,7 @@ func (c pluginTCPContext) Value(key any) any {
 	if k, ok := key.(string); ok && k == tcp.PluginMetadataKey {
 		metadata := tcp.Metadata(c.Context)
 		if metadata == nil {
-			// A nil map wrapped in an interface is not nil: the plugin's type assertion would succeed and its write would panic.
+			// A nil pointer wrapped in an interface is not nil: the plugin's type assertion would succeed and its write would panic.
 			return nil
 		}
 
