@@ -172,6 +172,8 @@ func (p *Provider) loadHTTPRouteConfiguration(ctx context.Context, gatewayName, 
 				},
 			}
 
+			isSingleInternalService := len(routeRule.BackendRefs) == 1 && isInternalService(routeRule.BackendRefs[0].BackendRef)
+
 			var err error
 			// TODO loadMiddlewares errors could change the condition.
 			router.Middlewares, err = p.loadMiddlewares(routerConf, route.Namespace, routerName, routeRule.Filters, match.Path)
@@ -193,19 +195,19 @@ func (p *Provider) loadHTTPRouteConfiguration(ctx context.Context, gatewayName, 
 				}
 				router.Service = errWrrName
 
-			case len(routeRule.BackendRefs) == 1 && isInternalService(routeRule.BackendRefs[0].BackendRef):
-				if !isCrossProviderNamespaceAllowed(p.CrossProviderNamespaces, route.Namespace) {
-					condition = metav1.Condition{
-						Type:               string(gatev1.RouteConditionResolvedRefs),
-						Status:             metav1.ConditionFalse,
-						ObservedGeneration: route.Generation,
-						LastTransitionTime: metav1.Now(),
-						Reason:             string(gatev1.RouteReasonRefNotPermitted),
-						Message:            fmt.Sprintf("Cannot load HTTPRoute BackendRef %s: internal service reference is not allowed: HTTPRoute namespace %q is not in crossProviderNamespaces", routeRule.BackendRefs[0].Name, route.Namespace),
-					}
-				} else {
-					router.Service = string(routeRule.BackendRefs[0].Name)
+			case isSingleInternalService && !isCrossProviderNamespaceAllowed(p.CrossProviderNamespaces, route.Namespace):
+				condition = metav1.Condition{
+					Type:               string(gatev1.RouteConditionResolvedRefs),
+					Status:             metav1.ConditionFalse,
+					ObservedGeneration: route.Generation,
+					LastTransitionTime: metav1.Now(),
+					Reason:             string(gatev1.RouteReasonRefNotPermitted),
+					Message:            fmt.Sprintf("Cannot load HTTPRoute BackendRef %s: internal service reference is not allowed: HTTPRoute namespace %q is not in crossProviderNamespaces", routeRule.BackendRefs[0].Name, route.Namespace),
 				}
+
+			// A router referencing the internal service directly would not apply the filters of the backendRef.
+			case isSingleInternalService && len(routeRule.BackendRefs[0].Filters) == 0:
+				router.Service = string(routeRule.BackendRefs[0].Name)
 
 			default:
 				var serviceCondition *metav1.Condition
@@ -306,7 +308,9 @@ func (p *Provider) loadService(ctx context.Context, gatewayName, gatewayNamespac
 		}
 	}
 
-	serviceName := fmt.Sprintf("%s-svc-%s-%s-%d", routerName, namespace, backendRef.Name, backendIndex)
+	// The name is normalized because the @ of a cross-provider reference would make the service,
+	// and the middlewares named after it, resolve to another provider.
+	serviceName := provider.Normalize(fmt.Sprintf("%s-svc-%s-%s-%d", routerName, namespace, backendRef.Name, backendIndex))
 
 	if err := p.isReferenceGranted(kindHTTPRoute, route.Namespace, group, string(kind), string(backendRef.Name), namespace); err != nil {
 		return serviceName, &metav1.Condition{
@@ -346,11 +350,23 @@ func (p *Provider) loadService(ctx context.Context, gatewayName, gatewayNamespac
 		}
 
 		if service != nil {
-			service.Middlewares = middlewares
 			conf.HTTP.Services[name] = service
 		}
 
-		return name, nil
+		if len(middlewares) == 0 {
+			return name, nil
+		}
+
+		// The referenced service can be built by another provider, and shared with other routes,
+		// so the middlewares are attached to a service dedicated to this backendRef.
+		conf.HTTP.Services[serviceName] = &dynamic.Service{
+			Weighted: &dynamic.WeightedRoundRobin{
+				Services: []dynamic.WRRService{{Name: name, Weight: new(1)}},
+			},
+			Middlewares: middlewares,
+		}
+
+		return serviceName, nil
 	}
 
 	port := ptr.Deref(backendRef.Port, gatev1.PortNumber(0))
