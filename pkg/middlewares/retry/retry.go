@@ -244,7 +244,7 @@ func (r *retry) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		r.listener.Retried(req, attempts)
 	}
 
-	_, err := backoff.Retry(req.Context(), operation, backoff.WithBackOff(r.newBackOff()), backoff.WithNotify(notify))
+	_, err := backoff.Retry(req.Context(), operation, backoff.WithBackOff(r.newBackOff()), backoff.WithNotify(notify), backoff.WithMaxElapsedTime(0))
 	if err != nil {
 		logger.Debug().Err(err).Msg("Final retry attempt failed")
 	}
@@ -261,6 +261,7 @@ func (r *retry) newBackOff() backoff.BackOff {
 
 	b := backoff.NewExponentialBackOff()
 	b.InitialInterval = r.initialInterval
+	b.MaxInterval = 2 * r.initialInterval
 
 	// calculate the multiplier for the given number of attempts
 	// so that applying the multiplier for the given number of attempts will not exceed 2 times the initial interval

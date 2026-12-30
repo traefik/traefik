@@ -13,8 +13,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/cenkalti/backoff/v7"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -137,6 +139,39 @@ func TestRetry(t *testing.T) {
 			assert.Equal(t, test.wantRetryAttempts, retryListener.timesCalled)
 		})
 	}
+}
+
+func TestRetryNoElapsedTimeLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+			attempts++
+			time.Sleep(10 * time.Minute)
+			rw.WriteHeader(http.StatusBadGateway)
+		})
+
+		retryListener := &countingRetryListener{}
+		retryHandler, err := New(t.Context(), WrapHandler(next), dynamic.Retry{Attempts: 3}, retryListener, "traefikTest")
+		require.NoError(t, err)
+
+		recorder := httptest.NewRecorder()
+		retryHandler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://localhost:3000/ok", nil))
+
+		assert.Equal(t, http.StatusBadGateway, recorder.Code)
+		assert.Equal(t, 3, attempts)
+	})
+}
+
+func TestRetryBackOffMaxIntervalIsTwiceInitialInterval(t *testing.T) {
+	r := &retry{attempts: 3, initialInterval: 2 * time.Minute}
+
+	b, ok := r.newBackOff().(*backoff.ExponentialBackOff)
+	require.True(t, ok)
+	assert.Equal(t, 4*time.Minute, b.MaxInterval)
+
+	b.RandomizationFactor = 0
+	b.Reset()
+	assert.Equal(t, 2*time.Minute, b.NextBackOff())
 }
 
 func TestRetryEmptyServerList(t *testing.T) {
