@@ -1086,6 +1086,105 @@ rewrite ^/search$ /find? last;
 			expectedQuery: "",
 		},
 		{
+			desc: "rewrite with query string in replacement appends original query string",
+			configurationSnippet: `
+rewrite ^/search/(.*)$ /find?type=$1 last;
+`,
+			path:          "/search/book?q=test",
+			expectedPath:  "/find",
+			expectedQuery: "type=book&q=test",
+		},
+		{
+			desc: "rewrite with query string in replacement and ? suffix suppresses original query string",
+			configurationSnippet: `
+rewrite ^/search/(.*)$ /find?type=$1? last;
+`,
+			path:          "/search/book?q=test",
+			expectedPath:  "/find",
+			expectedQuery: "type=book",
+		},
+		{
+			desc: "rewrite with permanent flag preserves query string",
+			configurationSnippet: `
+rewrite ^/old/(.*)$ /new/$1 permanent;
+`,
+			path:                "/old/page?q=test",
+			expectedStatusCode:  http.StatusMovedPermanently,
+			expectedRedirectURL: "/new/page?q=test",
+		},
+		{
+			desc: "rewrite with redirect flag and query string in replacement appends original query string",
+			configurationSnippet: `
+rewrite ^/old/(.*)$ /new/$1?from=old redirect;
+`,
+			path:                "/old/page?q=test",
+			expectedStatusCode:  http.StatusFound,
+			expectedRedirectURL: "/new/page?from=old&q=test",
+		},
+		{
+			desc: "rewrite with permanent flag and ? suffix suppresses query string",
+			configurationSnippet: `
+rewrite ^/old/(.*)$ /new/$1? permanent;
+`,
+			path:               "/old/page?q=test",
+			expectedStatusCode: http.StatusMovedPermanently,
+			expectedResponseHeaders: map[string]string{
+				"Location": "/new/page",
+			},
+		},
+		{
+			desc: "rewrite with URL-based redirect preserves query string",
+			configurationSnippet: `
+rewrite ^/old/(.*)$ https://other.example.com/$1;
+`,
+			path:                "/old/page?q=test",
+			expectedStatusCode:  http.StatusFound,
+			expectedRedirectURL: "https://other.example.com/page?q=test",
+		},
+		{
+			desc: "rewrite with permanent flag uses the arguments of the set directive",
+			configurationSnippet: `
+set $args "from=old";
+rewrite ^/old/(.*)$ /new/$1 permanent;
+`,
+			path:                "/old/page?q=test",
+			expectedStatusCode:  http.StatusMovedPermanently,
+			expectedRedirectURL: "/new/page?from=old",
+		},
+		{
+			desc: "rewrite with permanent flag and empty arguments has no query string",
+			configurationSnippet: `
+set $args "";
+rewrite ^/old/(.*)$ /new/$1 permanent;
+`,
+			path:               "/old/page?q=test",
+			expectedStatusCode: http.StatusMovedPermanently,
+			expectedResponseHeaders: map[string]string{
+				"Location": "/new/page",
+			},
+		},
+		{
+			desc: "rewrite with empty arguments drops the original query string",
+			configurationSnippet: `
+set $args "";
+rewrite ^/old/(.*)$ /new/$1 break;
+`,
+			path:          "/old/page?q=test",
+			expectedPath:  "/new/page",
+			expectedQuery: "",
+		},
+		{
+			desc: "rewrite with permanent flag does not duplicate query string of request_uri",
+			configurationSnippet: `
+rewrite ^ https://example.com$request_uri permanent;
+`,
+			path:               "/some/path?q=test",
+			expectedStatusCode: http.StatusMovedPermanently,
+			expectedResponseHeaders: map[string]string{
+				"Location": "https://example.com/some/path?q=test",
+			},
+		},
+		{
 			desc: "rewrite in configuration-snippet (location context)",
 			configurationSnippet: `
 rewrite ^/old/(.*)$ /new/$1 last;
