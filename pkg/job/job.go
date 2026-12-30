@@ -3,7 +3,7 @@ package job
 import (
 	"time"
 
-	"github.com/cenkalti/backoff/v4"
+	"github.com/cenkalti/backoff/v7"
 )
 
 var _ backoff.BackOff = (*BackOff)(nil)
@@ -19,20 +19,28 @@ type BackOff struct {
 	*backoff.ExponentialBackOff
 
 	MinJobInterval time.Duration
+
+	startTime time.Time
 }
 
 // NewBackOff creates an instance of BackOff using default values.
 func NewBackOff(backOff *backoff.ExponentialBackOff) *BackOff {
-	backOff.MaxElapsedTime = 0
 	return &BackOff{
 		ExponentialBackOff: backOff,
 		MinJobInterval:     defaultMinJobInterval,
+		startTime:          time.Now(),
 	}
+}
+
+// Reset resets the backoff interval and the elapsed time.
+func (b *BackOff) Reset() {
+	b.ExponentialBackOff.Reset()
+	b.startTime = time.Now()
 }
 
 // NextBackOff calculates the next backoff interval.
 func (b *BackOff) NextBackOff() time.Duration {
-	if b.GetElapsedTime() >= b.MinJobInterval {
+	if time.Since(b.startTime) >= b.MinJobInterval {
 		b.Reset()
 	}
 	return b.ExponentialBackOff.NextBackOff()

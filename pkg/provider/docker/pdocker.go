@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cenkalti/backoff/v4"
+	"github.com/cenkalti/backoff/v7"
 	eventtypes "github.com/moby/moby/api/types/events"
 	"github.com/moby/moby/client"
 	"github.com/rs/zerolog/log"
@@ -142,7 +142,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 		notify := func(err error, time time.Duration) {
 			logger.Error().Err(err).Msgf("Provider error, retrying in %s", time)
 		}
-		err := backoff.RetryNotify(safe.OperationWithRecover(operation), backoff.WithContext(job.NewBackOff(backoff.NewExponentialBackOff()), ctxLog), notify)
+		_, err := backoff.Retry(ctxLog, safe.OperationWithRecover(operation), backoff.WithBackOff(job.NewBackOff(backoff.NewExponentialBackOff())), backoff.WithNotify(notify), backoff.WithMaxElapsedTime(0))
 		if err != nil {
 			logger.Error().Err(err).Msg("Cannot retrieve data")
 		}

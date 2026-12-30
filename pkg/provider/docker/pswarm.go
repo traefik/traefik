@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/cenkalti/backoff/v4"
+	"github.com/cenkalti/backoff/v7"
 	networktypes "github.com/moby/moby/api/types/network"
 	swarmtypes "github.com/moby/moby/api/types/swarm"
 	"github.com/moby/moby/client"
@@ -140,7 +140,7 @@ func (p *SwarmProvider) Provide(configurationChan chan<- dynamic.Message, pool *
 		notify := func(err error, time time.Duration) {
 			logger.Error().Err(err).Msgf("Provider error, retrying in %s", time)
 		}
-		err := backoff.RetryNotify(safe.OperationWithRecover(operation), backoff.WithContext(job.NewBackOff(backoff.NewExponentialBackOff()), ctxLog), notify)
+		_, err := backoff.Retry(ctxLog, safe.OperationWithRecover(operation), backoff.WithBackOff(job.NewBackOff(backoff.NewExponentialBackOff())), backoff.WithNotify(notify), backoff.WithMaxElapsedTime(0))
 		if err != nil {
 			logger.Error().Err(err).Msg("Cannot retrieve data")
 		}
