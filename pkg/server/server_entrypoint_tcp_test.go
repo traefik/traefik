@@ -718,6 +718,81 @@ func TestNormalizePath(t *testing.T) {
 	assert.Equal(t, 1, callCount)
 }
 
+func TestNormalizePath_unallowedCharacters(t *testing.T) {
+	testCases := []struct {
+		desc        string
+		path        string
+		wantRawPath string
+	}{
+		{
+			desc:        "non-ASCII character",
+			path:        "/foo/é",
+			wantRawPath: "/foo/%C3%A9",
+		},
+		{
+			desc:        "non-ASCII character with a percent-encoded slash",
+			path:        "/foo%2fbar/é",
+			wantRawPath: "/foo%2Fbar/%C3%A9",
+		},
+		{
+			desc:        "invalid UTF-8 byte with a percent-encoded slash",
+			path:        "/foo%2Fbar/\xff",
+			wantRawPath: "/foo%2Fbar/%FF",
+		},
+		{
+			desc:        "unallowed ASCII characters with a percent-encoded slash",
+			path:        "/foo%2Fbar/\"<>\\^`{|}",
+			wantRawPath: "/foo%2Fbar/%22%3C%3E%5C%5E%60%7B%7C%7D",
+		},
+		{
+			desc:        "allowed characters with a percent-encoded slash",
+			path:        "/foo%2Fbar/-._~!$&'()*+,;=:@[]",
+			wantRawPath: "/foo%2Fbar/-._~!$&'()*+,;=:@[]",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			reqURL, err := url.ParseRequestURI(test.path)
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodGet, "http://foo", http.NoBody)
+			req.URL = reqURL
+			req.RequestURI = test.path
+
+			var callCount int
+			handler := normalizePath(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				callCount++
+
+				assert.Equal(t, test.wantRawPath, r.URL.RawPath)
+				assert.Equal(t, test.wantRawPath, r.URL.EscapedPath())
+				assert.Equal(t, test.wantRawPath, r.RequestURI)
+			}))
+
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.Equal(t, 1, callCount)
+		})
+	}
+}
+
+// TestIsPathCharacter checks that isPathCharacter is aligned with the characters accepted by URL.EscapedPath.
+func TestIsPathCharacter(t *testing.T) {
+	for i := range 256 {
+		// The percent character is only valid as part of a percent-encoding.
+		if i == '%' {
+			continue
+		}
+
+		path := "/" + string([]byte{byte(i)}) + "%2F"
+		u := url.URL{Path: strings.ReplaceAll(path, "%2F", "/"), RawPath: path}
+
+		assert.Equal(t, u.EscapedPath() == path, isPathCharacter(byte(i)), "%q", byte(i))
+	}
+}
+
 func TestNormalizePath_malformedPercentEncoding(t *testing.T) {
 	tests := []struct {
 		desc    string

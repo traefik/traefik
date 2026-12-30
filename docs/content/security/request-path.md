@@ -37,6 +37,7 @@ Here is the list of the encoded characters that are allowed by default:
 Traefik normalizes the request path by decoding the unreserved percent-encoded characters,
 as they are equivalent to their non-encoded form (according to [rfc3986#section-2.3](https://datatracker.ietf.org/doc/html/rfc3986#section-2.3)),
 and capitalizing the percent-encoded characters (according to [rfc3986#section-6.2.2.1](https://datatracker.ietf.org/doc/html/rfc3986#section-6.2.2.1)).
+It also percent-encodes the characters that are not allowed in a path (according to [rfc3986#section-3.3](https://datatracker.ietf.org/doc/html/rfc3986#section-3.3)).
 
 ### 3. Path Sanitization
 
