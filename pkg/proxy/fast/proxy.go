@@ -3,9 +3,11 @@ package fast
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -85,6 +87,26 @@ func (w *writeFlusher) Write(b []byte) (int, error) {
 	}
 
 	return n, nil
+}
+
+// clientWriter reports a failed write to the client as a cancellation of the request,
+// as copying the response only fails because of the backend when reading from it.
+type clientWriter struct {
+	io.Writer
+}
+
+func (w clientWriter) Write(b []byte) (int, error) {
+	n, err := w.Writer.Write(b)
+	if err == nil {
+		return n, nil
+	}
+
+	// The write timeout is enforced by Traefik, the client did not cancel the request.
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return n, err
+	}
+
+	return n, fmt.Errorf("writing response to the client: %w: %w", context.Canceled, err)
 }
 
 type timeoutError struct {
