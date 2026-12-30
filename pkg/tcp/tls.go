@@ -36,14 +36,14 @@ type TLSHandler struct {
 }
 
 // ServeTCP terminates the TLS connection.
-func (t *TLSHandler) ServeTCP(conn WriteCloser) {
+func (t *TLSHandler) ServeTCP(ctx context.Context, conn WriteCloser) {
 	tlsConn := tls.Server(TLSConn{WriteCloser: conn, TLSOptionsName: t.TLSOptionsName}, t.Config)
 	if t.HandshakeTimeout <= 0 {
-		t.Next.ServeTCP(tlsConn)
+		t.Next.ServeTCP(ctx, tlsConn)
 		return
 	}
 
-	t.Next.ServeTCP(&handshakeConn{Conn: tlsConn, timeout: t.HandshakeTimeout})
+	t.Next.ServeTCP(ctx, &handshakeConn{Conn: tlsConn, timeout: t.HandshakeTimeout})
 }
 
 // handshakeConn is a TLS connection that performs its handshake, bounded by a timeout,

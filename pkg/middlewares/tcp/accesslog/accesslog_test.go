@@ -2,6 +2,7 @@ package accesslog
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -41,7 +42,7 @@ func TestWrapHandler(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			next := tcp.HandlerFunc(func(conn tcp.WriteCloser) {})
+			next := tcp.HandlerFunc(func(_ context.Context, conn tcp.WriteCloser) {})
 
 			handler, err := WrapHandler(t.Context(), test.logger, "web", "router@file", "service@file", tcpaccesslog.TLSModeNone)(next)
 			require.NoError(t, err)
@@ -66,7 +67,7 @@ func TestAccessLogMiddleware_ServeTCP(t *testing.T) {
 		_, _ = io.ReadFull(clientConn, make([]byte, 5))
 	}()
 
-	next := tcp.HandlerFunc(func(conn tcp.WriteCloser) {
+	next := tcp.HandlerFunc(func(_ context.Context, conn tcp.WriteCloser) {
 		_, err := io.ReadFull(conn, make([]byte, 4))
 		assert.NoError(t, err)
 
@@ -77,7 +78,7 @@ func TestAccessLogMiddleware_ServeTCP(t *testing.T) {
 	middleware, err := WrapHandler(t.Context(), logger, "web", "router@file", "service@file", tcpaccesslog.TLSModeNone)(next)
 	require.NoError(t, err)
 
-	middleware.ServeTCP(pipeConn{Conn: serverConn})
+	middleware.ServeTCP(t.Context(), pipeConn{Conn: serverConn})
 
 	entries := readEntries(t, logFile)
 	require.Len(t, entries, 1)
@@ -144,7 +145,7 @@ func TestAccessLogMiddleware_ServeTCP_tls(t *testing.T) {
 				_, _ = client.Write([]byte("ping"))
 			}()
 
-			next := tcp.HandlerFunc(func(conn tcp.WriteCloser) {
+			next := tcp.HandlerFunc(func(_ context.Context, conn tcp.WriteCloser) {
 				_, err := io.ReadFull(conn, make([]byte, 4))
 				assert.NoError(t, err)
 			})
@@ -152,7 +153,7 @@ func TestAccessLogMiddleware_ServeTCP_tls(t *testing.T) {
 			middleware, err := WrapHandler(t.Context(), logger, "websecure", "router@file", "service@file", tcpaccesslog.TLSModeTerminated)(next)
 			require.NoError(t, err)
 
-			middleware.ServeTCP(tls.Server(serverConn, &tls.Config{
+			middleware.ServeTCP(t.Context(), tls.Server(serverConn, &tls.Config{
 				Certificates: []tls.Certificate{*cert},
 				MaxVersion:   tls.VersionTLS12,
 				CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
@@ -225,7 +226,7 @@ func TestAccessLogMiddleware_ServeTCP_tlsCurve(t *testing.T) {
 				_, _ = client.Write([]byte("ping"))
 			}()
 
-			next := tcp.HandlerFunc(func(conn tcp.WriteCloser) {
+			next := tcp.HandlerFunc(func(_ context.Context, conn tcp.WriteCloser) {
 				_, err := io.ReadFull(conn, make([]byte, 4))
 				assert.NoError(t, err)
 			})
@@ -233,7 +234,7 @@ func TestAccessLogMiddleware_ServeTCP_tlsCurve(t *testing.T) {
 			middleware, err := WrapHandler(t.Context(), logger, "websecure", "router@file", "service@file", tcpaccesslog.TLSModeTerminated)(next)
 			require.NoError(t, err)
 
-			middleware.ServeTCP(tls.Server(serverConn, &tls.Config{Certificates: []tls.Certificate{*cert}}))
+			middleware.ServeTCP(t.Context(), tls.Server(serverConn, &tls.Config{Certificates: []tls.Certificate{*cert}}))
 
 			entries := readEntries(t, logFile)
 			require.Len(t, entries, 1)

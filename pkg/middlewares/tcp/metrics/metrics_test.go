@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"context"
 	"crypto/tls"
 	"io"
 	"maps"
@@ -43,7 +44,7 @@ func TestRouterMetricsHandler(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			next := tcp.HandlerFunc(func(conn tcp.WriteCloser) {})
+			next := tcp.HandlerFunc(func(_ context.Context, conn tcp.WriteCloser) {})
 
 			handler, err := RouterMetricsHandler(t.Context(), test.registry, "web", "router@file", "service@file", nil)(next)
 			require.NoError(t, err)
@@ -58,7 +59,7 @@ func TestMetricsMiddleware_ServeTCP(t *testing.T) {
 	registry := newRegistryMock(true)
 
 	var openConnections map[string]float64
-	next := tcp.HandlerFunc(func(conn tcp.WriteCloser) {
+	next := tcp.HandlerFunc(func(_ context.Context, conn tcp.WriteCloser) {
 		openConnections = maps.Clone(registry.gauge.values)
 
 		_, err := conn.Read(make([]byte, 8))
@@ -70,7 +71,7 @@ func TestMetricsMiddleware_ServeTCP(t *testing.T) {
 
 	handler := NewRouterMiddleware(t.Context(), next, registry, "web", "router@file", "service@file", &dynamic.RouterTCPTLSConfig{Passthrough: true})
 
-	handler.ServeTCP(connMock{localAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080}})
+	handler.ServeTCP(t.Context(), connMock{localAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080}})
 
 	labels := "traefik.entrypoint.name=web,traefik.router.name=router@file,traefik.service.name=service@file,traefik.tls.mode=passthrough,network.type=ipv4"
 
@@ -107,7 +108,7 @@ func TestMetricsMiddleware_ServeTCP_tls(t *testing.T) {
 	registry := newRegistryMock(true)
 
 	var beforeHandshake, afterHandshake, countedBeforeHandshake map[string]float64
-	next := tcp.HandlerFunc(func(conn tcp.WriteCloser) {
+	next := tcp.HandlerFunc(func(_ context.Context, conn tcp.WriteCloser) {
 		beforeHandshake = maps.Clone(registry.tlsGauge.values)
 		countedBeforeHandshake = maps.Clone(registry.tlsCounter.values)
 
@@ -122,7 +123,7 @@ func TestMetricsMiddleware_ServeTCP_tls(t *testing.T) {
 
 	handler := NewRouterMiddleware(t.Context(), next, registry, "websecure", "router@file", "service@file", &dynamic.RouterTCPTLSConfig{})
 
-	handler.ServeTCP(tls.Server(serverConn, &tls.Config{
+	handler.ServeTCP(t.Context(), tls.Server(serverConn, &tls.Config{
 		Certificates: []tls.Certificate{*cert},
 		MaxVersion:   tls.VersionTLS12,
 		CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
@@ -172,7 +173,7 @@ func TestMetricsMiddleware_ServeTCP_tlsWithoutData(t *testing.T) {
 	registry := newRegistryMock(true)
 
 	var afterHandshake map[string]float64
-	next := tcp.HandlerFunc(func(conn tcp.WriteCloser) {
+	next := tcp.HandlerFunc(func(_ context.Context, conn tcp.WriteCloser) {
 		_, err := conn.Read(make([]byte, 4))
 		assert.ErrorIs(t, err, io.EOF)
 
@@ -181,7 +182,7 @@ func TestMetricsMiddleware_ServeTCP_tlsWithoutData(t *testing.T) {
 
 	handler := NewRouterMiddleware(t.Context(), next, registry, "websecure", "router@file", "service@file", &dynamic.RouterTCPTLSConfig{})
 
-	handler.ServeTCP(tls.Server(serverConn, &tls.Config{
+	handler.ServeTCP(t.Context(), tls.Server(serverConn, &tls.Config{
 		Certificates: []tls.Certificate{*cert},
 		MaxVersion:   tls.VersionTLS12,
 		CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
@@ -225,7 +226,7 @@ func TestMetricsMiddleware_ServeTCP_tlsHandshakeTimeout(t *testing.T) {
 
 	registry := newRegistryMock(true)
 
-	next := tcp.HandlerFunc(func(conn tcp.WriteCloser) {
+	next := tcp.HandlerFunc(func(_ context.Context, conn tcp.WriteCloser) {
 		_, err := io.ReadFull(conn, make([]byte, 4))
 		assert.NoError(t, err)
 
@@ -243,7 +244,7 @@ func TestMetricsMiddleware_ServeTCP_tlsHandshakeTimeout(t *testing.T) {
 		HandshakeTimeout: 5 * time.Second,
 	}
 
-	handler.ServeTCP(pipeConn{Conn: serverConn})
+	handler.ServeTCP(t.Context(), pipeConn{Conn: serverConn})
 
 	labels := "traefik.entrypoint.name=websecure,traefik.router.name=router@file,traefik.service.name=service@file,network.type=,tls.protocol.version=1.2,tls.cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
 

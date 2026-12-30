@@ -219,7 +219,7 @@ func startTCPAccessLoggedEntryPoint(t *testing.T, httpsTLSConfig *tls.Config, wi
 
 	if withTCPRouter {
 		tcpHandler, err := accesslog.WrapHandler(t.Context(), logger, "web", "tcp@file", "service@file", tcpaccesslog.TLSModeNone)(
-			tcp.HandlerFunc(func(conn tcp.WriteCloser) {
+			tcp.HandlerFunc(func(_ context.Context, conn tcp.WriteCloser) {
 				_, _ = io.ReadFull(conn, make([]byte, 4))
 				_ = conn.Close()
 			}),

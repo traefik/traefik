@@ -1,6 +1,7 @@
 package tcp
 
 import (
+	"context"
 	"crypto/tls"
 	"math"
 	"net"
@@ -367,7 +368,7 @@ func TestRuntimeConfiguration(t *testing.T) {
 				},
 				[]*traefiktls.CertAndStores{})
 
-			middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
+			middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares, nil)
 
 			routerManager := NewManager(conf, serviceManager, middlewaresBuilder,
 				nil, nil, nil, tlsManager, nil, nil)
@@ -462,7 +463,7 @@ func TestConflictingTLSOptions(t *testing.T) {
 				},
 				[]*traefiktls.CertAndStores{})
 
-			middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
+			middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares, nil)
 
 			routerManager := NewManager(conf, serviceManager, middlewaresBuilder, nil, nil, nil, tlsManager, nil, nil)
 
@@ -523,7 +524,7 @@ func TestTLSHandshakeTimeout(t *testing.T) {
 		map[string]traefiktls.Options{"default": {}},
 		[]*traefiktls.CertAndStores{})
 
-	middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
+	middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares, nil)
 
 	routerManager := NewManager(conf, serviceManager, middlewaresBuilder, nil, nil, nil, tlsManager, nil, map[string]time.Duration{"web": 42 * time.Second})
 
@@ -576,7 +577,7 @@ func TestHTTPSForwarderGetsTLSConn(t *testing.T) {
 		map[string]traefiktls.Options{"default": {}},
 		[]*traefiktls.CertAndStores{})
 
-	middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
+	middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares, nil)
 
 	routerManager := NewManager(conf, serviceManager, middlewaresBuilder, nil, nil, nil, tlsManager, nil, map[string]time.Duration{"web": 42 * time.Second})
 
@@ -584,7 +585,7 @@ func TestHTTPSForwarderGetsTLSConn(t *testing.T) {
 	require.Contains(t, handlers, "web")
 
 	var conns []tcp2.WriteCloser
-	handlers["web"].SetHTTPSForwarder(tcp2.HandlerFunc(func(conn tcp2.WriteCloser) {
+	handlers["web"].SetHTTPSForwarder(tcp2.HandlerFunc(func(_ context.Context, conn tcp2.WriteCloser) {
 		conns = append(conns, conn)
 	}))
 
@@ -595,8 +596,8 @@ func TestHTTPSForwarderGetsTLSConn(t *testing.T) {
 	require.NotNil(t, hostHandler)
 
 	// The TLS handlers do not read from the connection before calling the forwarder.
-	hostHandler.ServeTCP(nil)
-	handlers["web"].httpsForwarder.ServeTCP(nil)
+	hostHandler.ServeTCP(t.Context(), nil)
+	handlers["web"].httpsForwarder.ServeTCP(t.Context(), nil)
 
 	require.Len(t, conns, 2)
 	for _, conn := range conns {

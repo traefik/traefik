@@ -2,6 +2,7 @@ package tcp
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -40,7 +41,7 @@ func isPostgres(conn *peekConn) (bool, error) {
 
 // servePostgres serves a connection with a Postgres client negotiating a STARTTLS session.
 // It handles TCP TLS routing, after accepting to start the STARTTLS session.
-func (r *Router) servePostgres(conn *peekConn) error {
+func (r *Router) servePostgres(ctx context.Context, conn *peekConn) error {
 	if _, err := conn.Write(PostgresStartTLSReply); err != nil {
 		return fmt.Errorf("writing PostgresStartTLSReply: %w", err)
 	}
@@ -87,7 +88,7 @@ func (r *Router) servePostgres(conn *peekConn) error {
 		proxiedConn = &postgresConn{WriteCloser: conn}
 	}
 
-	handlerTCPTLS.ServeTCP(proxiedConn)
+	handlerTCPTLS.ServeTCP(ctx, proxiedConn)
 	return nil
 }
 

@@ -99,7 +99,7 @@ func RouterMetricsHandler(ctx context.Context, registry metrics.Registry, entryP
 }
 
 // ServeTCP serves the given TCP connection.
-func (m *metricsMiddleware) ServeTCP(conn tcp.WriteCloser) {
+func (m *metricsMiddleware) ServeTCP(ctx context.Context, conn tcp.WriteCloser) {
 	start := time.Now()
 
 	networkLabels := getNetworkLabels(conn)
@@ -124,7 +124,7 @@ func (m *metricsMiddleware) ServeTCP(conn tcp.WriteCloser) {
 			receivedBytes: m.receivedBytesCounter.With(labels...),
 			sentBytes:     m.sentBytesCounter.With(labels...),
 		}
-		m.next.ServeTCP(conn)
+		m.next.ServeTCP(ctx, conn)
 
 		return
 	}
@@ -146,7 +146,7 @@ func (m *metricsMiddleware) ServeTCP(conn tcp.WriteCloser) {
 		receivedBytes: m.receivedBytesCounter.With(labels...),
 		sentBytes:     m.sentBytesCounter.With(labels...),
 	}
-	m.next.ServeTCP(conn)
+	m.next.ServeTCP(ctx, conn)
 }
 
 // getNetworkLabels returns the network.type label of the given connection.

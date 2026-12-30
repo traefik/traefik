@@ -45,9 +45,9 @@ func WrapHandler(ctx context.Context, logger *tcpaccesslog.Logger, entryPointNam
 }
 
 // ServeTCP logs the given connection once it has been served.
-func (a *accessLogMiddleware) ServeTCP(conn tcp.WriteCloser) {
+func (a *accessLogMiddleware) ServeTCP(ctx context.Context, conn tcp.WriteCloser) {
 	cConn := &countingConn{WriteCloser: conn}
-	a.next.ServeTCP(cConn)
+	a.next.ServeTCP(ctx, cConn)
 
 	a.logger.LogConnection(conn, tcpaccesslog.Entry{
 		EntryPointName: a.entryPointName,

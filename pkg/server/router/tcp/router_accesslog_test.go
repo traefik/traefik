@@ -2,6 +2,7 @@ package tcp
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"io"
@@ -145,7 +146,7 @@ func TestRouter_ServeTCP_unhandledAccessLog(t *testing.T) {
 
 			go test.client(clientConn)
 
-			router.ServeTCP(pipeWriteCloser{Conn: serverConn, start: time.Now(), remoteAddr: test.remoteAddr})
+			router.ServeTCP(t.Context(), pipeWriteCloser{Conn: serverConn, start: time.Now(), remoteAddr: test.remoteAddr})
 
 			entries := readAccessLogEntries(t, logFile)
 			require.Len(t, entries, 1)
@@ -190,7 +191,7 @@ func TestRouter_ServeTCP_unhandledAccessLog(t *testing.T) {
 func TestRouter_ServeTCP_handledConnectionNotLoggedByEntryPoint(t *testing.T) {
 	router, logFile := newAccessLoggedRouter(t)
 
-	handler := traefiktcp.HandlerFunc(func(conn traefiktcp.WriteCloser) {
+	handler := traefiktcp.HandlerFunc(func(_ context.Context, conn traefiktcp.WriteCloser) {
 		_ = conn.Close()
 	})
 	require.NoError(t, router.muxerTCP.AddRoute("HostSNI(`*`)", "", 1, "file", handler))
@@ -201,7 +202,7 @@ func TestRouter_ServeTCP_handledConnectionNotLoggedByEntryPoint(t *testing.T) {
 		_ = clientConn.Close()
 	})
 
-	router.ServeTCP(pipeWriteCloser{Conn: serverConn})
+	router.ServeTCP(t.Context(), pipeWriteCloser{Conn: serverConn})
 
 	// The connections handled by a router are logged by the access log middleware of the router.
 	assert.Empty(t, readAccessLogEntries(t, logFile))
@@ -211,7 +212,7 @@ func TestRouter_ServeTCP_passthroughAccessLog(t *testing.T) {
 	router, logFile := newAccessLoggedRouter(t)
 
 	handler, err := accesslog.WrapHandler(t.Context(), router.accessLogger, "web", "router@file", "service@file", tcpaccesslog.TLSModePassthrough)(
-		traefiktcp.HandlerFunc(func(conn traefiktcp.WriteCloser) {
+		traefiktcp.HandlerFunc(func(_ context.Context, conn traefiktcp.WriteCloser) {
 			_ = conn.Close()
 		}),
 	)
@@ -228,7 +229,7 @@ func TestRouter_ServeTCP_passthroughAccessLog(t *testing.T) {
 		_ = tls.Client(clientConn, &tls.Config{ServerName: "foo.localhost", InsecureSkipVerify: true}).Handshake()
 	}()
 
-	router.ServeTCP(pipeWriteCloser{Conn: serverConn, start: time.Now()})
+	router.ServeTCP(t.Context(), pipeWriteCloser{Conn: serverConn, start: time.Now()})
 
 	entries := readAccessLogEntries(t, logFile)
 	require.Len(t, entries, 1)

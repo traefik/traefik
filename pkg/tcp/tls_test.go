@@ -1,6 +1,7 @@
 package tcp
 
 import (
+	"context"
 	"crypto/tls"
 	"io"
 	"net"
@@ -16,7 +17,7 @@ func TestTLSHandler_HandshakeTimeout(t *testing.T) {
 	t.Parallel()
 
 	nextCalled := make(chan struct{})
-	handler := newTestTLSHandler(t, func(conn WriteCloser) {
+	handler := newTestTLSHandler(t, func(_ context.Context, conn WriteCloser) {
 		close(nextCalled)
 
 		// Reads from the connection, as the TCP proxy does.
@@ -62,7 +63,7 @@ func TestTLSHandler_HandshakeTimeout(t *testing.T) {
 func TestTLSHandler_HandshakeTimeout_completedHandshake(t *testing.T) {
 	t.Parallel()
 
-	handler := newTestTLSHandler(t, func(conn WriteCloser) {
+	handler := newTestTLSHandler(t, func(_ context.Context, conn WriteCloser) {
 		defer conn.Close()
 
 		// Echoes the data sent by the client.
@@ -120,7 +121,7 @@ func serveTestTLSHandler(t *testing.T, handler *TLSHandler) string {
 			return
 		}
 
-		handler.ServeTCP(conn.(*net.TCPConn))
+		handler.ServeTCP(t.Context(), conn.(*net.TCPConn))
 	}()
 
 	return listener.Addr().String()
