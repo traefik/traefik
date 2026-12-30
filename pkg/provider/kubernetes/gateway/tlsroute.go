@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/provider"
+	"github.com/traefik/traefik/v3/pkg/provider/kubernetes/k8s"
 	"github.com/traefik/traefik/v3/pkg/tls"
 	"github.com/traefik/traefik/v3/pkg/types"
 	corev1 "k8s.io/api/core/v1"
@@ -21,9 +22,9 @@ import (
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithListeners, conf *dynamic.Configuration, statusReport *statusReport) {
+func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithListeners, conf *dynamic.Configuration, statusReport *StatusReport) {
 	logger := log.Ctx(ctx)
-	routes, err := p.client.ListTLSRoutes()
+	routes, err := p.k8sClient.ListTLSRoutes()
 	if err != nil {
 		logger.Error().Err(err).Msgf("Unable to list TLSRoute")
 		return
@@ -46,6 +47,8 @@ func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithList
 		}
 
 		for _, match := range routeParentRefs {
+			routeParentRef := dynamic.MakeKubernetesRef(route, fmt.Sprintf("/spec/parentRefs/%d", match.ParentRefIndex))
+
 			acceptedCondition := metav1.Condition{
 				Type:               string(gatev1.RouteConditionAccepted),
 				Status:             metav1.ConditionFalse,
@@ -80,7 +83,7 @@ func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithList
 
 				// The ResolvedRefs condition must be reported for every parentRef,
 				// even when the route does not attach to the listener.
-				routerConfs, condition := p.loadTLSRoute(match.GatewayName, match.GatewayNamespace, listener, route, hostnames, statusReport)
+				routerConfs, condition := p.loadTLSRoute(match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef, hostnames, statusReport)
 				if resolvedRefCondition == nil || resolvedRefCondition.Status == metav1.ConditionTrue {
 					resolvedRefCondition = new(condition)
 				}
@@ -136,7 +139,7 @@ type tlsRouteRouter struct {
 	Conf *dynamic.Configuration
 }
 
-func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener gatewayListener, route *gatev1.TLSRoute, hostnames []gatev1.Hostname, statusReport *statusReport) ([]tlsRouteRouter, metav1.Condition) {
+func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener gatewayListener, route *gatev1.TLSRoute, routeParentRef dynamic.KubernetesRef, hostnames []gatev1.Hostname, statusReport *StatusReport) ([]tlsRouteRouter, metav1.Condition) {
 	var routers []tlsRouteRouter
 
 	condition := metav1.Condition{
@@ -154,6 +157,8 @@ func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener g
 			continue
 		}
 
+		ruleSource := dynamic.MakeKubernetesRef(route, fmt.Sprintf("/spec/rules/%d", ri))
+
 		rule, priority := hostSNIRule(hostnames)
 		router := dynamic.TCPRouter{
 			RuleSyntax:  "default",
@@ -162,7 +167,13 @@ func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener g
 			EntryPoints: []string{listener.EPName},
 			TLS: &dynamic.RouterTCPTLSConfig{
 				Passthrough: listener.TLS != nil && listener.TLS.Mode != nil && *listener.TLS.Mode == gatev1.TLSModePassthrough,
+				Options:     listener.TLSOptionsName,
 			},
+			Metadata: k8s.NewMetadata(
+				routeParentRef,
+				ruleSource,
+				listener.ListenerSource,
+			),
 		}
 
 		// The rule tells apart the routers of the listeners sharing the entry point,
@@ -199,7 +210,7 @@ func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener g
 		}
 
 		var serviceCondition *metav1.Condition
-		router.Service, serviceCondition = p.loadTLSWRRService(gatewayName, gatewayNamespace, listener, routerConf, routerName, routeRule.BackendRefs, route, statusReport)
+		router.Service, serviceCondition = p.loadTLSWRRService(gatewayName, gatewayNamespace, listener, routerConf, routerName, routeRule.BackendRefs, route, ruleSource, statusReport)
 		if serviceCondition != nil {
 			condition = *serviceCondition
 		}
@@ -212,16 +223,20 @@ func (p *Provider) loadTLSRoute(gatewayName, gatewayNamespace string, listener g
 }
 
 // loadTLSWRRService is generating a WRR service, even when there is only one target.
-func (p *Provider) loadTLSWRRService(gatewayName, gatewayNamespace string, listener gatewayListener, conf *dynamic.Configuration, routerName string, backendRefs []gatev1.BackendRef, route *gatev1.TLSRoute, statusReport *statusReport) (string, *metav1.Condition) {
+func (p *Provider) loadTLSWRRService(gatewayName, gatewayNamespace string, listener gatewayListener, conf *dynamic.Configuration, routerName string, backendRefs []gatev1.BackendRef, route *gatev1.TLSRoute, ruleSource dynamic.KubernetesRef, statusReport *StatusReport) (string, *metav1.Condition) {
 	name := routerName + "-wrr"
 	if _, ok := conf.TCP.Services[name]; ok {
 		return name, nil
 	}
 
+	backendsSource := dynamic.MakeKubernetesRef(route, ruleSource.Path+"/backendRefs")
+
 	var wrr dynamic.TCPWeightedRoundRobin
 	var condition *metav1.Condition
 	for bi, backendRef := range backendRefs {
-		svcName, svc, errCondition := p.loadTLSService(gatewayName, gatewayNamespace, listener, conf, routerName, route, bi, backendRef, statusReport)
+		backendSource := dynamic.MakeKubernetesRef(route, fmt.Sprintf("%s/%d", backendsSource.Path, bi))
+
+		svcName, svc, errCondition := p.loadTLSService(gatewayName, gatewayNamespace, listener, conf, routerName, route, bi, backendRef, backendSource, statusReport)
 		weight := new(int(ptr.Deref(backendRef.Weight, 1)))
 
 		if errCondition != nil {
@@ -232,6 +247,7 @@ func (p *Provider) loadTLSWRRService(gatewayName, gatewayNamespace string, liste
 				LoadBalancer: &dynamic.TCPServersLoadBalancer{
 					Servers: []dynamic.TCPServer{},
 				},
+				Metadata: k8s.NewServiceMetadata(backendsSource),
 			}
 
 			wrr.Services = append(wrr.Services, dynamic.TCPWRRService{
@@ -251,11 +267,11 @@ func (p *Provider) loadTLSWRRService(gatewayName, gatewayNamespace string, liste
 		})
 	}
 
-	conf.TCP.Services[name] = &dynamic.TCPService{Weighted: &wrr}
+	conf.TCP.Services[name] = &dynamic.TCPService{Weighted: &wrr, Metadata: k8s.NewServiceMetadata(backendsSource)}
 	return name, condition
 }
 
-func (p *Provider) loadTLSService(gatewayName, gatewayNamespace string, listener gatewayListener, conf *dynamic.Configuration, routerName string, route *gatev1.TLSRoute, backendIndex int, backendRef gatev1.BackendRef, statusReport *statusReport) (string, *dynamic.TCPService, *metav1.Condition) {
+func (p *Provider) loadTLSService(gatewayName, gatewayNamespace string, listener gatewayListener, conf *dynamic.Configuration, routerName string, route *gatev1.TLSRoute, backendIndex int, backendRef gatev1.BackendRef, backendSource dynamic.KubernetesRef, statusReport *StatusReport) (string, *dynamic.TCPService, *metav1.Condition) {
 	kind := ptr.Deref(backendRef.Kind, kindService)
 
 	group := groupCore
@@ -320,7 +336,7 @@ func (p *Provider) loadTLSService(gatewayName, gatewayNamespace string, listener
 		}
 	}
 
-	lb, st, errCondition := p.loadTLSServers(gatewayName, gatewayNamespace, namespace, route, backendRef, listener, statusReport)
+	lb, st, metadata, errCondition := p.loadTLSServers(gatewayName, gatewayNamespace, namespace, route, backendRef, listener, statusReport)
 	if errCondition != nil {
 		return serviceName, nil, errCondition
 	}
@@ -330,13 +346,15 @@ func (p *Provider) loadTLSService(gatewayName, gatewayNamespace string, listener
 		conf.TCP.ServersTransports[serviceName] = st
 	}
 
-	return serviceName, &dynamic.TCPService{LoadBalancer: lb}, nil
+	metadata.Kubernetes.Sources.Add(backendSource)
+
+	return serviceName, &dynamic.TCPService{LoadBalancer: lb, Metadata: metadata}, nil
 }
 
-func (p *Provider) loadTLSServers(gatewayName, gatewayNamespace, namespace string, route *gatev1.TLSRoute, backendRef gatev1.BackendRef, listener gatewayListener, statusReport *statusReport) (*dynamic.TCPServersLoadBalancer, *dynamic.TCPServersTransport, *metav1.Condition) {
-	backendAddresses, svcPort, err := p.getBackendAddresses(namespace, backendRef)
+func (p *Provider) loadTLSServers(gatewayName, gatewayNamespace, namespace string, route *gatev1.TLSRoute, backendRef gatev1.BackendRef, listener gatewayListener, statusReport *StatusReport) (*dynamic.TCPServersLoadBalancer, *dynamic.TCPServersTransport, *dynamic.ServiceMetadata, *metav1.Condition) {
+	backendAddresses, svcPort, metadata, err := p.getBackendAddresses(namespace, backendRef)
 	if err != nil {
-		return nil, nil, &metav1.Condition{
+		return nil, nil, nil, &metav1.Condition{
 			Type:               string(gatev1.RouteConditionResolvedRefs),
 			Status:             metav1.ConditionFalse,
 			ObservedGeneration: route.GetGeneration(),
@@ -346,9 +364,9 @@ func (p *Provider) loadTLSServers(gatewayName, gatewayNamespace, namespace strin
 		}
 	}
 
-	backendTLSPolicies, err := p.client.ListBackendTLSPoliciesForService(namespace, string(backendRef.Name))
+	backendTLSPolicies, err := p.k8sClient.ListBackendTLSPoliciesForService(namespace, string(backendRef.Name))
 	if err != nil {
-		return nil, nil, &metav1.Condition{
+		return nil, nil, nil, &metav1.Condition{
 			Type:               string(gatev1.RouteConditionResolvedRefs),
 			Status:             metav1.ConditionFalse,
 			ObservedGeneration: route.Generation,
@@ -419,13 +437,25 @@ func (p *Provider) loadTLSServers(gatewayName, gatewayNamespace, namespace strin
 			serversTransport, resolvedRefCondition = p.loadTCPServersTransport(namespace, policy, listener.BackendClientCertificates)
 
 			policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, resolvedRefCondition)
+
+			// An invalid TLS option rejects the policy as an unresolved reference does,
+			// so that the backend is not reached with TLS settings weaker than the ones the policy asks for.
+			var errReason gatev1.PolicyConditionReason
+			var errMessage string
 			if resolvedRefCondition.Status == metav1.ConditionFalse {
+				errReason, errMessage = gatev1.BackendTLSPolicyReasonNoValidCACertificate, resolvedRefCondition.Message
+			} else if err := applyTCPTLSOptions(serversTransport.TLS, policy.Spec.Options); err != nil {
+				errReason, errMessage = gatev1.PolicyReasonInvalid, err.Error()
+			}
+
+			if errReason != "" {
 				policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, metav1.Condition{
 					Type:               string(gatev1.PolicyConditionAccepted),
 					Status:             metav1.ConditionFalse,
 					ObservedGeneration: policy.Generation,
 					LastTransitionTime: metav1.Now(),
-					Reason:             string(gatev1.BackendTLSPolicyReasonNoValidCACertificate),
+					Reason:             string(errReason),
+					Message:            errMessage,
 				})
 			} else {
 				policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, metav1.Condition{
@@ -441,21 +471,25 @@ func (p *Provider) loadTLSServers(gatewayName, gatewayNamespace, namespace strin
 
 			// When something went wrong during the loading of a ServersTransport,
 			// we stop here and return a route condition error.
-			if resolvedRefCondition.Status == metav1.ConditionFalse {
-				return nil, nil, &metav1.Condition{
+			if errReason != "" {
+				return nil, nil, nil, &metav1.Condition{
 					Type:               string(gatev1.RouteConditionResolvedRefs),
 					Status:             metav1.ConditionFalse,
 					ObservedGeneration: route.Generation,
 					LastTransitionTime: metav1.Now(),
 					Reason:             string(gatev1.RouteReasonRefNotPermitted),
-					Message:            fmt.Sprintf("Cannot apply BackendTLSPolicy for Service %s/%s: %s", namespace, string(backendRef.Name), resolvedRefCondition.Message),
+					Message:            fmt.Sprintf("Cannot apply BackendTLSPolicy for Service %s/%s: %s", namespace, string(backendRef.Name), errMessage),
 				}
+			}
+
+			if len(listener.BackendClientCertificates) > 0 {
+				serversTransport.Metadata.Kubernetes.Sources.Add(listener.BackendTLSSource)
 			}
 		}
 	}
 
 	if svcPort.Protocol != corev1.ProtocolTCP {
-		return nil, nil, &metav1.Condition{
+		return nil, nil, nil, &metav1.Condition{
 			Type:               string(gatev1.RouteConditionResolvedRefs),
 			Status:             metav1.ConditionFalse,
 			ObservedGeneration: route.GetGeneration(),
@@ -475,7 +509,7 @@ func (p *Provider) loadTLSServers(gatewayName, gatewayNamespace, namespace strin
 			TLS: serversTransport != nil && serversTransport.TLS != nil && !passthrough,
 		})
 	}
-	return lb, serversTransport, nil
+	return lb, serversTransport, metadata, nil
 }
 
 func (p *Provider) loadTCPServersTransport(namespace string, policy *gatev1.BackendTLSPolicy, clientCertificates tls.Certificates) (*dynamic.TCPServersTransport, metav1.Condition) {
@@ -484,6 +518,7 @@ func (p *Provider) loadTCPServersTransport(namespace string, policy *gatev1.Back
 			ServerName:   string(policy.Spec.Validation.Hostname),
 			Certificates: clientCertificates,
 		},
+		Metadata: k8s.NewMetadata(dynamic.MakeKubernetesRef(policy, "/spec")),
 	}
 
 	if len(policy.Spec.Validation.SubjectAltNames) > 0 {
@@ -543,7 +578,7 @@ func (p *Provider) loadTCPServersTransport(namespace string, policy *gatev1.Back
 		}
 
 		// GEP-5075 requires the InvalidKind reason when the cluster does not serve the ClusterTrustBundle API.
-		if isClusterTrustBundle && !p.client.clusterTrustBundleAPIServed {
+		if isClusterTrustBundle && !p.k8sClient.clusterTrustBundleAPIServed {
 			return nil, metav1.Condition{
 				Type:               string(gatev1.BackendTLSPolicyConditionResolvedRefs),
 				Status:             metav1.ConditionFalse,
@@ -554,7 +589,7 @@ func (p *Provider) loadTCPServersTransport(namespace string, policy *gatev1.Back
 			}
 		}
 
-		if isClusterTrustBundle && !p.client.clusterTrustBundleAllowed {
+		if isClusterTrustBundle && !p.k8sClient.clusterTrustBundleAllowed {
 			return nil, metav1.Condition{
 				Type:               string(gatev1.BackendTLSPolicyConditionResolvedRefs),
 				Status:             metav1.ConditionFalse,
@@ -568,7 +603,7 @@ func (p *Provider) loadTCPServersTransport(namespace string, policy *gatev1.Back
 		var caCRT string
 		switch caCertRef.Kind {
 		case kindConfigMap:
-			configmap, err := p.client.GetConfigMap(namespace, string(caCertRef.Name))
+			configmap, err := p.k8sClient.GetConfigMap(namespace, string(caCertRef.Name))
 			if err != nil {
 				return nil, metav1.Condition{
 					Type:               string(gatev1.BackendTLSPolicyConditionResolvedRefs),
@@ -581,7 +616,7 @@ func (p *Provider) loadTCPServersTransport(namespace string, policy *gatev1.Back
 			}
 			caCRT = configmap.Data["ca.crt"]
 		case kindSecret:
-			secret, err := p.client.GetSecret(namespace, string(caCertRef.Name))
+			secret, err := p.k8sClient.GetSecret(namespace, string(caCertRef.Name))
 			if err != nil {
 				return nil, metav1.Condition{
 					Type:               string(gatev1.BackendTLSPolicyConditionResolvedRefs),
@@ -594,7 +629,7 @@ func (p *Provider) loadTCPServersTransport(namespace string, policy *gatev1.Back
 			}
 			caCRT = string(secret.Data["ca.crt"])
 		case kindClusterTrustBundle:
-			ctb, err := p.client.GetClusterTrustBundle(string(caCertRef.Name))
+			ctb, err := p.k8sClient.GetClusterTrustBundle(string(caCertRef.Name))
 			if err != nil {
 				return nil, metav1.Condition{
 					Type:               string(gatev1.BackendTLSPolicyConditionResolvedRefs),

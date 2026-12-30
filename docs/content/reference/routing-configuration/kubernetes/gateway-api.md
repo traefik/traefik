@@ -263,6 +263,129 @@ spec:
     `Gateway` resources with HTTPS listeners on the same port must declare the same validation, or none.
     Otherwise, the oldest `Gateway` keeps the port, and the HTTPS listeners of the newer ones on that port are reported as `Conflicted` with the `FrontendValidationConflict` reason.
 
+### Listener TLS Options
+
+The TLS settings of an HTTPS or TLS listener in `Terminate` mode can be configured with its `tls.options` field (`spec.listeners[].tls.options`).
+
+| Option                             | Description                                                                 |
+|------------------------------------|-----------------------------------------------------------------------------|
+| <a id="opt-traefik-iotls-min-version" href="#opt-traefik-iotls-min-version" title="#opt-traefik-iotls-min-version">`traefik.io/tls-min-version`</a> | Minimum TLS version accepted from the clients.                              |
+| <a id="opt-traefik-iotls-max-version" href="#opt-traefik-iotls-max-version" title="#opt-traefik-iotls-max-version">`traefik.io/tls-max-version`</a> | Maximum TLS version accepted from the clients.                              |
+| <a id="opt-traefik-iotls-cipher-suites" href="#opt-traefik-iotls-cipher-suites" title="#opt-traefik-iotls-cipher-suites">`traefik.io/tls-cipher-suites`</a> | Comma-separated list of the cipher suites to use.                           |
+| <a id="opt-traefik-iotls-curve-preferences" href="#opt-traefik-iotls-curve-preferences" title="#opt-traefik-iotls-curve-preferences">`traefik.io/tls-curve-preferences`</a> | Comma-separated list of the key exchanges to accept, in order of preference. |
+| <a id="opt-traefik-iotls-sni-strict" href="#opt-traefik-iotls-sni-strict" title="#opt-traefik-iotls-sni-strict">`traefik.io/tls-sni-strict`</a> | When `true`, rejects the connections with no certificate matching the server name. |
+
+The values are the same as the ones of the [TLS options](../http/tls/tls-options.md) `minVersion`, `maxVersion`, `cipherSuites`, `curvePreferences`, and `sniStrict`.
+The settings that the listener does not set keep the Traefik defaults,
+the `default` TLS options are not applied to it.
+
+A listener with an invalid value, or with any other `traefik.io/` option, is not accepted:
+its `Accepted` condition is `False` with the `InvalidTLSConfiguration` reason, and a message naming the faulty option.
+The options of the other implementations are ignored.
+
+```yaml
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: my-gateway
+  namespace: default
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls:
+        certificateRefs:
+          - name: example-com-tls
+        options:
+          traefik.io/tls-min-version: VersionTLS13
+          traefik.io/tls-curve-preferences: X25519MLKEM768
+```
+
+!!! info "Post-Quantum Warning"
+
+    Traefik logs a [warning](../../../migrate/v3.md#post-quantum-warning) for the HTTPS listeners that do not only allow TLS 1.3 and post-quantum key exchanges.
+    To remove it, set `traefik.io/tls-min-version` to `VersionTLS13`, and only list post-quantum key exchanges in `traefik.io/tls-curve-preferences`, as in the example above.
+    The clients that do not support them are then refused.
+
+!!! warning "Gateways sharing an entry point"
+
+    HTTPS listeners of different `Gateway` resources with overlapping hostnames on the same port must declare the same TLS options.
+    Otherwise, the listeners of the oldest `Gateway` are kept, and the ones of the newer `Gateway` resources are reported as `Conflicted` with the `TLSOptionsConflict` reason.
+
+### Listener Filters
+
+The `filters` field on an HTTP or HTTPS listener (`spec.listeners[].filters`) defines pre-routing filters, as defined by [GEP-5224](https://gateway-api.sigs.k8s.io/geps/gep-5224/).
+They run on every request accepted on the listener, before the route matching,
+so they can change the request inputs the routes match on, such as the path or a header.
+The filters run in the order they are declared in `filters.requests`.
+
+Traefik supports the `ExtensionRef` filter type,
+which references a Traefik [Middleware](../kubernetes/crd/http/middleware.md) resource in the namespace of the `Gateway`, or of the `ListenerSet` declaring the listener.
+As for the `HTTPRoute` filters, the Kubernetes CRD provider must be enabled to use them.
+
+```yaml tab="Gateway"
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: my-gateway
+  namespace: default
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      filters:
+        requests:
+          - type: ExtensionRef
+            extensionRef:
+              group: traefik.io
+              kind: Middleware
+              name: add-tenant-header
+```
+
+```yaml tab="Headers middleware"
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: add-tenant-header
+  namespace: default
+spec:
+  headers:
+    customRequestHeaders:
+      X-Tenant: acme
+```
+
+!!! info "Experimental Channel"
+
+    The `filters` field is part of the Gateway API Experimental Channel, and requires the Experimental Channel CRDs.
+    Its support also requires the [`experimentalChannel`](../../install-configuration/providers/kubernetes/kubernetes-gateway.md#opt-providers-kubernetesGateway-experimentalChannel) option,
+    otherwise a listener declaring filters is not accepted, with the `UnsupportedValue` reason.
+
+!!! info "Unsupported filters"
+
+    The `ExternalAuth` filter type is not supported.
+    A listener declaring it is not accepted, with the `UnsupportedValue` reason,
+    and a listener referencing an unknown `ExtensionRef` group or kind has unresolved references, with the `InvalidListenerFilterRef` reason.
+    Filters only apply to `HTTP` and `HTTPS` listeners:
+    a ListenerSet listener with another protocol declaring filters is not accepted, with the `InvalidListenerFilter` reason.
+
+!!! warning "Host header"
+
+    GEP-5224 forbids the listener filters to modify the `Host` header, as it selects the listener.
+    Traefik does not enforce it: a middleware changing the `Host` header changes it for the route matching too.
+
+!!! warning "Gateways sharing an entry point"
+
+    Listeners of different `Gateway` resources on the same port can declare different filters only when their hostnames are disjoint,
+    such as `foo.example.com` and `bar.example.com`.
+    Otherwise, the oldest `Gateway` keeps its listeners, and the listeners of the newer ones are reported as `Conflicted` with the `ListenerFiltersConflict` reason.
+
 ## Exposing a Route
 
 Once a `Gateway` is deployed (see [Deploying a Gateway](#deploying-a-gateway)) `HTTPRoute`, `TCPRoute`, 
@@ -1019,5 +1142,46 @@ spec:
       port: 80
 
 ```
+
+## Backend TLS Options
+
+The TLS settings of the connections to a backend can be configured with the `options` of its `BackendTLSPolicy`.
+
+| Option                             | Description                                                    |
+|------------------------------------|----------------------------------------------------------------|
+| <a id="opt-traefik-iotls-min-version-2" href="#opt-traefik-iotls-min-version-2" title="#opt-traefik-iotls-min-version-2">`traefik.io/tls-min-version`</a> | Minimum TLS version to use when contacting the backend.        |
+| <a id="opt-traefik-iotls-max-version-2" href="#opt-traefik-iotls-max-version-2" title="#opt-traefik-iotls-max-version-2">`traefik.io/tls-max-version`</a> | Maximum TLS version to use when contacting the backend.        |
+| <a id="opt-traefik-iotls-cipher-suites-2" href="#opt-traefik-iotls-cipher-suites-2" title="#opt-traefik-iotls-cipher-suites-2">`traefik.io/tls-cipher-suites`</a> | Comma-separated list of the cipher suites to use.              |
+| <a id="opt-traefik-iotls-curve-preferences-2" href="#opt-traefik-iotls-curve-preferences-2" title="#opt-traefik-iotls-curve-preferences-2">`traefik.io/tls-curve-preferences`</a> | Comma-separated list of the key exchanges to offer.            |
+
+The values are the same as the ones of the [ServersTransport](../http/load-balancing/serverstransport.md) options `minVersion`, `maxVersion`, `cipherSuites`, and `curvePreferences`.
+
+A `BackendTLSPolicy` with an invalid value, or with any other `traefik.io/` option, is not accepted, and the routes to its backend are not served.
+The options of the other implementations are ignored.
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: myservice
+  namespace: default
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: myservice
+  validation:
+    hostname: myservice.example.com
+    wellKnownCACertificates: System
+  options:
+    traefik.io/tls-min-version: VersionTLS13
+    traefik.io/tls-curve-preferences: X25519MLKEM768
+```
+
+!!! info "Post-Quantum Warning"
+
+    Traefik logs a [warning](../../../migrate/v3.md#post-quantum-warning) for the backends of a `BackendTLSPolicy` that does not only allow TLS 1.3 and post-quantum key exchanges.
+    To remove it, set `traefik.io/tls-min-version` to `VersionTLS13`, and only list post-quantum key exchanges in `traefik.io/tls-curve-preferences`, as in the example above.
+    The backends that do not support them are then refused.
 
 {% include-markdown "includes/traefik-for-business-applications.md" %}

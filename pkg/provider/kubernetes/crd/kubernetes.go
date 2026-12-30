@@ -25,6 +25,7 @@ import (
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/job"
 	"github.com/traefik/traefik/v3/pkg/observability/logs"
+	traefikclientset "github.com/traefik/traefik/v3/pkg/provider/kubernetes/crd/generated/clientset/versioned"
 	traefikv1alpha1 "github.com/traefik/traefik/v3/pkg/provider/kubernetes/crd/traefikio/v1alpha1"
 	"github.com/traefik/traefik/v3/pkg/provider/kubernetes/gateway"
 	"github.com/traefik/traefik/v3/pkg/provider/kubernetes/k8s"
@@ -35,6 +36,7 @@ import (
 	apiextensionv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	kclientset "k8s.io/client-go/kubernetes"
 )
 
 const (
@@ -67,7 +69,7 @@ type Provider struct {
 	Namespaces                   []string            `description:"Kubernetes namespaces." json:"namespaces,omitempty" toml:"namespaces,omitempty" yaml:"namespaces,omitempty" export:"true"`
 	AllowCrossNamespace          bool                `description:"Allow cross namespace resource reference." json:"allowCrossNamespace,omitempty" toml:"allowCrossNamespace,omitempty" yaml:"allowCrossNamespace,omitempty" export:"true"`
 	AllowExternalNameServices    bool                `description:"Allow ExternalName services." json:"allowExternalNameServices,omitempty" toml:"allowExternalNameServices,omitempty" yaml:"allowExternalNameServices,omitempty" export:"true"`
-	CrossProviderNamespaces      []string            `description:"List of namespaces from which IngressRoute, IngressRouteTCP, IngressRouteUDP, and TraefikService are allowed to declare cross-provider references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
+	CrossProviderNamespaces      *[]string           `description:"List of namespaces from which IngressRoute, IngressRouteTCP, IngressRouteUDP, and TraefikService are allowed to declare cross-provider references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
 	LabelSelector                string              `description:"Kubernetes label selector to use." json:"labelSelector,omitempty" toml:"labelSelector,omitempty" yaml:"labelSelector,omitempty" export:"true"`
 	IngressClass                 string              `description:"Value of ingressClassName field or kubernetes.io/ingress.class annotation to watch for." json:"ingressClass,omitempty" toml:"ingressClass,omitempty" yaml:"ingressClass,omitempty" export:"true"`
 	ThrottleDuration             ptypes.Duration     `description:"Ingress refresh throttle duration" json:"throttleDuration,omitempty" toml:"throttleDuration,omitempty" yaml:"throttleDuration,omitempty" export:"true"`
@@ -113,7 +115,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 	}
 
 	if p.CrossProviderNamespaces != nil {
-		logger.Warn().Msgf("Cross-provider references are restricted to namespaces %v (see CrossProviderNamespaces option)", p.CrossProviderNamespaces)
+		logger.Warn().Msgf("Cross-provider references are restricted to namespaces %v (see CrossProviderNamespaces option)", *p.CrossProviderNamespaces)
 	}
 
 	if p.SafeNaming == nil {
@@ -151,7 +153,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 					// Note that event is the *first* event that came in during this throttling interval -- if we're hitting our throttle, we may have dropped events.
 					// This is fine, because we don't treat different event types differently.
 					// But if we do in the future, we'll need to track more information about the dropped events.
-					conf := p.loadConfigurationFromCRD(ctxLog, k8sClient)
+					conf := p.BuildConfiguration(ctxLog, k8sClient)
 
 					configurationChan <- dynamic.Message{
 						ProviderName:  ProviderName,
@@ -200,52 +202,8 @@ func (p *Provider) FillExtensionBuilderRegistry(registry gateway.ExtensionBuilde
 	})
 }
 
-func (p *Provider) applyRouterTransform(ctx context.Context, rt *dynamic.Router, ingress *traefikv1alpha1.IngressRoute) {
-	if p.routerTransform == nil {
-		return
-	}
-
-	err := p.routerTransform.Apply(ctx, rt, ingress)
-	if err != nil {
-		log.Ctx(ctx).Error().Err(err).Msg("Apply router transform")
-	}
-}
-
-func (p *Provider) newK8sClient(ctx context.Context) (*clientWrapper, error) {
-	_, err := labels.Parse(p.LabelSelector)
-	if err != nil {
-		return nil, fmt.Errorf("invalid label selector: %q", p.LabelSelector)
-	}
-	log.Ctx(ctx).Info().Msgf("label selector is: %q", p.LabelSelector)
-
-	withEndpoint := ""
-	if p.Endpoint != "" {
-		withEndpoint = fmt.Sprintf(" with endpoint %s", p.Endpoint)
-	}
-
-	var client *clientWrapper
-	switch {
-	case os.Getenv("KUBERNETES_SERVICE_HOST") != "" && os.Getenv("KUBERNETES_SERVICE_PORT") != "":
-		log.Ctx(ctx).Info().Msgf("Creating in-cluster Provider client%s", withEndpoint)
-		client, err = newInClusterClient(p.Endpoint)
-	case os.Getenv("KUBECONFIG") != "":
-		log.Ctx(ctx).Info().Msgf("Creating cluster-external Provider client from KUBECONFIG %s", os.Getenv("KUBECONFIG"))
-		client, err = newExternalClusterClientFromFile(os.Getenv("KUBECONFIG"))
-	default:
-		log.Ctx(ctx).Info().Msgf("Creating cluster-external Provider client%s", withEndpoint)
-		client, err = newExternalClusterClient(p.Endpoint, p.CertAuthFilePath, p.Token)
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	client.labelSelector = p.LabelSelector
-	client.disableClusterScopeInformer = p.DisableClusterScopeResources
-	return client, nil
-}
-
-func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) *dynamic.Configuration {
+// BuildConfiguration builds the dynamic configuration from the resources that the client gives.
+func (p *Provider) BuildConfiguration(ctx context.Context, client *Client) *dynamic.Configuration {
 	stores, tlsConfigs := p.buildTLSStores(ctx, client)
 	if tlsConfigs == nil {
 		tlsConfigs = make(map[string]*tls.CertAndStores)
@@ -296,6 +254,7 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 			continue
 		}
 		if errorPageService != nil {
+			errorPageService.Metadata.Kubernetes.Sources.Add(dynamic.MakeKubernetesRef(middleware, "/spec/errors/service"))
 			addToConfig(log.Ctx(ctxMid), "service", errorPage.Service, conf.HTTP.Services, errorPageService)
 		}
 
@@ -329,7 +288,7 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 			continue
 		}
 
-		tap, tapServices, err := p.createTapMiddleware(ctxMid, client, middleware.Namespace, id, middleware.Spec.Tap)
+		tap, tapServices, err := p.createTapMiddleware(ctxMid, client, middleware, id)
 		if err != nil {
 			logger.Error().Err(err).Msg("Error while reading tap middleware")
 			continue
@@ -367,6 +326,7 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 			Tap:               tap,
 			Plugin:            plugin,
 			URNRefs:           refs.OrNil(),
+			Metadata:          k8s.NewMetadata(dynamic.MakeKubernetesRef(middleware, "/spec")),
 		})
 	}
 
@@ -377,6 +337,7 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 			InFlightConn: middlewareTCP.Spec.InFlightConn,
 			IPWhiteList:  middlewareTCP.Spec.IPWhiteList,
 			IPAllowList:  middlewareTCP.Spec.IPAllowList,
+			Metadata:     k8s.NewMetadata(dynamic.MakeKubernetesRef(middlewareTCP, "/spec")),
 		})
 	}
 
@@ -468,49 +429,6 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 			})
 		}
 
-		var cipherSuites []string
-		if serversTransport.Spec.CipherSuites != nil {
-			for _, cipher := range serversTransport.Spec.CipherSuites {
-				if _, exists := tls.CipherSuites[cipher]; exists {
-					cipherSuites = append(cipherSuites, cipher)
-				} else {
-					logger.Error().Msgf("cipher suite not supported: %s, falling back to default CipherSuite.", cipher)
-					cipherSuites = nil
-					break
-				}
-			}
-		}
-
-		var minVersion string
-		var minVersionID uint16
-		if serversTransport.Spec.MinVersion != "" {
-			if id, exists := tls.MinVersion[serversTransport.Spec.MinVersion]; exists {
-				minVersion = serversTransport.Spec.MinVersion
-				minVersionID = id
-			} else {
-				logger.Error().Msgf("invalid TLS minimum version: %s", serversTransport.Spec.MinVersion)
-			}
-		}
-
-		var maxVersion string
-		var maxVersionID uint16
-		if serversTransport.Spec.MaxVersion != "" {
-			if id, exists := tls.MaxVersion[serversTransport.Spec.MaxVersion]; exists {
-				maxVersion = serversTransport.Spec.MaxVersion
-				maxVersionID = id
-			} else {
-				logger.Error().Msgf("invalid TLS maximum version: %s", serversTransport.Spec.MaxVersion)
-			}
-		}
-
-		if serversTransport.Spec.MinVersion != "" && serversTransport.Spec.MaxVersion != "" {
-			if minVersionID >= maxVersionID {
-				log.Error().Msgf("CipherSuite MinVersion, %s, above or equal to the MaxVersion, %s. Falling back to default MaxVersion and MinVersion", serversTransport.Spec.MinVersion, serversTransport.Spec.MaxVersion)
-				minVersion = "VersionTLS12"
-				maxVersion = ""
-			}
-		}
-
 		forwardingTimeout := &dynamic.ForwardingTimeouts{}
 		forwardingTimeout.SetDefaults()
 
@@ -571,15 +489,17 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 			InsecureSkipVerify:  serversTransport.Spec.InsecureSkipVerify,
 			RootCAs:             rootCAs,
 			Certificates:        certs,
-			CipherSuites:        cipherSuites,
-			MinVersion:          minVersion,
-			MaxVersion:          maxVersion,
+			CipherSuites:        serversTransport.Spec.CipherSuites,
+			MinVersion:          serversTransport.Spec.MinVersion,
+			MaxVersion:          serversTransport.Spec.MaxVersion,
+			CurvePreferences:    serversTransport.Spec.CurvePreferences,
 			DisableHTTP2:        serversTransport.Spec.DisableHTTP2,
 			MaxIdleConnsPerHost: serversTransport.Spec.MaxIdleConnsPerHost,
 			ForwardingTimeouts:  forwardingTimeout,
 			PeerCertURI:         serversTransport.Spec.PeerCertURI,
 			PeerCertSANs:        serversTransport.Spec.PeerCertSANs,
 			Spiffe:              serversTransport.Spec.Spiffe,
+			Metadata:            k8s.NewMetadata(dynamic.MakeKubernetesRef(serversTransport, "/spec")),
 		})
 	}
 
@@ -588,6 +508,7 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 
 		var tcpServerTransport dynamic.TCPServersTransport
 		tcpServerTransport.SetDefaults()
+		tcpServerTransport.Metadata = k8s.NewMetadata(dynamic.MakeKubernetesRef(serversTransportTCP, "/spec"))
 
 		if serversTransportTCP.Spec.DialTimeout != nil {
 			err := tcpServerTransport.DialTimeout.Set(serversTransportTCP.Spec.DialTimeout.String())
@@ -688,6 +609,10 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 				RootCAs:            rootCAs,
 				Certificates:       certs,
 				PeerCertURI:        serversTransportTCP.Spec.TLS.PeerCertURI,
+				CipherSuites:       serversTransportTCP.Spec.TLS.CipherSuites,
+				MinVersion:         serversTransportTCP.Spec.TLS.MinVersion,
+				MaxVersion:         serversTransportTCP.Spec.TLS.MaxVersion,
+				CurvePreferences:   serversTransportTCP.Spec.TLS.CurvePreferences,
 			}
 
 			tcpServerTransport.TLS.Spiffe = serversTransportTCP.Spec.TLS.Spiffe
@@ -700,7 +625,53 @@ func (p *Provider) loadConfigurationFromCRD(ctx context.Context, client Client) 
 	return conf
 }
 
-func (p *Provider) createErrorPageMiddleware(ctx context.Context, client Client, namespace, serviceKey string, errorPage *traefikv1alpha1.ErrorPage) (*dynamic.ErrorPage, *dynamic.Service, error) {
+func (p *Provider) applyRouterTransform(ctx context.Context, rt *dynamic.Router, ingress *traefikv1alpha1.IngressRoute) {
+	if p.routerTransform == nil {
+		return
+	}
+
+	err := p.routerTransform.Apply(ctx, rt, ingress)
+	if err != nil {
+		log.Ctx(ctx).Error().Err(err).Msg("Apply router transform")
+	}
+}
+
+func (p *Provider) newK8sClient(ctx context.Context) (*Client, error) {
+	_, err := labels.Parse(p.LabelSelector)
+	if err != nil {
+		return nil, fmt.Errorf("invalid label selector: %q", p.LabelSelector)
+	}
+	log.Ctx(ctx).Info().Msgf("label selector is: %q", p.LabelSelector)
+
+	withEndpoint := ""
+	if p.Endpoint != "" {
+		withEndpoint = fmt.Sprintf(" with endpoint %s", p.Endpoint)
+	}
+
+	var (
+		csKube kclientset.Interface
+		csCrd  traefikclientset.Interface
+	)
+	switch {
+	case os.Getenv("KUBERNETES_SERVICE_HOST") != "" && os.Getenv("KUBERNETES_SERVICE_PORT") != "":
+		log.Ctx(ctx).Info().Msgf("Creating in-cluster Provider client%s", withEndpoint)
+		csKube, csCrd, err = newInClusterClientsets(p.Endpoint)
+	case os.Getenv("KUBECONFIG") != "":
+		log.Ctx(ctx).Info().Msgf("Creating cluster-external Provider client from KUBECONFIG %s", os.Getenv("KUBECONFIG"))
+		csKube, csCrd, err = newExternalClusterClientsetsFromFile(os.Getenv("KUBECONFIG"))
+	default:
+		log.Ctx(ctx).Info().Msgf("Creating cluster-external Provider client%s", withEndpoint)
+		csKube, csCrd, err = newExternalClusterClientsets(p.Endpoint, p.CertAuthFilePath, p.Token)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return NewClient(p, csKube, csCrd), nil
+}
+
+func (p *Provider) createErrorPageMiddleware(ctx context.Context, client *Client, namespace, serviceKey string, errorPage *traefikv1alpha1.ErrorPage) (*dynamic.ErrorPage, *dynamic.Service, error) {
 	if errorPage == nil {
 		return nil, nil, nil
 	}
@@ -733,12 +704,15 @@ func (p *Provider) createErrorPageMiddleware(ctx context.Context, client Client,
 	return errp, service, nil
 }
 
-// createTapMiddleware returns the tap middleware configuration,
+// createTapMiddleware returns the tap middleware configuration of middleware,
 // along with the services to register for the destinations referencing a Kubernetes Service.
-func (p *Provider) createTapMiddleware(ctx context.Context, client Client, namespace, id string, tap *traefikv1alpha1.Tap) (*dynamic.Tap, map[string]*dynamic.Service, error) {
+func (p *Provider) createTapMiddleware(ctx context.Context, client *Client, middleware *traefikv1alpha1.Middleware, id string) (*dynamic.Tap, map[string]*dynamic.Service, error) {
+	tap := middleware.Spec.Tap
 	if tap == nil {
 		return nil, nil, nil
 	}
+
+	namespace := middleware.Namespace
 
 	var conf dynamic.Tap
 
@@ -753,17 +727,32 @@ func (p *Provider) createTapMiddleware(ctx context.Context, client Client, names
 	}
 
 	if tap.Request != nil {
-		var err error
-		conf.Request, err = createTapRecord(ctx, cb, namespace, id+"-tap-request-service", *tap.Request, services)
+		serviceKey := id + "-tap-request-service"
+
+		record, service, err := createTapRecord(ctx, cb, namespace, serviceKey, *tap.Request)
 		if err != nil {
 			return nil, nil, fmt.Errorf("creating tap request record: %w", err)
+		}
+
+		conf.Request = record
+
+		if service != nil {
+			service.Metadata.Kubernetes.Sources.Add(dynamic.MakeKubernetesRef(middleware, "/spec/tap/request/service"))
+			services[serviceKey] = service
 		}
 	}
 
 	if tap.Response != nil {
-		record, err := createTapRecord(ctx, cb, namespace, id+"-tap-response-service", tap.Response.TapRequest, services)
+		serviceKey := id + "-tap-response-service"
+
+		record, service, err := createTapRecord(ctx, cb, namespace, serviceKey, tap.Response.TapRequest)
 		if err != nil {
 			return nil, nil, fmt.Errorf("creating tap response record: %w", err)
+		}
+
+		if service != nil {
+			service.Metadata.Kubernetes.Sources.Add(dynamic.MakeKubernetesRef(middleware, "/spec/tap/response/service"))
+			services[serviceKey] = service
 		}
 
 		conf.Response = &dynamic.TapResponse{
@@ -795,10 +784,12 @@ func (p *Provider) createChainMiddleware(ctx context.Context, parentNamespace st
 	return &dynamic.Chain{Middlewares: mds}, nil
 }
 
-func createTapRecord(ctx context.Context, cb configBuilder, namespace, serviceKey string, record traefikv1alpha1.TapRequest, services map[string]*dynamic.Service) (*dynamic.TapRequest, error) {
+// createTapRecord returns the tap record configuration,
+// along with the service to register under serviceKey when the destination references a Kubernetes Service.
+func createTapRecord(ctx context.Context, cb configBuilder, namespace, serviceKey string, record traefikv1alpha1.TapRequest) (*dynamic.TapRequest, *dynamic.Service, error) {
 	serviceName, service, err := cb.nameAndService(ctx, namespace, record.Service.LoadBalancerSpec, serviceKey)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	conf := &dynamic.TapRequest{}
@@ -810,7 +801,6 @@ func createTapRecord(ctx context.Context, cb configBuilder, namespace, serviceKe
 	conf.Service = serviceName
 	if service != nil {
 		conf.Service = serviceKey
-		services[serviceKey] = service
 	}
 
 	if record.Path != "" {
@@ -823,11 +813,11 @@ func createTapRecord(ctx context.Context, cb configBuilder, namespace, serviceKe
 
 	if record.Timeout != nil {
 		if err := conf.Timeout.Set(record.Timeout.String()); err != nil {
-			return nil, fmt.Errorf("setting timeout value: %w", err)
+			return nil, nil, fmt.Errorf("setting timeout value: %w", err)
 		}
 	}
 
-	return conf, nil
+	return conf, service, nil
 }
 
 // getServicePort always returns a valid port, an error otherwise.
@@ -875,7 +865,7 @@ func getNativeServiceAddress(service corev1.Service, svcPort corev1.ServicePort)
 	return net.JoinHostPort(service.Spec.ClusterIP, strconv.Itoa(int(svcPort.Port))), nil
 }
 
-func createPluginMiddleware(k8sClient Client, ns string, plugins map[string]apiextensionv1.JSON, refs k8s.URNRefs) (map[string]dynamic.PluginConf, error) {
+func createPluginMiddleware(k8sClient *Client, ns string, plugins map[string]apiextensionv1.JSON, refs k8s.URNRefs) (map[string]dynamic.PluginConf, error) {
 	if plugins == nil {
 		return nil, nil
 	}
@@ -908,7 +898,7 @@ func createPluginMiddleware(k8sClient Client, ns string, plugins map[string]apie
 
 // loadSecretKeys records in refs the value of every Secret URN found in value, under the JSON Pointer of the URN.
 // The URNs stay in the configuration: the middleware builder replaces them with their values.
-func loadSecretKeys(k8sClient Client, ns, pointer string, value any, refs k8s.URNRefs) error {
+func loadSecretKeys(k8sClient *Client, ns, pointer string, value any, refs k8s.URNRefs) error {
 	switch v := value.(type) {
 	case string:
 		if !strings.HasPrefix(v, k8s.SecretURNPrefix) {
@@ -941,7 +931,7 @@ func loadSecretKeys(k8sClient Client, ns, pointer string, value any, refs k8s.UR
 }
 
 // loadConfigMapValues returns value where every ConfigMap URN is replaced with the value it references.
-func loadConfigMapValues(k8sClient Client, ns string, value any) (any, error) {
+func loadConfigMapValues(k8sClient *Client, ns string, value any) (any, error) {
 	var err error
 	switch v := value.(type) {
 	case string:
@@ -970,7 +960,7 @@ func loadConfigMapValues(k8sClient Client, ns string, value any) (any, error) {
 }
 
 // getConfigMapValue reads one key of a ConfigMap, from Data or BinaryData alike: a reference names a key, not a shape.
-func getConfigMapValue(c Client, ns, urn string) (string, error) {
+func getConfigMapValue(c *Client, ns, urn string) (string, error) {
 	name, key, err := parseURN(urn)
 	if err != nil {
 		return "", err
@@ -996,7 +986,7 @@ func getConfigMapValue(c Client, ns, urn string) (string, error) {
 	return "", fmt.Errorf("key %q not found in configMap %s/%s", key, ns, name)
 }
 
-func getSecretValue(c Client, ns, urn string) (string, error) {
+func getSecretValue(c *Client, ns, urn string) (string, error) {
 	secretName, secretKey, err := parseURN(urn)
 	if err != nil {
 		return "", err
@@ -1094,7 +1084,7 @@ func createCompressMiddleware(compress *traefikv1alpha1.Compress) *dynamic.Compr
 	return c
 }
 
-func createRateLimitMiddleware(client Client, namespace string, rateLimit *traefikv1alpha1.RateLimit, refs k8s.URNRefs) (*dynamic.RateLimit, error) {
+func createRateLimitMiddleware(client *Client, namespace string, rateLimit *traefikv1alpha1.RateLimit, refs k8s.URNRefs) (*dynamic.RateLimit, error) {
 	if rateLimit == nil {
 		return nil, nil
 	}
@@ -1191,7 +1181,7 @@ func createRateLimitMiddleware(client Client, namespace string, rateLimit *traef
 	return rl, nil
 }
 
-func loadRedisCredentials(namespace, secretName string, k8sClient Client) (string, string, error) {
+func loadRedisCredentials(namespace, secretName string, k8sClient *Client) (string, string, error) {
 	secret, exists, err := k8sClient.GetSecret(namespace, secretName)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to fetch secret '%s/%s': %w", namespace, secretName, err)
@@ -1243,7 +1233,7 @@ func createRetryMiddleware(retry *traefikv1alpha1.Retry) (*dynamic.Retry, error)
 	return r, nil
 }
 
-func createForwardAuthMiddleware(k8sClient Client, namespace string, auth *traefikv1alpha1.ForwardAuth, refs k8s.URNRefs) (*dynamic.ForwardAuth, error) {
+func createForwardAuthMiddleware(k8sClient *Client, namespace string, auth *traefikv1alpha1.ForwardAuth, refs k8s.URNRefs) (*dynamic.ForwardAuth, error) {
 	if auth == nil {
 		return nil, nil
 	}
@@ -1302,7 +1292,7 @@ func createForwardAuthMiddleware(k8sClient Client, namespace string, auth *traef
 	return forwardAuth, nil
 }
 
-func loadCASecret(namespace, secretName string, k8sClient Client) (string, error) {
+func loadCASecret(namespace, secretName string, k8sClient *Client) (string, error) {
 	secret, ok, err := k8sClient.GetSecret(namespace, secretName)
 	if err != nil {
 		return "", fmt.Errorf("failed to fetch secret '%s/%s': %w", namespace, secretName, err)
@@ -1332,7 +1322,7 @@ func loadCASecret(namespace, secretName string, k8sClient Client) (string, error
 	return "", fmt.Errorf("secret '%s/%s' has no CA block: %w", namespace, secretName, err)
 }
 
-func loadCAConfigMap(namespace, name string, k8sClient Client) (string, error) {
+func loadCAConfigMap(namespace, name string, k8sClient *Client) (string, error) {
 	configMap, ok, err := k8sClient.GetConfigMap(namespace, name)
 	if err != nil {
 		return "", fmt.Errorf("failed to fetch configMap '%s/%s': %w", namespace, name, err)
@@ -1354,7 +1344,7 @@ func loadCAConfigMap(namespace, name string, k8sClient Client) (string, error) {
 	return "", fmt.Errorf("configMap '%s/%s' has no CA block: %w", namespace, name, err)
 }
 
-func loadAuthTLSSecret(namespace, secretName string, k8sClient Client) (string, string, error) {
+func loadAuthTLSSecret(namespace, secretName string, k8sClient *Client) (string, string, error) {
 	secret, exists, err := k8sClient.GetSecret(namespace, secretName)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to fetch secret '%s/%s': %w", namespace, secretName, err)
@@ -1371,7 +1361,7 @@ func loadAuthTLSSecret(namespace, secretName string, k8sClient Client) (string, 
 	return getCertificateBlocks(secret, namespace, secretName)
 }
 
-func createBasicAuthMiddleware(client Client, namespace string, basicAuth *traefikv1alpha1.BasicAuth, refs k8s.URNRefs) (*dynamic.BasicAuth, error) {
+func createBasicAuthMiddleware(client *Client, namespace string, basicAuth *traefikv1alpha1.BasicAuth, refs k8s.URNRefs) (*dynamic.BasicAuth, error) {
 	if basicAuth == nil {
 		return nil, nil
 	}
@@ -1419,7 +1409,7 @@ func createBasicAuthMiddleware(client Client, namespace string, basicAuth *traef
 	}, nil
 }
 
-func createDigestAuthMiddleware(client Client, namespace string, digestAuth *traefikv1alpha1.DigestAuth, refs k8s.URNRefs) (*dynamic.DigestAuth, error) {
+func createDigestAuthMiddleware(client *Client, namespace string, digestAuth *traefikv1alpha1.DigestAuth, refs k8s.URNRefs) (*dynamic.DigestAuth, error) {
 	if digestAuth == nil {
 		return nil, nil
 	}
@@ -1514,7 +1504,7 @@ func loadAuthCredentials(secret *corev1.Secret) (string, []string, error) {
 	return key, credentials, nil
 }
 
-func (p *Provider) buildTLSOptions(ctx context.Context, client Client) map[string]tls.Options {
+func (p *Provider) buildTLSOptions(ctx context.Context, client *Client) map[string]tls.Options {
 	tlsOptionsCRDs := client.GetTLSOptions()
 	var tlsOptions map[string]tls.Options
 
@@ -1598,7 +1588,7 @@ func (p *Provider) buildTLSOptions(ctx context.Context, client Client) map[strin
 	return tlsOptions
 }
 
-func (p *Provider) buildTLSStores(ctx context.Context, client Client) (map[string]tls.Store, map[string]*tls.CertAndStores) {
+func (p *Provider) buildTLSStores(ctx context.Context, client *Client) (map[string]tls.Store, map[string]*tls.CertAndStores) {
 	tlsStoreCRD := client.GetTLSStores()
 	if len(tlsStoreCRD) == 0 {
 		return nil, nil
@@ -1679,7 +1669,7 @@ func (p *Provider) buildTLSStores(ctx context.Context, client Client) (map[strin
 // It continues processing other certificates even if one fails, making the TLS store resilient
 // to missing or invalid secrets. Missing secrets are logged as errors but don't prevent
 // the TLS store from being created with the certificates that are available.
-func buildCertificates(ctx context.Context, client Client, tlsStore, namespace string, certificates []traefikv1alpha1.Certificate, tlsConfigs map[string]*tls.CertAndStores) {
+func buildCertificates(ctx context.Context, client *Client, tlsStore, namespace string, certificates []traefikv1alpha1.Certificate, tlsConfigs map[string]*tls.CertAndStores) {
 	logger := log.Ctx(ctx).With().Str("TLSStore", tlsStore).Str("namespace", namespace).Logger()
 
 	for _, c := range certificates {
@@ -1702,11 +1692,52 @@ func buildCertificates(ctx context.Context, client Client, tlsStore, namespace s
 // replaced by obj. This is most likely to happen when SafeNaming is disabled, as the legacy naming scheme
 // does not guarantee that generated names are unique.
 func addToConfig[T any](logger *zerolog.Logger, kind, name string, objects map[string]T, obj T) {
-	if existing, ok := objects[name]; ok && !reflect.DeepEqual(existing, obj) {
-		logger.Warn().Msgf("Name collision: %s %q is defined more than once, the previous definition will be overridden", kind, name)
+	if existing, ok := objects[name]; ok {
+		// We want to record all different sources that contribute to the creation of a resource.
+		mergeMetadata(obj, existing)
+
+		if !equalWithoutMetadata(existing, obj) {
+			logger.Warn().Msgf("Name collision: %s %q is defined more than once, the previous definition will be overridden", kind, name)
+		}
 	}
 
 	objects[name] = obj
+}
+
+// mergeMetadata tries to call the Merge method on src to merge the Metadata of src into the one of dst.
+func mergeMetadata[T any](dst, src T) {
+	vDst, vSrc := reflect.Indirect(reflect.ValueOf(dst)), reflect.Indirect(reflect.ValueOf(src))
+	if vDst.Kind() != reflect.Struct || vSrc.Kind() != reflect.Struct {
+		return
+	}
+
+	mDst, mSrc := vDst.FieldByName("Metadata"), vSrc.FieldByName("Metadata")
+	if !mDst.IsValid() || mDst.IsZero() || mSrc.IsZero() {
+		return
+	}
+
+	merge := mDst.MethodByName("Merge")
+	if !merge.IsValid() || merge.Type().NumIn() != 1 || !mSrc.Type().AssignableTo(merge.Type().In(0)) {
+		return
+	}
+
+	merge.Call([]reflect.Value{mSrc})
+}
+
+// equalWithoutMetadata reports whether a and b are equal, ignoring their Metadata field.
+func equalWithoutMetadata[T any](a, b T) bool {
+	va, vb := reflect.Indirect(reflect.ValueOf(a)), reflect.Indirect(reflect.ValueOf(b))
+	if va.Kind() != reflect.Struct || vb.Kind() != reflect.Struct || !va.FieldByName("Metadata").IsValid() {
+		return reflect.DeepEqual(a, b)
+	}
+
+	ca, cb := reflect.New(va.Type()).Elem(), reflect.New(vb.Type()).Elem()
+	ca.Set(va)
+	cb.Set(vb)
+	ca.FieldByName("Metadata").SetZero()
+	cb.FieldByName("Metadata").SetZero()
+
+	return reflect.DeepEqual(ca.Interface(), cb.Interface())
 }
 
 func shouldProcessIngress(ingressClass, ingressClassName string) bool {
@@ -1726,7 +1757,7 @@ func getIngressClassName(specIngressClassName *string, annotations map[string]st
 	return "", false
 }
 
-func getTLS(k8sClient Client, secretName, namespace string) (*tls.CertAndStores, error) {
+func getTLS(k8sClient *Client, secretName, namespace string) (*tls.CertAndStores, error) {
 	secret, exists, err := k8sClient.GetSecret(namespace, secretName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch secret %s/%s: %w", namespace, secretName, err)
@@ -1860,21 +1891,22 @@ func isNamespaceAllowed(allowCrossNamespace bool, parentNamespace, namespace str
 	return allowCrossNamespace || parentNamespace == namespace
 }
 
-// isCrossProviderNamespaceAllowed reports whether the given namespace is allowed to declare direct references to Traefik resources.
-// A nil allowList means references are unrestricted, and an empty allowList disables them entirely.
-func isCrossProviderNamespaceAllowed(allowList []string, namespace string) bool {
+// isCrossProviderNamespaceAllowed reports whether the given namespace is allowed to declare cross-provider references.
+// A nil allowList means the option is not set: every namespace is allowed.
+// A non-nil allowList pointing to an empty (or nil) slice means the option is set to an empty list: every namespace is rejected.
+func isCrossProviderNamespaceAllowed(allowList *[]string, namespace string) bool {
 	if allowList == nil {
 		return true
 	}
 
-	return slices.Contains(allowList, namespace)
+	return slices.Contains(*allowList, namespace)
 }
 
 func (p *Provider) resolveReference(ctx context.Context, parentNs, ns, name string) (string, error) {
 	return resolveReference(ctx, parentNs, ns, name, p.CrossProviderNamespaces, p.AllowCrossNamespace, p.nameBuilder)
 }
 
-func resolveReference(ctx context.Context, parentNs, ns, name string, crossProviderNamespaces []string, allowCrossNamespace bool, nb nameBuilder) (string, error) {
+func resolveReference(ctx context.Context, parentNs, ns, name string, crossProviderNamespaces *[]string, allowCrossNamespace bool, nb nameBuilder) (string, error) {
 	if strings.Contains(name, providerNamespaceSeparator) {
 		if !allowCrossNamespace && strings.HasSuffix(name, providerNamespaceSeparator+ProviderName) {
 			return "", errors.New("when allowCrossNamespace is disabled, @kubernetescrd references are disallowed")

@@ -691,6 +691,44 @@ endpoints:
 apiVersion: v1
 kind: Service
 metadata:
+  name: whoami-nil-ready
+  namespace: default
+
+spec:
+  ports:
+    - name: web
+      protocol: TCP
+      port: 80
+
+---
+kind: EndpointSlice
+apiVersion: discovery.k8s.io/v1
+metadata:
+  name: whoami-nil-ready-abc
+  namespace: default
+  labels:
+    kubernetes.io/service-name: whoami-nil-ready
+
+addressType: IPv4
+ports:
+  - name: web
+    port: 80
+endpoints:
+  - addresses:
+      - 10.10.0.1
+  - addresses:
+      - 10.10.0.2
+    conditions:
+      ready: true
+  - addresses:
+      - 10.10.0.3
+    conditions:
+      ready: false
+
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: whoamitcp-nil-port-name
   namespace: default
 

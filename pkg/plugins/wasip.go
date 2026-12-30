@@ -31,6 +31,7 @@ func InstantiateHost(ctx context.Context, runtime wazero.Runtime, mod wazero.Com
 
 		if len(settings.Mounts) > 0 {
 			builder.WithDirs(settings.Mounts...)
+			builder.WithWrappers(confineMounts)
 		}
 
 		ctx, sys, err := builder.Instantiate(ctx, runtime)

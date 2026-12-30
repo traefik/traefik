@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	"github.com/traefik/traefik/v3/pkg/middlewares/ingressnginx/upstreamvhost"
 	"github.com/traefik/traefik/v3/pkg/server/service/kerberos"
 	"github.com/traefik/traefik/v3/pkg/testhelpers"
 )
@@ -1931,6 +1932,48 @@ if ($http_x_block_auth = "yes") {
 	}
 }
 
+func Test_LocationPrefixModifier(t *testing.T) {
+	testCases := []struct {
+		desc       string
+		path       string
+		wantStatus int
+	}{
+		{desc: "matching path", path: "/internal", wantStatus: http.StatusTeapot},
+		{desc: "matching subpath", path: "/internal/status", wantStatus: http.StatusTeapot},
+		{desc: "matching path with query", path: "/internal?check=true", wantStatus: http.StatusTeapot},
+		{desc: "prefix within path segment", path: "/internality", wantStatus: http.StatusTeapot},
+		{desc: "unrelated path", path: "/public", wantStatus: http.StatusOK},
+		{desc: "partial prefix", path: "/intern", wantStatus: http.StatusOK},
+		{desc: "case mismatch", path: "/Internal", wantStatus: http.StatusOK},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			nextCalled := false
+			next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				nextCalled = true
+				rw.WriteHeader(http.StatusOK)
+			})
+
+			handler, err := New(t.Context(), next, &dynamic.Snippet{
+				ServerSnippet: `
+location ^~ /internal {
+	return 418;
+}
+`,
+			}, "test-snippet")
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodGet, "http://example.com"+test.path, nil)
+			rw := httptest.NewRecorder()
+			handler.ServeHTTP(rw, req)
+
+			assert.Equal(t, test.wantStatus, rw.Code)
+			assert.Equal(t, test.wantStatus == http.StatusOK, nextCalled)
+		})
+	}
+}
+
 func Test_ForwardAuth_New_Validation(t *testing.T) {
 	testCases := []struct {
 		desc        string
@@ -2081,6 +2124,176 @@ func TestForwardAuthAddress_interpolation(t *testing.T) {
 	assert.True(t, authSrvCalled)
 }
 
+func TestForwardAuth_nginxIdentityHeaders(t *testing.T) {
+	testCases := []struct {
+		desc                 string
+		configurationSnippet string
+		authSnippet          string
+		method               string
+		requestHeaders       map[string]string
+		expectedHeaders      map[string][]string
+	}{
+		{
+			desc:   "headers are derived from the request",
+			method: http.MethodGet,
+			expectedHeaders: map[string][]string{
+				"X-Original-URL":          {"http://admin.example.com/protected?foo=bar"},
+				"X-Original-URI":          {"/protected?foo=bar"},
+				"X-Original-Method":       {http.MethodGet},
+				"X-Auth-Request-Redirect": {"/protected?foo=bar"},
+				"X-Real-IP":               {"127.0.0.1"},
+				"X-Scheme":                {"http"},
+				"X-Sent-From":             nil,
+			},
+		},
+		{
+			desc:   "client values are ignored",
+			method: http.MethodPost,
+			requestHeaders: map[string]string{
+				"X-Original-URL":          "https://public.example.com/",
+				"X-Original-URI":          "/public",
+				"X-Original-Method":       http.MethodGet,
+				"X-Auth-Request-Redirect": "https://evil.example.com/",
+				"X-Real-IP":               "10.10.10.10",
+				"X-Scheme":                "https",
+				"X-Sent-From":             "client",
+			},
+			expectedHeaders: map[string][]string{
+				"X-Original-URL":          {"http://admin.example.com/protected?foo=bar"},
+				"X-Original-URI":          {"/protected?foo=bar"},
+				"X-Original-Method":       {http.MethodPost},
+				"X-Auth-Request-Redirect": {"/protected?foo=bar"},
+				"X-Real-IP":               {"127.0.0.1"},
+				"X-Scheme":                {"http"},
+				"X-Sent-From":             nil,
+			},
+		},
+		{
+			desc:        "auth-snippet proxy_set_header overrides the derived value",
+			authSnippet: `proxy_set_header X-Original-URL "https://override.example.com/";`,
+			method:      http.MethodGet,
+			requestHeaders: map[string]string{
+				"X-Original-URL": "https://public.example.com/",
+			},
+			expectedHeaders: map[string][]string{
+				"X-Original-URL":          {"https://override.example.com/"},
+				"X-Original-URI":          {"/protected?foo=bar"},
+				"X-Original-Method":       {http.MethodGet},
+				"X-Auth-Request-Redirect": {"/protected?foo=bar"},
+				"X-Real-IP":               {"127.0.0.1"},
+				"X-Scheme":                {"http"},
+				"X-Sent-From":             nil,
+			},
+		},
+		{
+			desc:                 "rewrite keeps the client URI",
+			configurationSnippet: `rewrite ^/protected(.*)$ /internal$1;`,
+			method:               http.MethodGet,
+			expectedHeaders: map[string][]string{
+				"X-Original-URL":          {"http://admin.example.com/protected?foo=bar"},
+				"X-Original-URI":          {"/protected?foo=bar"},
+				"X-Auth-Request-Redirect": {"/protected?foo=bar"},
+				"X-Forwarded-Uri":         {"/internal?foo=bar"},
+			},
+		},
+		{
+			desc:   "X-Real-IP is the first trusted X-Forwarded-For address",
+			method: http.MethodGet,
+			requestHeaders: map[string]string{
+				"X-Forwarded-For": "1.2.3.4, 10.0.0.1",
+				"X-Real-IP":       "10.10.10.10",
+			},
+			expectedHeaders: map[string][]string{
+				"X-Real-IP": {"1.2.3.4"},
+			},
+		},
+		{
+			desc:   "X-Real-IP ignores an invalid X-Forwarded-For address",
+			method: http.MethodGet,
+			requestHeaders: map[string]string{
+				"X-Forwarded-For": "unknown",
+			},
+			expectedHeaders: map[string][]string{
+				"X-Real-IP": {"127.0.0.1"},
+			},
+		},
+		{
+			desc:   "X-Scheme is the trusted X-Forwarded-Proto",
+			method: http.MethodGet,
+			requestHeaders: map[string]string{
+				"X-Forwarded-Proto": "https",
+			},
+			expectedHeaders: map[string][]string{
+				"X-Scheme":       {"https"},
+				"X-Original-URL": {"http://admin.example.com/protected?foo=bar"},
+			},
+		},
+		{
+			desc:   "X-Scheme ignores the WebSocket X-Forwarded-Proto set by the entrypoint",
+			method: http.MethodGet,
+			requestHeaders: map[string]string{
+				"X-Forwarded-Proto": "wss",
+			},
+			expectedHeaders: map[string][]string{
+				"X-Scheme": {"http"},
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			authHeaders := make(chan http.Header, 1)
+			authSrv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				authHeaders <- req.Header.Clone()
+				rw.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(authSrv.Close)
+
+			next := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				rw.WriteHeader(http.StatusOK)
+			})
+
+			middleware, err := New(t.Context(), next, &dynamic.Snippet{
+				ConfigurationSnippet: test.configurationSnippet,
+				Auth: &dynamic.Auth{
+					Address: authSrv.URL,
+					Snippet: test.authSnippet,
+				},
+			}, "authTest")
+			require.NoError(t, err)
+
+			ts := httptest.NewServer(middleware)
+			t.Cleanup(ts.Close)
+
+			req := testhelpers.MustNewRequest(test.method, ts.URL+"/protected?foo=bar", nil)
+			// A fixed Host keeps the expected X-Original-URL independent of the test server port.
+			req.Host = "admin.example.com"
+			for k, v := range test.requestHeaders {
+				req.Header.Set(k, v)
+			}
+
+			res, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = res.Body.Close() })
+
+			assert.Equal(t, http.StatusOK, res.StatusCode)
+
+			var got http.Header
+			select {
+			case got = <-authHeaders:
+			default:
+				require.FailNow(t, "auth server was not called")
+			}
+
+			for name, values := range test.expectedHeaders {
+				assert.Equal(t, values, got.Values(name), name)
+			}
+		})
+	}
+}
+
 func TestForwardAuthConnectionBoundAuthentication(t *testing.T) {
 	type authConnKey struct{}
 	type authConn struct{ user string }
@@ -2160,4 +2373,65 @@ func TestForwardAuthConnectionBoundAuthentication(t *testing.T) {
 	status, user = send(alice, "")
 	assert.Equal(t, http.StatusOK, status)
 	assert.Equal(t, "alice", user)
+}
+
+func TestSnippetUpstreamVhost(t *testing.T) {
+	testCases := []struct {
+		desc                string
+		authStatus          int
+		expectedStatus      int
+		expectedLocation    string
+		expectedBackendHost string
+	}{
+		{
+			desc:             "unauthorized request redirects to the original host",
+			authStatus:       http.StatusUnauthorized,
+			expectedStatus:   http.StatusFound,
+			expectedLocation: "https://dashboard.example.internal/oauth2/start?rd=%2Fprivate",
+		},
+		{
+			desc:                "authorized request uses the upstream host",
+			authStatus:          http.StatusOK,
+			expectedStatus:      http.StatusNoContent,
+			expectedBackendHost: "svc.ns.svc.cluster.local:8084",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			authServer := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				assert.Equal(t, "dashboard.example.internal", req.Header.Get("X-Forwarded-Host"))
+				rw.WriteHeader(test.authStatus)
+			}))
+			t.Cleanup(authServer.Close)
+
+			var backendHost string
+			backendCalled := false
+			var handler http.Handler = http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				backendCalled = true
+				backendHost = req.Host
+				rw.WriteHeader(http.StatusNoContent)
+			})
+			handler, err := upstreamvhost.New(t.Context(), handler, dynamic.UpstreamVHost{VHost: "svc.ns.svc.cluster.local:8084"}, "vhost")
+			require.NoError(t, err)
+			handler, err = New(t.Context(), handler, &dynamic.Snippet{
+				Auth: &dynamic.Auth{
+					Address:       authServer.URL,
+					AuthSigninURL: "https://$host/oauth2/start?rd=$escaped_request_uri",
+				},
+			}, "auth")
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodGet, "https://dashboard.example.internal/private", nil)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, req)
+
+			assert.Equal(t, test.expectedStatus, recorder.Code)
+			assert.Equal(t, test.expectedLocation, recorder.Header().Get("Location"))
+			assert.Equal(t, test.authStatus == http.StatusOK, backendCalled)
+			assert.Equal(t, test.expectedBackendHost, backendHost)
+		})
+	}
 }
