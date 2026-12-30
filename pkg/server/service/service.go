@@ -129,7 +129,7 @@ func (m *Manager) BuildHTTP(rootCtx context.Context, serviceName string) (http.H
 	var count int
 	for i := range value.NumField() {
 		name := value.Type().Field(i).Name
-		if name == "Middlewares" || name == "Observability" {
+		if name == "Middlewares" || name == "Observability" || name == "Metadata" {
 			continue
 		}
 		if !value.Field(i).IsNil() {
@@ -213,7 +213,7 @@ func (m *Manager) BuildHTTP(rootCtx context.Context, serviceName string) (http.H
 	// container when this service is reached. No-op for services without metadata
 	// (Weighted/Mirroring/etc.), a published value for leaves with a backend
 	// identity (e.g. the Kubernetes Service name/namespace/port).
-	lb = observability.NewServiceMetadataHandler(conf.Observability, lb)
+	lb = observability.NewServiceMetadataHandler(conf.Metadata, lb)
 
 	if isStatusUpdater {
 		lb = &statusUpdaterHandler{Handler: lb, statusUpdater: originalLB}
@@ -243,7 +243,7 @@ func (m *Manager) getFailoverServiceHandler(ctx context.Context, serviceName str
 		return nil, fmt.Errorf("child service %v of %v not a healthcheck.StatusUpdater (%T)", config.Service, serviceName, serviceHandler)
 	}
 
-	f, err := failover.New(config)
+	f, err := failover.New(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("error creating failover service %v: %w", serviceName, err)
 	}
@@ -304,7 +304,7 @@ func (m *Manager) getMirrorServiceHandler(ctx context.Context, config *dynamic.M
 		return nil, errors.New("maxBodySize cannot be used with streamBody")
 	}
 
-	handler := mirror.New(serviceHandler, m.routinePool, mirrorBody, maxBodySize, config.StreamBody, config.HealthCheck)
+	handler := mirror.New(ctx, serviceHandler, m.routinePool, mirrorBody, maxBodySize, config.StreamBody, config.HealthCheck)
 
 	for _, mirrorConfig := range config.Mirrors {
 		mirrorHandler, err := m.BuildHTTP(ctx, mirrorConfig.Name)

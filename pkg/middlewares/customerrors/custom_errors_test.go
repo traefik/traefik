@@ -324,6 +324,39 @@ func TestHandler(t *testing.T) {
 	}
 }
 
+func TestHandler_nginxOriginalURIAfterRewrite(t *testing.T) {
+	var gotOriginalURI string
+	serviceBuilderMock := &mockServiceBuilder{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotOriginalURI = r.Header.Get("X-Original-Uri")
+		w.WriteHeader(http.StatusOK)
+	})}
+
+	// A downstream rewrite (rewrite-target, or a rewrite directive in a snippet)
+	// changes the shared request URL in place.
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = "/internal"
+		r.URL.RawQuery = "rewritten=true"
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+
+	errorPage := dynamic.ErrorPage{
+		Service:      "error",
+		Status:       []string{"503"},
+		NginxHeaders: &http.Header{"X-Namespaces": {"default"}},
+	}
+
+	handler, err := New(t.Context(), next, errorPage, serviceBuilderMock, "test")
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "http://whoami.domain.com/protected?foo=bar", http.NoBody)
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+
+	// As $request_uri in ingress-nginx: the URI sent by the client, before any rewrite.
+	assert.Equal(t, "/protected?foo=bar", gotOriginalURI)
+}
+
 // This test is an adapted version of net/http/httputil.Test1xxResponses test.
 func Test1xxResponses(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

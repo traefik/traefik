@@ -32,8 +32,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	ktypes "k8s.io/apimachinery/pkg/types"
+	kclientset "k8s.io/client-go/kubernetes"
 	"k8s.io/utils/ptr"
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
+	gateclientset "sigs.k8s.io/gateway-api/pkg/client/clientset/versioned"
 )
 
 const (
@@ -68,12 +70,34 @@ const (
 	schemeHTTPS = "https"
 	schemeH2C   = "h2c"
 
+	// TLS settings supported in the options of a BackendTLSPolicy, and in the TLS options of a listener.
+	tlsOptionMinVersion       = annotationsPrefix + "tls-min-version"
+	tlsOptionMaxVersion       = annotationsPrefix + "tls-max-version"
+	tlsOptionCipherSuites     = annotationsPrefix + "tls-cipher-suites"
+	tlsOptionCurvePreferences = annotationsPrefix + "tls-curve-preferences"
+	// TLS setting supported in the TLS options of a listener only.
+	tlsOptionSNIStrict = annotationsPrefix + "tls-sni-strict"
+
 	// routeReasonHostnameConflict is raised when an HTTP and a GRPC route are
 	// attached to the same listener with intersecting hostnames.
 	routeReasonHostnameConflict gatev1.RouteConditionReason = "HostnameConflict"
 
 	// listenerReasonFrontendValidationConflict reports a frontend validation that differs from the one an older Gateway applies on the port.
 	listenerReasonFrontendValidationConflict gatev1.ListenerConditionReason = "FrontendValidationConflict"
+
+	// listenerReasonInvalidListenerFilter reports a listener filter that is structurally invalid (GEP-5224).
+	listenerReasonInvalidListenerFilter gatev1.ListenerConditionReason = "InvalidListenerFilter"
+
+	// listenerReasonInvalidListenerFilterRef reports a listener filter reference that cannot be resolved (GEP-5224).
+	listenerReasonInvalidListenerFilterRef gatev1.ListenerConditionReason = "InvalidListenerFilterRef"
+
+	// listenerReasonListenerFiltersConflict reports a listener declaring other filters than a listener of an older Gateway
+	// with an overlapping hostname on the same port.
+	listenerReasonListenerFiltersConflict gatev1.ListenerConditionReason = "ListenerFiltersConflict"
+
+	// listenerReasonTLSOptionsConflict reports an HTTPS listener declaring other TLS options than a listener of an older Gateway
+	// with an overlapping hostname on the same port.
+	listenerReasonTLSOptionsConflict gatev1.ListenerConditionReason = "TLSOptionsConflict"
 
 	conditionNoErrorMessage = "No error found"
 )
@@ -100,7 +124,7 @@ type Provider struct {
 	ExperimentalChannel      bool             `description:"Toggles Experimental Channel resources support. Requires the Experimental Channel CRDs." json:"experimentalChannel,omitempty" toml:"experimentalChannel,omitempty" yaml:"experimentalChannel,omitempty" export:"true"`
 	StatusAddress            *StatusAddress   `description:"Defines the Kubernetes Gateway status address." json:"statusAddress,omitempty" toml:"statusAddress,omitempty" yaml:"statusAddress,omitempty" export:"true"`
 	NativeLBByDefault        bool             `description:"Defines whether to use Native Kubernetes load-balancing by default." json:"nativeLBByDefault,omitempty" toml:"nativeLBByDefault,omitempty" yaml:"nativeLBByDefault,omitempty" export:"true"`
-	CrossProviderNamespaces  []string         `description:"List of namespaces from which Gateway API routes are allowed to declare TraefikService backendRef references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
+	CrossProviderNamespaces  *[]string        `description:"List of namespaces from which Gateway API routes are allowed to declare TraefikService backendRef references." json:"crossProviderNamespaces,omitempty" toml:"crossProviderNamespaces,omitempty" yaml:"crossProviderNamespaces,omitempty" export:"true"`
 	RetryMaxRequestBodyBytes int64            `description:"Defines the maximum request body size (in bytes) buffered for HTTPRoute retries. If negative, the limit is disabled." json:"retryMaxRequestBodyBytes,omitempty" toml:"retryMaxRequestBodyBytes,omitempty" yaml:"retryMaxRequestBodyBytes,omitempty" export:"true"`
 
 	EntryPoints map[string]Entrypoint `json:"-" toml:"-" yaml:"-" label:"-" file:"-"`
@@ -111,7 +135,7 @@ type Provider struct {
 	groupKindBackendFuncs map[string]map[string]BuildBackendFunc
 
 	routerTransform k8s.RouterTransform
-	client          *clientWrapper
+	k8sClient       *Client
 }
 
 func (p *Provider) SetDefaults() {
@@ -176,11 +200,28 @@ type gatewayListener struct {
 	// the listener is the most specific match for.
 	RouterNames []string
 
+	// Middlewares are the middlewares of the listener filters (GEP-5224), in their declaration order.
+	// They are set on the parent routers, so that they run before the route matching.
+	Middlewares []string
+
 	// ListenerSet is the ListenerSet declaring this listener, nil when the Gateway declares it itself.
 	ListenerSet *gatev1.ListenerSet
 
 	// BackendClientCertificates are the client certificates the Gateway presents to the backends using TLS.
 	BackendClientCertificates tls.Certificates
+
+	// ListenerSource  is the part of the Gateway, or of the ListenerSet, declaring this listener.
+	ListenerSource dynamic.KubernetesRef
+
+	// BackendTLSSource is the part of the Gateway declaring the BackendClientCertificates.
+	BackendTLSSource dynamic.KubernetesRef
+
+	// TLSOptions are the TLS settings of the listener TLS options, nil when it sets none.
+	TLSOptions *tls.Options
+
+	// TLSOptionsName is the name of the TLSOptions of a TLS listener.
+	// It is empty for an HTTPS listener, as its TLSOptions are set on its parent routers.
+	TLSOptionsName string
 }
 
 type gatewayWithListeners struct {
@@ -225,11 +266,21 @@ func (p *Provider) SetRouterTransform(routerTransform k8s.RouterTransform) {
 func (p *Provider) Init() error {
 	logger := log.With().Str(logs.ProviderName, ProviderName).Logger()
 
-	var err error
-	p.client, err = p.newK8sClient(logger.WithContext(context.Background()))
+	client, err := p.newK8sClient(logger.WithContext(context.Background()))
 	if err != nil {
 		return fmt.Errorf("creating k8s client: %w", err)
 	}
+
+	return p.InitWithClient(client)
+}
+
+// InitWithClient initializes the provider with the given client instead of creating one.
+func (p *Provider) InitWithClient(client *Client) error {
+	if client == nil {
+		return errors.New("client must not be nil")
+	}
+
+	p.k8sClient = client
 
 	return nil
 }
@@ -240,12 +291,12 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 	ctxLog := logger.WithContext(context.Background())
 
 	if p.CrossProviderNamespaces != nil {
-		logger.Warn().Msgf("Cross-provider references are restricted to namespaces %v (see CrossProviderNamespaces option)", p.CrossProviderNamespaces)
+		logger.Warn().Msgf("Cross-provider references are restricted to namespaces %v (see CrossProviderNamespaces option)", *p.CrossProviderNamespaces)
 	}
 
 	pool.GoCtx(func(ctxPool context.Context) {
 		operation := func() error {
-			eventsChan, err := p.client.WatchAll(p.Namespaces, ctxPool.Done())
+			eventsChan, err := p.k8sClient.WatchAll(ctxLog, p.Namespaces, ctxPool.Done())
 			if err != nil {
 				logger.Error().Err(err).Msg("Error watching kubernetes events")
 				timer := time.NewTimer(1 * time.Second)
@@ -271,7 +322,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 					// Note that event is the *first* event that came in during this throttling interval -- if we're hitting our throttle, we may have dropped events.
 					// This is fine, because we don't treat different event types differently.
 					// But if we do in the future, we'll need to track more information about the dropped events.
-					conf, statusReport, err := p.loadConfigurationFromGateways(ctxLog)
+					conf, statusReport, err := p.BuildConfiguration(ctxLog)
 					if err != nil {
 						logger.Error().Err(err).Msg("Unable to load configuration from Gateways")
 					} else {
@@ -284,7 +335,7 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 						// statusReport is independent of confHash and may carry writes even
 						// when the data plane has nothing new to consume (e.g. a GatewayClass
 						// that's now Accepted but has no Gateway pointing at it yet).
-						statusReport.Flush(ctxLog, p.client)
+						statusReport.Flush(ctxLog, p.k8sClient)
 					}
 
 					// If we're throttling,
@@ -307,78 +358,9 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 	return nil
 }
 
-func (p *Provider) applyRouterTransform(ctx context.Context, rt *dynamic.Router, route *gatev1.HTTPRoute) {
-	if p.routerTransform == nil {
-		return
-	}
-
-	if err := p.routerTransform.Apply(ctx, rt, route); err != nil {
-		log.Ctx(ctx).Error().Err(err).Msg("Apply router transform")
-	}
-}
-
-// managesGateway reports whether the provider should reconcile the given Gateways.
-// When the Gateways scoping option is set, only the referenced namespace/name entries are managed.
-func (p *Provider) managesGateway(gateway *gatev1.Gateway) bool {
-	if len(p.Gateways) == 0 {
-		return true
-	}
-
-	for _, g := range p.Gateways {
-		if gateway.Namespace == g.Namespace && gateway.Name == g.Name {
-			return true
-		}
-	}
-
-	return false
-}
-
-func (p *Provider) newK8sClient(ctx context.Context) (*clientWrapper, error) {
-	if p.GatewayClass != "" && p.LabelSelector != "" {
-		return nil, errors.New("gatewayClass and labelSelector options are mutually exclusive")
-	}
-
-	logger := log.Ctx(ctx)
-
-	if p.LabelSelector != "" {
-		// Label selector validation
-		_, err := labels.Parse(p.LabelSelector)
-		if err != nil {
-			return nil, fmt.Errorf("invalid label selector: %q", p.LabelSelector)
-		}
-
-		logger.Info().Msgf("Label selector is: %q", p.LabelSelector)
-		logger.Warn().Msg("LabelSelector option is deprecated, please use the GatewayClass option instead.")
-	}
-
-	var (
-		err    error
-		client *clientWrapper
-	)
-	switch {
-	case os.Getenv("KUBERNETES_SERVICE_HOST") != "" && os.Getenv("KUBERNETES_SERVICE_PORT") != "":
-		logger.Info().Str("endpoint", p.Endpoint).Msg("Creating in-cluster Provider client")
-		client, err = newInClusterClient(p.Endpoint, p.QPS, p.Burst)
-	case os.Getenv("KUBECONFIG") != "":
-		logger.Info().Msgf("Creating cluster-external Provider client from KUBECONFIG %s", os.Getenv("KUBECONFIG"))
-		client, err = newExternalClusterClientFromFile(os.Getenv("KUBECONFIG"), p.QPS, p.Burst)
-	default:
-		logger.Info().Str("endpoint", p.Endpoint).Msg("Creating cluster-external Provider client")
-		client, err = newExternalClusterClient(p.Endpoint, p.CertAuthFilePath, p.Token, p.QPS, p.Burst)
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	client.gatewayClass = p.GatewayClass
-	client.labelSelector = p.LabelSelector
-
-	return client, nil
-}
-
+// BuildConfiguration builds the dynamic configuration from the resources that the client gives.
 // TODO Handle errors and update resources statuses (gatewayClass, gateway).
-func (p *Provider) loadConfigurationFromGateways(ctx context.Context) (*dynamic.Configuration, *statusReport, error) {
+func (p *Provider) BuildConfiguration(ctx context.Context) (*dynamic.Configuration, *StatusReport, error) {
 	statusReport := newStatusReport()
 	conf := &dynamic.Configuration{
 		HTTP: &dynamic.HTTPConfiguration{
@@ -407,13 +389,13 @@ func (p *Provider) loadConfigurationFromGateways(ctx context.Context) (*dynamic.
 		return nil, nil, fmt.Errorf("getting gateway addresses: %w", err)
 	}
 
-	gatewayClasses, err := p.client.ListGatewayClasses()
+	gatewayClasses, err := p.k8sClient.ListGatewayClasses()
 	if err != nil {
 		return nil, nil, fmt.Errorf("listing gateway classes: %w", err)
 	}
 
 	var supportedFeatures []gatev1.SupportedFeature
-	for _, feature := range SupportedFeatures() {
+	for _, feature := range SupportedFeatures(p.ExperimentalChannel) {
 		supportedFeatures = append(supportedFeatures, gatev1.SupportedFeature{Name: gatev1.FeatureName(feature)})
 	}
 	slices.SortFunc(supportedFeatures, func(a, b gatev1.SupportedFeature) int {
@@ -444,7 +426,7 @@ func (p *Provider) loadConfigurationFromGateways(ctx context.Context) (*dynamic.
 	}
 
 	var gateways []*gatev1.Gateway
-	for _, gateway := range p.client.ListGateways() {
+	for _, gateway := range p.k8sClient.ListGateways() {
 		if _, ok := gatewayClassNames[string(gateway.Spec.GatewayClassName)]; !ok {
 			continue
 		}
@@ -462,7 +444,7 @@ func (p *Provider) loadConfigurationFromGateways(ctx context.Context) (*dynamic.
 
 	// ListenerSets are listed once and dispatched to their parent Gateway below,
 	// oldest first, as the oldest ListenerSet wins a listener conflict with its siblings (GEP-1713).
-	listenerSets := p.client.ListListenerSets()
+	listenerSets := p.k8sClient.ListListenerSets()
 	slices.SortStableFunc(listenerSets, func(a, b *gatev1.ListenerSet) int {
 		return cmp.Or(a.GetCreationTimestamp().Time.Compare(b.GetCreationTimestamp().Time),
 			strings.Compare(a.GetNamespace(), b.GetNamespace()),
@@ -471,13 +453,14 @@ func (p *Provider) loadConfigurationFromGateways(ctx context.Context) (*dynamic.
 
 	var gatewaysWithListeners []gatewayWithListeners
 	frontendValidations := make(map[gatev1.PortNumber]*tls.ClientAuth)
+	httpListeners := make(map[gatev1.PortNumber][]httpListenerClaim)
 	for _, gateway := range gateways {
 		logger := log.Ctx(ctx).With().
 			Str("gateway", gateway.Name).
 			Str("namespace", gateway.Namespace).
 			Logger()
 
-		claims := newListenerClaims(frontendValidations)
+		claims := newListenerClaims(frontendValidations, httpListeners)
 
 		listeners := p.loadGatewayListeners(logger.WithContext(ctx), gateway, nil, claims, conf)
 
@@ -488,6 +471,7 @@ func (p *Provider) loadConfigurationFromGateways(ctx context.Context) (*dynamic.
 		backendClientCertificates, errResolvedRefsCondition := p.loadGatewayBackendTLS(gateway)
 		for i := range listeners {
 			listeners[i].BackendClientCertificates = backendClientCertificates
+			listeners[i].BackendTLSSource = dynamic.MakeKubernetesRef(gateway, "/spec/tls/backend")
 		}
 
 		gatewaysWithListeners = append(gatewaysWithListeners, gatewayWithListeners{
@@ -566,14 +550,82 @@ func (p *Provider) loadConfigurationFromGateways(ctx context.Context) (*dynamic.
 	return conf, statusReport, nil
 }
 
+func (p *Provider) applyRouterTransform(ctx context.Context, rt *dynamic.Router, route *gatev1.HTTPRoute) {
+	if p.routerTransform == nil {
+		return
+	}
+
+	if err := p.routerTransform.Apply(ctx, rt, route); err != nil {
+		log.Ctx(ctx).Error().Err(err).Msg("Apply router transform")
+	}
+}
+
+// managesGateway reports whether the provider should reconcile the given Gateways.
+// When the Gateways scoping option is set, only the referenced namespace/name entries are managed.
+func (p *Provider) managesGateway(gateway *gatev1.Gateway) bool {
+	if len(p.Gateways) == 0 {
+		return true
+	}
+
+	for _, g := range p.Gateways {
+		if gateway.Namespace == g.Namespace && gateway.Name == g.Name {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (p *Provider) newK8sClient(ctx context.Context) (*Client, error) {
+	if p.GatewayClass != "" && p.LabelSelector != "" {
+		return nil, errors.New("gatewayClass and labelSelector options are mutually exclusive")
+	}
+
+	logger := log.Ctx(ctx)
+
+	if p.LabelSelector != "" {
+		// Label selector validation
+		_, err := labels.Parse(p.LabelSelector)
+		if err != nil {
+			return nil, fmt.Errorf("invalid label selector: %q", p.LabelSelector)
+		}
+
+		logger.Info().Msgf("Label selector is: %q", p.LabelSelector)
+		logger.Warn().Msg("LabelSelector option is deprecated, please use the GatewayClass option instead.")
+	}
+
+	var (
+		err       error
+		csKube    kclientset.Interface
+		csGateway gateclientset.Interface
+	)
+	switch {
+	case os.Getenv("KUBERNETES_SERVICE_HOST") != "" && os.Getenv("KUBERNETES_SERVICE_PORT") != "":
+		logger.Info().Str("endpoint", p.Endpoint).Msg("Creating in-cluster Provider client")
+		csKube, csGateway, err = newInClusterClientsets(p.Endpoint, p.QPS, p.Burst)
+	case os.Getenv("KUBECONFIG") != "":
+		logger.Info().Msgf("Creating cluster-external Provider client from KUBECONFIG %s", os.Getenv("KUBECONFIG"))
+		csKube, csGateway, err = newExternalClusterClientsetsFromFile(os.Getenv("KUBECONFIG"), p.QPS, p.Burst)
+	default:
+		logger.Info().Str("endpoint", p.Endpoint).Msg("Creating cluster-external Provider client")
+		csKube, csGateway, err = newExternalClusterClientsets(p.Endpoint, p.CertAuthFilePath, p.Token, p.QPS, p.Burst)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return NewClient(p, csKube, csGateway), nil
+}
+
 // loadHTTPAndGRPCRoutes loads the HTTPRoutes and the GRPCRoutes together, ordered by
 // creation timestamp then by "{namespace}/{name}".
 // As stated in the specification, when an HTTPRoute and a GRPCRoute attached to the same
 // listener have intersecting hostnames, only the first one in that order is accepted.
-func (p *Provider) loadHTTPAndGRPCRoutes(ctx context.Context, gateways []gatewayWithListeners, conf *dynamic.Configuration, statusReport *statusReport) {
+func (p *Provider) loadHTTPAndGRPCRoutes(ctx context.Context, gateways []gatewayWithListeners, conf *dynamic.Configuration, statusReport *StatusReport) {
 	routes := make([]metav1.Object, 0)
 
-	httpRoutes, err := p.client.ListHTTPRoutes()
+	httpRoutes, err := p.k8sClient.ListHTTPRoutes()
 	if err != nil {
 		log.Ctx(ctx).Error().Err(err).Msg("Unable to list HTTPRoutes")
 	}
@@ -581,7 +633,7 @@ func (p *Provider) loadHTTPAndGRPCRoutes(ctx context.Context, gateways []gateway
 		routes = append(routes, route)
 	}
 
-	grpcRoutes, err := p.client.ListGRPCRoutes()
+	grpcRoutes, err := p.k8sClient.ListGRPCRoutes()
 	if err != nil {
 		log.Ctx(ctx).Error().Err(err).Msg("Unable to list GRPCRoutes")
 	}
@@ -610,6 +662,7 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 	// The resource declaring the listeners drives the ReferenceGrant checks,
 	// and the namespace "Same" resolves to in allowedRoutes.
 	ownerKind, ownerNamespace := kindGateway, gateway.Namespace
+	listenersSource := dynamic.MakeKubernetesRef(gateway, "/spec/listeners")
 
 	if listenerSet != nil {
 		// A ListenerEntry mirrors a Gateway Listener field for field.
@@ -619,6 +672,7 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 		}
 		generation = listenerSet.Generation
 		ownerKind, ownerNamespace = kindListenerSet, listenerSet.Namespace
+		listenersSource = dynamic.MakeKubernetesRef(listenerSet, "/spec/listeners")
 	}
 
 	tlsCerts := make(map[string]*tls.CertAndStores)
@@ -635,13 +689,17 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 	}
 
 	for i, listener := range listeners {
+		listenerSource := listenersSource
+		listenerSource.Path = fmt.Sprintf("%s/%d", listenersSource.Path, i)
+
 		gatewayListeners[i] = gatewayListener{
-			SectionName: string(listener.Name),
-			Port:        listener.Port,
-			Protocol:    listener.Protocol,
-			TLS:         listener.TLS,
-			Hostname:    listener.Hostname,
-			ListenerSet: listenerSet,
+			SectionName:    string(listener.Name),
+			Port:           listener.Port,
+			Protocol:       listener.Protocol,
+			TLS:            listener.TLS,
+			Hostname:       listener.Hostname,
+			ListenerSet:    listenerSet,
+			ListenerSource: listenerSource,
 			Status: &gatev1.ListenerStatus{
 				Name:           listener.Name,
 				SupportedKinds: []gatev1.RouteGroupKind{},
@@ -732,6 +790,46 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 				Message:            "TLS configuration must no be defined when using HTTP or TCP protocol",
 			})
 
+			continue
+		}
+
+		isHTTP := listener.Protocol == gatev1.HTTPProtocolType || listener.Protocol == gatev1.HTTPSProtocolType
+
+		if listener.Filters != nil && len(listener.Filters.Requests) > 0 {
+			// The listener filters only apply to the listeners with a visible HTTP stream.
+			// The CRD validation enforces it on the Gateway listeners,
+			// but not on the ListenerSet entries (Gateway API v1.7.0).
+			if !isHTTP {
+				gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions,
+					makeListenerFiltersConditions(generation, gatev1.ListenerConditionAccepted, listenerReasonInvalidListenerFilter,
+						"listener filters require the HTTP or HTTPS protocol")...)
+				continue
+			}
+
+			// The listener filters are an Experimental Channel feature.
+			// The specification forbids skipping a filter, so the listener is rejected when they are not enabled.
+			if !p.ExperimentalChannel {
+				gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions,
+					makeListenerFiltersConditions(generation, gatev1.ListenerConditionAccepted, gatev1.ListenerReasonUnsupportedValue,
+						"listener filters require the experimentalChannel option")...)
+				continue
+			}
+
+			middlewares, conditions := p.loadListenerFilters(ownerNamespace, generation, listener.Filters.Requests, conf)
+			if len(conditions) > 0 {
+				gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions, conditions...)
+				continue
+			}
+
+			gatewayListeners[i].Middlewares = middlewares
+		}
+
+		// Listeners of different Gateways with overlapping hostnames must declare the same filters, the oldest Gateway wins.
+		gatewayKey := gateway.Namespace + "/" + gateway.Name
+		hostname := string(ptr.Deref(listener.Hostname, ""))
+		if isHTTP && claims.listenerFiltersConflict(listener.Port, gatewayKey, hostname, gatewayListeners[i].Middlewares) {
+			gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions,
+				makeListenerConflictConditions(generation, listenerReasonListenerFiltersConflict, "An older Gateway already declares different listener filters for an overlapping hostname on this port")...)
 			continue
 		}
 
@@ -844,6 +942,28 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 					continue
 				}
 
+				// The TLS options are checked before the frontend validation is claimed,
+				// so that a rejected listener does not hold the frontend validation of the port.
+				tlsOptions, err := parseListenerTLSOptions(listener.TLS.Options)
+				if err != nil {
+					gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions, metav1.Condition{
+						Type:               string(gatev1.ListenerConditionAccepted),
+						Status:             metav1.ConditionFalse,
+						ObservedGeneration: generation,
+						LastTransitionTime: metav1.Now(),
+						Reason:             "InvalidTLSConfiguration", // TODO check the spec if a proper reason is introduced at some point
+						Message:            err.Error(),
+					})
+					continue
+				}
+
+				// HTTPS listeners of different Gateways with overlapping hostnames must declare the same TLS options, the oldest Gateway wins.
+				if listener.Protocol == gatev1.HTTPSProtocolType && claims.listenerTLSOptionsConflict(listener.Port, gatewayKey, hostname, tlsOptions) {
+					gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions,
+						makeListenerConflictConditions(generation, listenerReasonTLSOptionsConflict, "An older Gateway already declares different TLS options for an overlapping hostname on this port")...)
+					continue
+				}
+
 				// Frontend validation only applies to HTTPS listeners.
 				if listener.Protocol == gatev1.HTTPSProtocolType {
 					frontendValidation := defaultFrontendValidation
@@ -884,6 +1004,14 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 					claims.frontendValidations[listener.Port] = frontendValidation.clientAuth
 				}
 
+				gatewayListeners[i].TLSOptions = tlsOptions
+
+				// The TLS options of an HTTPS listener are set on its parent routers.
+				if listener.Protocol == gatev1.TLSProtocolType && tlsOptions != nil {
+					gatewayListeners[i].TLSOptionsName = makeListenerTLSOptionsName(ownerKind, ownerNamespace, listenerSource.Name, listener.Name)
+					conf.TLS.Options[gatewayListeners[i].TLSOptionsName] = *tlsOptions
+				}
+
 				// Only copy if the certificate TLS config is not already known.
 				for key, listenerTLSCert := range listenerTLSCerts {
 					if _, ok := tlsCerts[key]; !ok {
@@ -891,6 +1019,11 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 					}
 				}
 			}
+		}
+
+		// The filters and the TLS options are recorded once the listener is valid, so a rejected listener does not hold them.
+		if isHTTP {
+			claims.claimHTTPListener(listener.Port, gatewayKey, hostname, gatewayListeners[i].Middlewares, listener.Protocol, gatewayListeners[i].TLSOptions)
 		}
 
 		gatewayListeners[i].Attached = true
@@ -907,8 +1040,6 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 // The protocol is part of it because a TLS parent router and a plain one are built on the two
 // distinct handlers of an entry point, and because merging them would put the routes of an HTTP
 // listener behind the TLS configuration of an HTTPS one.
-//
-// TODO: The listener TLS options (listener.TLS.Options) have to be part of it once supported.
 type uniqListener struct {
 	epName   string
 	protocol gatev1.ProtocolType
@@ -952,7 +1083,15 @@ func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, fronten
 			listenerRouter := &dynamic.Router{
 				Rule:        buildListenerRule(hostname, hostnames),
 				EntryPoints: []string{uniq.epName},
+				Metadata:    &dynamic.Metadata{Kubernetes: &dynamic.KubernetesMetadata{}},
 			}
+
+			var validation *tls.ClientAuth
+			if uniq.protocol == gatev1.HTTPSProtocolType {
+				validation = frontendValidations[uniq.port]
+			}
+
+			var tlsOptions *tls.Options
 
 			for _, gateway := range gateways {
 				listener := mostSpecificListener(gateway.listeners, uniq, hostname)
@@ -961,13 +1100,34 @@ func (p *Provider) buildListenerRouters(gateways []gatewayWithListeners, fronten
 				}
 
 				listener.RouterNames = append(listener.RouterNames, listenerRouterName)
+
+				// The listeners electing a parent router have overlapping hostnames,
+				// so they declare the same filters (see listenerFiltersConflict).
+				if len(listener.Middlewares) > 0 {
+					listenerRouter.Middlewares = listener.Middlewares
+				}
+
+				// They also declare the same TLS options (see listenerTLSOptionsConflict).
+				if listener.TLSOptions != nil {
+					tlsOptions = listener.TLSOptions
+				}
+
+				listenerRouter.Metadata.Kubernetes.Sources.Add(listener.ListenerSource)
+				// The Gateways sharing a port declare the same frontend validation.
+				if validation != nil {
+					listenerRouter.Metadata.Kubernetes.Sources.Add(dynamic.MakeKubernetesRef(gateway.gateway, "/spec/tls/frontend"))
+				}
 			}
 
 			if uniq.protocol == gatev1.HTTPSProtocolType {
 				listenerTLSOptions := tls.Options{}
 				listenerTLSOptions.SetDefaults()
 
-				if validation := frontendValidations[uniq.port]; validation != nil {
+				if tlsOptions != nil {
+					listenerTLSOptions = *tlsOptions
+				}
+
+				if validation != nil {
 					listenerTLSOptions.ClientAuth = *validation
 				}
 
@@ -1067,9 +1227,65 @@ func hostnameMatcherValue(hostname string) string {
 	return hostname
 }
 
+// loadListenerFilters loads the middlewares of the listener filters (GEP-5224),
+// in their declaration order, as the specification makes that order a guarantee.
+// It returns the conditions rejecting the listener when one of the filters cannot be loaded,
+// as the specification forbids skipping a filter.
+func (p *Provider) loadListenerFilters(namespace string, generation int64, filters []gatev1.ListenerFilter, conf *dynamic.Configuration) ([]string, []metav1.Condition) {
+	var middlewareNames []string
+	middlewares := map[string]*dynamic.Middleware{}
+
+	for i, filter := range filters {
+		switch filter.Type {
+		case gatev1.ListenerFilterExtensionRef:
+			name, middleware, err := p.loadHTTPRouteFilterExtensionRef(namespace, filter.ExtensionRef)
+			if err != nil {
+				return nil, makeListenerFiltersConditions(generation, gatev1.ListenerConditionResolvedRefs, listenerReasonInvalidListenerFilterRef,
+					fmt.Sprintf("filters.requests[%d]: %v", i, err))
+			}
+
+			if middleware != nil {
+				middlewares[name] = middleware
+			}
+			middlewareNames = append(middlewareNames, name)
+
+		default:
+			// The ExternalAuth filter is not supported, like on the HTTPRoutes.
+			return nil, makeListenerFiltersConditions(generation, gatev1.ListenerConditionAccepted, gatev1.ListenerReasonUnsupportedValue,
+				fmt.Sprintf("filters.requests[%d]: unsupported filter type %s", i, filter.Type))
+		}
+	}
+
+	maps.Copy(conf.HTTP.Middlewares, middlewares)
+
+	return middlewareNames, nil
+}
+
+// makeListenerFiltersConditions makes the conditions of a listener rejected because of its filters.
+func makeListenerFiltersConditions(generation int64, conditionType gatev1.ListenerConditionType, reason gatev1.ListenerConditionReason, message string) []metav1.Condition {
+	return []metav1.Condition{
+		{
+			Type:               string(conditionType),
+			Status:             metav1.ConditionFalse,
+			ObservedGeneration: generation,
+			LastTransitionTime: metav1.Now(),
+			Reason:             string(reason),
+			Message:            message,
+		},
+		{
+			Type:               string(gatev1.ListenerConditionProgrammed),
+			Status:             metav1.ConditionFalse,
+			ObservedGeneration: generation,
+			LastTransitionTime: metav1.Now(),
+			Reason:             string(gatev1.ListenerReasonInvalid),
+			Message:            "Invalid listener filters",
+		},
+	}
+}
+
 // loadListenerSetListeners loads the listeners of the ListenerSets referencing the given Gateway,
 // and reports the status of the ones its AllowedListeners policy refuses.
-func (p *Provider) loadListenerSetListeners(ctx context.Context, gateway *gatev1.Gateway, listenerSets []*gatev1.ListenerSet, claims *listenerClaims, conf *dynamic.Configuration, statusReport *statusReport) []gatewayListener {
+func (p *Provider) loadListenerSetListeners(ctx context.Context, gateway *gatev1.Gateway, listenerSets []*gatev1.ListenerSet, claims *listenerClaims, conf *dynamic.Configuration, statusReport *StatusReport) []gatewayListener {
 	var listeners []gatewayListener
 	for _, listenerSet := range listenerSets {
 		if !listenerSetRefsGateway(listenerSet, gateway) {
@@ -1170,7 +1386,7 @@ func (p *Provider) resolveCACertificateRefs(gateway *gatev1.Gateway, refs []gate
 		}
 	}
 
-	cm, err := p.client.GetConfigMap(refNamespace, string(ref.Name))
+	cm, err := p.k8sClient.GetConfigMap(refNamespace, string(ref.Name))
 	if err != nil {
 		return "", &metav1.Condition{
 			Type:               string(gatev1.ListenerConditionResolvedRefs),
@@ -1200,7 +1416,7 @@ func (p *Provider) resolveCACertificateRefs(gateway *gatev1.Gateway, refs []gate
 // resolveClusterTrustBundleRef returns the trust bundle of the referenced ClusterTrustBundle, or the ResolvedRefs condition explaining why it cannot.
 // Per GEP-5075, the reference needs no ReferenceGrant, and an unsupported API is reported as an invalid kind.
 func (p *Provider) resolveClusterTrustBundleRef(gateway *gatev1.Gateway, ref gatev1.ObjectReference) (string, *metav1.Condition) {
-	if !p.client.clusterTrustBundleAPIServed {
+	if !p.k8sClient.clusterTrustBundleAPIServed {
 		return "", &metav1.Condition{
 			Type:               string(gatev1.ListenerConditionResolvedRefs),
 			Status:             metav1.ConditionFalse,
@@ -1211,7 +1427,7 @@ func (p *Provider) resolveClusterTrustBundleRef(gateway *gatev1.Gateway, ref gat
 		}
 	}
 
-	if !p.client.clusterTrustBundleAllowed {
+	if !p.k8sClient.clusterTrustBundleAllowed {
 		return "", &metav1.Condition{
 			Type:               string(gatev1.ListenerConditionResolvedRefs),
 			Status:             metav1.ConditionFalse,
@@ -1233,7 +1449,7 @@ func (p *Provider) resolveClusterTrustBundleRef(gateway *gatev1.Gateway, ref gat
 		}
 	}
 
-	ctb, err := p.client.GetClusterTrustBundle(string(ref.Name))
+	ctb, err := p.k8sClient.GetClusterTrustBundle(string(ref.Name))
 	if err != nil {
 		return "", &metav1.Condition{
 			Type:               string(gatev1.ListenerConditionResolvedRefs),
@@ -1451,7 +1667,7 @@ func (p *Provider) gatewayAddresses() ([]gatev1.GatewayStatusAddress, error) {
 
 	svcRef := p.StatusAddress.Service
 	if svcRef.Name != "" && svcRef.Namespace != "" {
-		svc, err := p.client.GetService(svcRef.Namespace, svcRef.Name)
+		svc, err := p.k8sClient.GetService(svcRef.Namespace, svcRef.Name)
 		if err != nil {
 			return nil, fmt.Errorf("getting service: %w", err)
 		}
@@ -1501,7 +1717,7 @@ func (p *Provider) isReferenceGranted(fromKind, fromNamespace, toGroup, toKind, 
 		return nil
 	}
 
-	refGrants, err := p.client.ListReferenceGrants(toNamespace)
+	refGrants, err := p.k8sClient.ListReferenceGrants(toNamespace)
 	if err != nil {
 		return fmt.Errorf("listing ReferenceGrant: %w", err)
 	}
@@ -1566,7 +1782,7 @@ func (p *Provider) loadGatewayBackendTLS(gateway *gatev1.Gateway) (tls.Certifica
 }
 
 func (p *Provider) getTLSCert(secretName gatev1.ObjectName, namespace string) (*tls.CertAndStores, error) {
-	secret, err := p.client.GetSecret(namespace, string(secretName))
+	secret, err := p.k8sClient.GetSecret(namespace, string(secretName))
 	if err != nil {
 		return nil, fmt.Errorf("getting secret: %w", err)
 	}
@@ -1605,7 +1821,7 @@ func (p *Provider) allowedNamespaces(gatewayNamespace string, routeNamespaces *g
 			return nil, fmt.Errorf("malformed selector: %w", err)
 		}
 
-		return p.client.ListNamespaces(selector)
+		return p.k8sClient.ListNamespaces(selector)
 	}
 
 	return nil, fmt.Errorf("unsupported RouteSelectType: %q", *routeNamespaces.From)
@@ -1616,33 +1832,39 @@ type backendAddress struct {
 	Port int32
 }
 
-func (p *Provider) getBackendAddresses(namespace string, ref gatev1.BackendRef) ([]backendAddress, corev1.ServicePort, error) {
+func (p *Provider) getBackendAddresses(namespace string, ref gatev1.BackendRef) ([]backendAddress, corev1.ServicePort, *dynamic.ServiceMetadata, error) {
 	if ref.Port == nil {
-		return nil, corev1.ServicePort{}, errors.New("port is required for Kubernetes Service reference")
+		return nil, corev1.ServicePort{}, nil, errors.New("port is required for Kubernetes Service reference")
 	}
 
-	service, err := p.client.GetService(namespace, string(ref.Name))
+	service, err := p.k8sClient.GetService(namespace, string(ref.Name))
 	if err != nil {
-		return nil, corev1.ServicePort{}, fmt.Errorf("getting service: %w", err)
+		return nil, corev1.ServicePort{}, nil, fmt.Errorf("getting service: %w", err)
 	}
 	if service.Spec.Type == corev1.ServiceTypeExternalName {
-		return nil, corev1.ServicePort{}, errors.New("type ExternalName is not supported for Kubernetes Service reference")
+		return nil, corev1.ServicePort{}, nil, errors.New("type ExternalName is not supported for Kubernetes Service reference")
 	}
 
 	var svcPort *corev1.ServicePort
-	for _, p := range service.Spec.Ports {
+	var metadata *dynamic.ServiceMetadata
+	for i, p := range service.Spec.Ports {
 		if p.Port == *ref.Port {
 			svcPort = &p
+			metadata = k8s.NewServiceMetadata(
+				dynamic.MakeKubernetesRef(service, "/metadata/annotations"),
+				dynamic.MakeKubernetesRef(service, fmt.Sprintf("/spec/ports/%d", i)),
+			)
+			metadata.Kubernetes.ServicePort = strconv.Itoa(int(p.Port))
 			break
 		}
 	}
 	if svcPort == nil {
-		return nil, corev1.ServicePort{}, fmt.Errorf("service port %d not found", *ref.Port)
+		return nil, corev1.ServicePort{}, nil, fmt.Errorf("service port %d not found", *ref.Port)
 	}
 
 	annotationsConfig, err := parseServiceAnnotations(service.Annotations)
 	if err != nil {
-		return nil, corev1.ServicePort{}, fmt.Errorf("parsing service annotations config: %w", err)
+		return nil, corev1.ServicePort{}, nil, fmt.Errorf("parsing service annotations config: %w", err)
 	}
 
 	nativeLB := p.NativeLBByDefault
@@ -1652,21 +1874,21 @@ func (p *Provider) getBackendAddresses(namespace string, ref gatev1.BackendRef) 
 
 	if nativeLB {
 		if service.Spec.ClusterIP == "" || service.Spec.ClusterIP == "None" {
-			return nil, corev1.ServicePort{}, fmt.Errorf("no clusterIP found for service: %s/%s", service.Namespace, service.Name)
+			return nil, corev1.ServicePort{}, nil, fmt.Errorf("no clusterIP found for service: %s/%s", service.Namespace, service.Name)
 		}
 
 		return []backendAddress{{
 			IP:   service.Spec.ClusterIP,
 			Port: svcPort.Port,
-		}}, *svcPort, nil
+		}}, *svcPort, metadata, nil
 	}
 
-	endpointSlices, err := p.client.ListEndpointSlicesForService(namespace, string(ref.Name))
+	endpointSlices, err := p.k8sClient.ListEndpointSlicesForService(namespace, string(ref.Name))
 	if err != nil {
-		return nil, corev1.ServicePort{}, fmt.Errorf("getting endpointslices: %w", err)
+		return nil, corev1.ServicePort{}, nil, fmt.Errorf("getting endpointslices: %w", err)
 	}
 	if len(endpointSlices) == 0 {
-		return nil, corev1.ServicePort{}, errors.New("endpointslices not found")
+		return nil, corev1.ServicePort{}, nil, errors.New("endpointslices not found")
 	}
 
 	uniqAddresses := map[string]struct{}{}
@@ -1684,7 +1906,7 @@ func (p *Provider) getBackendAddresses(namespace string, ref gatev1.BackendRef) 
 		}
 
 		for _, endpoint := range endpointSlice.Endpoints {
-			if endpoint.Conditions.Ready == nil || !*endpoint.Conditions.Ready {
+			if !ptr.Deref(endpoint.Conditions.Ready, true) {
 				continue
 			}
 
@@ -1702,7 +1924,7 @@ func (p *Provider) getBackendAddresses(namespace string, ref gatev1.BackendRef) 
 		}
 	}
 
-	return backendServers, *svcPort, nil
+	return backendServers, *svcPort, metadata, nil
 }
 
 // hasInsecureFrontendValidationMode reports whether a validation of the Gateway allows an insecure fallback.
@@ -1939,7 +2161,8 @@ func (ar attachedRoutes) Conflicts(ref listenerRef, kind string, hostnames []gat
 // gatewayListenersForParentRef associates a route ParentRef with the Listeners of
 // the Gateway it refers to, among the Gateways managed by this controller.
 type gatewayListenersForParentRef struct {
-	ParentRef gatev1.ParentReference
+	ParentRef      gatev1.ParentReference
+	ParentRefIndex int
 
 	GatewayName      string
 	GatewayNamespace string
@@ -1953,7 +2176,7 @@ type gatewayListenersForParentRef struct {
 func matchingGatewayListenersForParentRef(gateways []gatewayWithListeners, routeNamespace string, parentRefs []gatev1.ParentReference) []gatewayListenersForParentRef {
 	var matches []gatewayListenersForParentRef
 
-	for _, parentRef := range parentRefs {
+	for i, parentRef := range parentRefs {
 		if ptr.Deref(parentRef.Group, gatev1.GroupName) != gatev1.GroupName {
 			continue
 		}
@@ -1987,6 +2210,7 @@ func matchingGatewayListenersForParentRef(gateways []gatewayWithListeners, route
 
 		matches = append(matches, gatewayListenersForParentRef{
 			ParentRef:        parentRef,
+			ParentRefIndex:   i,
 			GatewayName:      gateway.gateway.Name,
 			GatewayNamespace: gateway.gateway.Namespace,
 			Listeners:        listeners,
@@ -2158,13 +2382,15 @@ func isInternalService(ref gatev1.BackendRef) bool {
 	return isTraefikService(ref) && strings.HasSuffix(string(ref.Name), "@internal")
 }
 
-// isCrossProviderNamespaceAllowed reports whether the given namespace is allowed to use cross-provider references.
-func isCrossProviderNamespaceAllowed(allowList []string, namespace string) bool {
+// isCrossProviderNamespaceAllowed reports whether the given namespace is allowed to declare cross-provider references.
+// A nil allowList means the option is not set: every namespace is allowed.
+// A non-nil allowList pointing to an empty (or nil) slice means the option is set to an empty list: every namespace is rejected.
+func isCrossProviderNamespaceAllowed(allowList *[]string, namespace string) bool {
 	if allowList == nil {
 		return true
 	}
 
-	return slices.Contains(allowList, namespace)
+	return slices.Contains(*allowList, namespace)
 }
 
 // makeListenerKey joins protocol, hostname, and port of a listener into a string key.
@@ -2186,14 +2412,119 @@ type listenerClaims struct {
 	tcpPorts map[gatev1.PortNumber]bool
 	// frontendValidations holds the frontend validation applied on each port, shared by every Gateway of the load.
 	frontendValidations map[gatev1.PortNumber]*tls.ClientAuth
+	// httpListeners holds the filters, and the TLS options, of the HTTP and HTTPS listeners on each port, shared by every Gateway of the load.
+	httpListeners map[gatev1.PortNumber][]httpListenerClaim
 }
 
-func newListenerClaims(frontendValidations map[gatev1.PortNumber]*tls.ClientAuth) *listenerClaims {
+// httpListenerClaim holds the filter middlewares, and the TLS options, of a valid HTTP or HTTPS listener.
+type httpListenerClaim struct {
+	gateway     string
+	hostname    string
+	middlewares []string
+	protocol    gatev1.ProtocolType
+	tlsOptions  *tls.Options
+}
+
+func newListenerClaims(frontendValidations map[gatev1.PortNumber]*tls.ClientAuth, httpListeners map[gatev1.PortNumber][]httpListenerClaim) *listenerClaims {
 	return &listenerClaims{
 		listeners:           make(map[string]struct{}),
 		tcpPorts:            make(map[gatev1.PortNumber]bool),
 		frontendValidations: frontendValidations,
+		httpListeners:       httpListeners,
 	}
+}
+
+// listenerFiltersConflict reports whether an HTTP or HTTPS listener declares other filters
+// than a listener of another Gateway with an overlapping hostname on the port.
+// The listener filters are set on the parent routers, which the listeners with overlapping hostnames share across Gateways,
+// so these listeners must declare the same filters, the oldest Gateway wins, as for the frontend validation.
+// Within a Gateway, a parent router is elected from a single listener, so its listeners can declare different filters.
+func (c *listenerClaims) listenerFiltersConflict(port gatev1.PortNumber, gateway, hostname string, middlewares []string) bool {
+	return slices.ContainsFunc(c.httpListeners[port], func(claim httpListenerClaim) bool {
+		return claim.gateway != gateway &&
+			(hostnameCovers(claim.hostname, hostname) || hostnameCovers(hostname, claim.hostname)) &&
+			!slices.Equal(claim.middlewares, middlewares)
+	})
+}
+
+// listenerTLSOptionsConflict reports whether an HTTPS listener declares other TLS options
+// than an HTTPS listener of another Gateway with an overlapping hostname on the port.
+// The TLS options are set on the parent routers, as the listener filters, so the same rule applies.
+func (c *listenerClaims) listenerTLSOptionsConflict(port gatev1.PortNumber, gateway, hostname string, tlsOptions *tls.Options) bool {
+	return slices.ContainsFunc(c.httpListeners[port], func(claim httpListenerClaim) bool {
+		return claim.gateway != gateway && claim.protocol == gatev1.HTTPSProtocolType &&
+			(hostnameCovers(claim.hostname, hostname) || hostnameCovers(hostname, claim.hostname)) &&
+			!reflect.DeepEqual(claim.tlsOptions, tlsOptions)
+	})
+}
+
+// claimHTTPListener records the filters, and the TLS options, of a valid HTTP or HTTPS listener.
+func (c *listenerClaims) claimHTTPListener(port gatev1.PortNumber, gateway, hostname string, middlewares []string, protocol gatev1.ProtocolType, tlsOptions *tls.Options) {
+	c.httpListeners[port] = append(c.httpListeners[port], httpListenerClaim{gateway: gateway, hostname: hostname, middlewares: middlewares, protocol: protocol, tlsOptions: tlsOptions})
+}
+
+// parseListenerTLSOptions reads the TLS settings from the TLS options of a listener.
+// It returns nil when the listener sets none, and the options of the other implementations are ignored.
+func parseListenerTLSOptions(options map[gatev1.AnnotationKey]gatev1.AnnotationValue) (*tls.Options, error) {
+	var sniStrict, found bool
+
+	// The settings shared with the BackendTLSPolicy options are read the same way.
+	sharedOptions := make(map[gatev1.AnnotationKey]gatev1.AnnotationValue)
+	for key, value := range options {
+		if !strings.HasPrefix(string(key), annotationsPrefix) {
+			continue
+		}
+
+		found = true
+
+		if key != tlsOptionSNIStrict {
+			sharedOptions[key] = value
+			continue
+		}
+
+		var err error
+		sniStrict, err = strconv.ParseBool(string(value))
+		if err != nil {
+			return nil, fmt.Errorf("invalid TLS option %q: %w", key, err)
+		}
+	}
+
+	if !found {
+		return nil, nil
+	}
+
+	opts, err := parseTLSOptions(sharedOptions)
+	if err != nil {
+		return nil, err
+	}
+
+	tlsOptions := &tls.Options{}
+	tlsOptions.SetDefaults()
+	tlsOptions.MinVersion = opts.MinVersion
+	tlsOptions.MaxVersion = opts.MaxVersion
+	tlsOptions.CurvePreferences = opts.CurvePreferences
+	tlsOptions.SniStrict = sniStrict
+	if len(opts.CipherSuites) > 0 {
+		tlsOptions.CipherSuites = opts.CipherSuites
+	}
+
+	return tlsOptions, nil
+}
+
+// makeListenerTLSOptionsName returns the name of the TLS options of the given listener.
+func makeListenerTLSOptionsName(ownerKind, ownerNamespace, ownerName string, listenerName gatev1.SectionName) string {
+	kind := strings.ToLower(ownerKind)
+
+	label := provider.Normalize(fmt.Sprintf("listener-%s-%s-%s-%s", kind, ownerNamespace, ownerName, listenerName))
+
+	h := sha256.New()
+
+	for _, c := range []string{kind, ownerNamespace, ownerName, string(listenerName)} {
+		// Length-prefixing to avoid ambiguity between distinct components with embedded delimiter.
+		fmt.Fprintf(h, "%d:%s", len(c), c)
+	}
+
+	return fmt.Sprintf("%s-%.10x", label, h.Sum(nil))
 }
 
 func makeListenerConflictConditions(generation int64, reason gatev1.ListenerConditionReason, message string) []metav1.Condition {
@@ -2273,7 +2604,7 @@ func (p *Provider) isListenerSetAllowed(ctx context.Context, gw *gatev1.Gateway,
 			log.Ctx(ctx).Error().Err(err).Msg("Invalid AllowedListeners namespace selector")
 			return false
 		}
-		namespaces, err := p.client.ListNamespaces(selector)
+		namespaces, err := p.k8sClient.ListNamespaces(selector)
 		if err != nil {
 			log.Ctx(ctx).Error().Err(err).Msg("Unable to list namespaces for AllowedListeners selector")
 			return false

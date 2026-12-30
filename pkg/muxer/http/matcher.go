@@ -170,7 +170,7 @@ func pathRegexp(tree *matchersTree, paths ...string) error {
 
 	re, err := regexp.Compile(path)
 	if err != nil {
-		return fmt.Errorf("compiling PathPrefix matcher: %w", err)
+		return fmt.Errorf("compiling PathRegexp matcher: %w", err)
 	}
 
 	tree.matcher = func(req *http.Request) bool {

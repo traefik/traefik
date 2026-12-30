@@ -1,0 +1,13 @@
+---
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: test
+  namespace: default
+
+spec:
+  cipherSuites:
+    - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+    - foobar
+  minVersion: VersionTLS13
+  maxVersion: VersionTLS13
