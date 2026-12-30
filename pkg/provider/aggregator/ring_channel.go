@@ -12,12 +12,15 @@ import (
 type RingChannel struct {
 	input, output chan dynamic.Message
 	buffer        *dynamic.Message
+	received      chan bool
 }
 
 func newRingChannel() *RingChannel {
 	ch := &RingChannel{
 		input:  make(chan dynamic.Message),
 		output: make(chan dynamic.Message),
+
+		received: make(chan bool),
 	}
 	go ch.ringBuffer()
 	return ch
@@ -31,10 +34,16 @@ func (ch *RingChannel) out() <-chan dynamic.Message {
 	return ch.output
 }
 
+// hasReceived reports whether a value has already been written to the RingChannel.
+func (ch *RingChannel) hasReceived() bool {
+	return <-ch.received
+}
+
 // for all buffered cases.
 func (ch *RingChannel) ringBuffer() {
 	var input, output chan dynamic.Message
 	var next dynamic.Message
+	var received bool
 	input = ch.input
 
 	for input != nil || output != nil {
@@ -53,8 +62,10 @@ func (ch *RingChannel) ringBuffer() {
 				}
 
 				ch.buffer = &elem
+				received = true
 			case output <- next:
 				ch.buffer = nil
+			case ch.received <- received:
 			}
 		}
 

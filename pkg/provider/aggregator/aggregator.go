@@ -3,6 +3,7 @@ package aggregator
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -43,19 +44,35 @@ func maybeThrottledProvide(prd provider.Provider, defaultDuration time.Duration)
 
 	return func(configurationChan chan<- dynamic.Message, pool *safe.Pool) error {
 		rc := newRingChannel()
+		firstForwarded := make(chan struct{})
+		closeFirstForwarded := sync.OnceFunc(func() { close(firstForwarded) })
 		pool.GoCtx(func(ctx context.Context) {
+			defer closeFirstForwarded()
+
 			for {
 				select {
 				case <-ctx.Done():
 					return
 				case msg := <-rc.out():
 					configurationChan <- msg
+					closeFirstForwarded()
 					time.Sleep(providerThrottleDuration)
 				}
 			}
 		})
 
-		return prd.Provide(rc.in(), pool)
+		if err := prd.Provide(rc.in(), pool); err != nil {
+			return err
+		}
+
+		// The messages are forwarded asynchronously.
+		// Without this wait, the configuration of the internal provider, which triggers the first apply,
+		// could overtake the one of the file provider, even though the file provider is started first.
+		if rc.hasReceived() {
+			<-firstForwarded
+		}
+
+		return nil
 	}
 }
 
