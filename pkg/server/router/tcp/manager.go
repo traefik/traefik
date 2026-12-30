@@ -7,16 +7,21 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
+	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/config/runtime"
-	"github.com/traefik/traefik/v3/pkg/middlewares/accesslog"
+	"github.com/traefik/traefik/v3/pkg/middlewares/tcp/accesslog"
+	metricsMiddle "github.com/traefik/traefik/v3/pkg/middlewares/tcp/metrics"
 	"github.com/traefik/traefik/v3/pkg/muxer"
 	httpmuxer "github.com/traefik/traefik/v3/pkg/muxer/http"
 	tcpmuxer "github.com/traefik/traefik/v3/pkg/muxer/tcp"
 	"github.com/traefik/traefik/v3/pkg/observability/logs"
+	"github.com/traefik/traefik/v3/pkg/server/middleware"
 	"github.com/traefik/traefik/v3/pkg/server/provider"
 	tcpservice "github.com/traefik/traefik/v3/pkg/server/service/tcp"
+	"github.com/traefik/traefik/v3/pkg/server/tcpaccesslog"
 	"github.com/traefik/traefik/v3/pkg/tcp"
 	traefiktls "github.com/traefik/traefik/v3/pkg/tls"
 )
@@ -31,42 +36,38 @@ type middlewareBuilder interface {
 type Manager struct {
 	serviceManager      *tcpservice.Manager
 	middlewaresBuilder  middlewareBuilder
+	observabilityMgr    *middleware.ObservabilityMgr
 	httpHandlers        map[string]http.Handler
 	httpsHandlers       map[string]http.Handler
 	tlsManager          *traefiktls.Manager
 	conf                *runtime.Configuration
 	providersPrecedence []string
-	accessLogger        *accesslog.Handler
-	accessLogDisabled   map[string]bool
+	readTimeouts        map[string]time.Duration
 }
 
 // NewManager Creates a new Manager.
+// readTimeouts are the readTimeout configurations, by entryPoint.
 func NewManager(conf *runtime.Configuration,
 	serviceManager *tcpservice.Manager,
 	middlewaresBuilder middlewareBuilder,
+	observabilityMgr *middleware.ObservabilityMgr,
 	httpHandlers map[string]http.Handler,
 	httpsHandlers map[string]http.Handler,
 	tlsManager *traefiktls.Manager,
 	providersPrecedence []string,
+	readTimeouts map[string]time.Duration,
 ) *Manager {
 	return &Manager{
 		serviceManager:      serviceManager,
 		middlewaresBuilder:  middlewaresBuilder,
+		observabilityMgr:    observabilityMgr,
 		httpHandlers:        httpHandlers,
 		httpsHandlers:       httpsHandlers,
 		tlsManager:          tlsManager,
 		conf:                conf,
 		providersPrecedence: providersPrecedence,
+		readTimeouts:        readTimeouts,
 	}
-}
-
-// SetAccessLogHandler records TCP connections with the same access log as HTTP.
-// A nil handler leaves TCP connections unlogged.
-// The entryPoints in disabledEntryPoints are skipped: the entryPoint observability option
-// only reaches HTTP routers through the models, so TCP routers need it here.
-func (m *Manager) SetAccessLogHandler(handler *accesslog.Handler, disabledEntryPoints map[string]bool) {
-	m.accessLogger = handler
-	m.accessLogDisabled = disabledEntryPoints
 }
 
 // BuildHandlers builds the handlers for the given entrypoints.
@@ -109,7 +110,7 @@ func (m *Manager) getHTTPRouters(ctx context.Context, entryPoints []string, tls 
 
 func (m *Manager) buildEntryPointHandler(ctx context.Context, entryPointName string, configs map[string]*runtime.TCPRouterInfo, configsHTTP map[string]*runtime.RouterInfo, handlerHTTP, handlerHTTPS http.Handler) (*Router, error) {
 	// Build a new Router.
-	router, err := NewRouter(m.providersPrecedence)
+	router, err := NewRouter(m.providersPrecedence, entryPointName, m.observabilityMgr.TCPAccessLogger())
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +330,13 @@ func (m *Manager) addTCPHandlers(ctx context.Context, entryPointName string, con
 
 			logger.Debug().Msgf("Adding special TLS closing route for %q because broken TLS options %s", routerConfig.Rule, tlsOptionsName)
 
-			if err := router.muxerTCPTLS.AddRoute(routerConfig.Rule, routerConfig.RuleSyntax, routerConfig.Priority, providerName(routerName), &brokenTLSRouter{}); err != nil {
+			brokenRouter := &brokenTLSRouter{
+				accessLogger:   router.accessLogger,
+				entryPointName: entryPointName,
+				tcpRouterName:  routerName,
+			}
+
+			if err := router.muxerTCPTLS.AddRoute(routerConfig.Rule, routerConfig.RuleSyntax, routerConfig.Priority, providerName(routerName), brokenRouter); err != nil {
 				routerConfig.AddError(err, true)
 				logger.Error().Err(err).Send()
 			}
@@ -356,10 +363,13 @@ func (m *Manager) addTCPHandlers(ctx context.Context, entryPointName string, con
 			continue
 		}
 
+		// The TLS handshake is bounded by the entryPoint readTimeout,
+		// as it is for HTTPS routers by the HTTP server.
 		handler = &tcp.TLSHandler{
-			Next:           handler,
-			Config:         tlsConf,
-			TLSOptionsName: tlsOptionsName,
+			Next:             handler,
+			Config:           tlsConf,
+			TLSOptionsName:   tlsOptionsName,
+			HandshakeTimeout: m.readTimeouts[entryPointName],
 		}
 
 		logger.Debug().Msgf("Adding TLS route for %q", routerConfig.Rule)
@@ -388,28 +398,30 @@ func (m *Manager) buildTCPHandler(ctx context.Context, entryPointName, routerNam
 		return nil, err
 	}
 
+	// The metrics middleware is idempotent if the TCP routers metrics are disabled.
+	qualifiedService := provider.GetQualifiedName(ctx, router.Service)
+	metricsHandler := metricsMiddle.RouterMetricsHandler(ctx, m.observabilityMgr.MetricsRegistry(), entryPointName, routerName, qualifiedService, router.TLS)
+
+	// The access log middleware is idempotent if the TCP access logs are disabled.
+	// It comes after the metrics middleware, which does not detect the TLS connections it would wrap,
+	// and before the router middlewares, to log the connections they reject.
+	accessLogHandler := accesslog.WrapHandler(ctx, m.observabilityMgr.TCPAccessLogger(), entryPointName, routerName, qualifiedService, tlsMode(router.TLS))
+
 	mHandler := m.middlewaresBuilder.BuildChain(ctx, router.Middlewares)
 
-	handler, err := tcp.NewChain().Extend(*mHandler).Then(sHandler)
-	if err != nil {
-		return nil, err
-	}
-
-	return m.wrapAccessLog(entryPointName, routerName, provider.GetQualifiedName(ctx, router.Service), handler), nil
+	return tcp.NewChain(metricsHandler, accessLogHandler).Extend(*mHandler).Then(sHandler)
 }
 
-// wrapAccessLog places the access log outside the middleware chain,
-// so a middleware that closes the connection without calling next is still recorded.
-// TLS termination wraps this handler, but the handshake is lazy: it runs on the first read,
-// after the backend dial, so a failed handshake is not reported as a rejection.
-func (m *Manager) wrapAccessLog(entryPointName, routerName, serviceName string, handler tcp.Handler) tcp.Handler {
-	if m.accessLogger == nil || m.accessLogDisabled[entryPointName] {
-		return handler
+// tlsMode returns the TCP access log TLS mode of a router with the given TLS configuration.
+func tlsMode(tlsConfig *dynamic.RouterTCPTLSConfig) string {
+	switch {
+	case tlsConfig == nil:
+		return tcpaccesslog.TLSModeNone
+	case tlsConfig.Passthrough:
+		return tcpaccesslog.TLSModePassthrough
+	default:
+		return tcpaccesslog.TLSModeTerminated
 	}
-	if strings.HasSuffix(routerName, "@internal") && !m.accessLogger.IncludeInternalRouters() {
-		return handler
-	}
-	return m.accessLogger.WrapTCP(entryPointName, routerName, serviceName, handler)
 }
 
 func providerName(routerName string) string {

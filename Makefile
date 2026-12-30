@@ -121,6 +121,12 @@ test-gateway-api-conformance-merged: build-image-dirty
 test-knative-conformance: build-image-dirty
 	GOOS=$(GOOS) GOARCH=$(GOARCH) go test ./integration/integration_test.go ./integration/knative_conformance_test.go -v -tags knativeConformance -test.run KnativeConformanceSuite
 
+.PHONY: test-ingress-nginx-e2e
+#? test-ingress-nginx-e2e: Run the e2e tests comparing the ingress-nginx provider with ingress-nginx
+test-ingress-nginx-e2e: build-image-dirty
+	docker tag traefik/traefik:latest traefik/traefik:ingress-nginx-e2e
+	GOOS=$(GOOS) GOARCH=$(GOARCH) go test ./integration/ingressnginx -v -count=1 -timeout=20m -tags ingressNginxE2E $(TESTFLAGS)
+
 .PHONY: test-ui-unit
 #? test-ui-unit: Run the unit tests for the webui
 test-ui-unit:
@@ -150,6 +156,16 @@ validate-files:
 	$(CURDIR)/script/validate-vendor.sh
 	$(CURDIR)/script/validate-misspell.sh
 	$(CURDIR)/script/validate-shell-script.sh
+
+.PHONY: check-go-toolchain
+#? check-go-toolchain: Check that the Go toolchain pin is the latest patch
+check-go-toolchain:
+	$(CURDIR)/script/check-go-toolchain.sh
+
+.PHONY: update-go-toolchain
+#? update-go-toolchain: Pin the Go toolchain to the latest patch
+update-go-toolchain:
+	$(CURDIR)/script/check-go-toolchain.sh --fix
 
 .PHONY: validate
 #? validate: Validate code, docs, and vendor

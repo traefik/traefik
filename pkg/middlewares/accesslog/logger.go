@@ -251,6 +251,10 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, req *http.Request, next http
 		core[RequestScheme] = "https"
 		core[TLSVersion] = traefiktls.GetVersion(req.TLS)
 		core[TLSCipher] = traefiktls.GetCipherName(req.TLS)
+		// There is no key exchange group for a TLS 1.2 RSA key exchange.
+		if req.TLS.CurveID != 0 {
+			core[TLSCurve] = req.TLS.CurveID.String()
+		}
 		if len(req.TLS.PeerCertificates) > 0 && req.TLS.PeerCertificates[0] != nil {
 			core[TLSClientSubject] = req.TLS.PeerCertificates[0].Subject.String()
 		}
@@ -381,11 +385,6 @@ func (h *Handler) logTheRoundTrip(ctx context.Context, logDataTable *LogData) {
 	h.redactHeaders(logDataTable.OriginResponse, fields, "origin_")
 	h.redactHeaders(logDataTable.DownstreamResponse.headers, fields, "downstream_")
 
-	h.writeEntry(ctx, map[string]any(core), fields)
-}
-
-// writeEntry writes one access-log line. HTTP and TCP share this path, including OTLP formatting.
-func (h *Handler) writeEntry(ctx context.Context, core map[string]any, fields logrus.Fields) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 

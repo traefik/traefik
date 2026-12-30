@@ -2784,6 +2784,10 @@ func TestLoadIngressRouteTCPs(t *testing.T) {
 									},
 									TrustDomain: "spiffe://lol",
 								},
+								CipherSuites:     []string{"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"},
+								MinVersion:       "VersionTLS12",
+								MaxVersion:       "VersionTLS13",
+								CurvePreferences: []string{"X25519MLKEM768", "SecP384r1MLKEM1024"},
 							},
 							DialTimeout:      ptypes.Duration(42 * time.Second),
 							DialKeepAlive:    ptypes.Duration(42 * time.Second),
@@ -3063,6 +3067,68 @@ func TestLoadIngressRouteTCPs(t *testing.T) {
 			},
 		},
 		{
+			desc:  "Ingress Route, nil endpointslice ready condition",
+			paths: []string{"tcp/services.yml", "tcp/with_nil_endpointslice_ready.yml"},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers: map[string]*dynamic.TCPRouter{
+						"default-test.route-fdd3e9338e47a45efefc": {
+							EntryPoints: []string{"foo"},
+							Service:     "default-test.route-fdd3e9338e47a45efefc",
+							Rule:        "HostSNI(`foo.com`)",
+
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteTCP", Namespace: "default", Name: "test.route"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteTCP", Namespace: "default", Name: "test.route", Path: "/spec/routes/0"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares: map[string]*dynamic.TCPMiddleware{},
+					Services: map[string]*dynamic.TCPService{
+						"default-test.route-fdd3e9338e47a45efefc": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{
+								Servers: []dynamic.TCPServer{
+									{
+										Address: "10.10.0.1:8000",
+									},
+									{
+										Address: "10.10.0.2:8000",
+									},
+								},
+							},
+
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamitcp-nil-ready"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamitcp-nil-ready", Path: "/spec/ports/0"},
+										{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteTCP", Namespace: "default", Name: "test.route", Path: "/spec/routes/0/services/0"},
+									},
+									ServicePort: "8000",
+								},
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					Services:          map[string]*dynamic.Service{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{},
+			},
+		},
+		{
 			desc:               "Ingress Route, nil endpointslice port value",
 			allowEmptyServices: true,
 			paths:              []string{"tcp/services.yml", "tcp/with_nil_endpointslice_port_value.yml"},
@@ -3166,7 +3232,7 @@ func TestLoadIngressRoutes(t *testing.T) {
 		expected                     *dynamic.Configuration
 		allowCrossNamespace          bool
 		allowEmptyServices           bool
-		crossProviderNamespaces      []string
+		crossProviderNamespaces      *[]string
 		defaultTLSResourcesNamespace string
 		safeNaming                   bool
 	}{
@@ -3882,7 +3948,7 @@ func TestLoadIngressRoutes(t *testing.T) {
 		},
 		{
 			desc:                    "Simple Ingress Route with middleware crossprovider",
-			crossProviderNamespaces: []string{"default"},
+			crossProviderNamespaces: &[]string{"default"},
 			allowCrossNamespace:     true,
 			paths:                   []string{"services.yml", "with_middleware_cross_provider.yml"},
 			expected: &dynamic.Configuration{
@@ -8980,9 +9046,10 @@ func TestLoadIngressRoutes(t *testing.T) {
 						},
 						"default-forwardauth": {
 							ForwardAuth: &dynamic.ForwardAuth{
-								Address:     "test.com",
-								MaxBodySize: new(int64(-1)),
-								HeaderField: "X-Header-Field",
+								Address:             "test.com",
+								MaxBodySize:         new(int64(-1)),
+								MaxResponseBodySize: new(int64(-1)),
+								HeaderField:         "X-Header-Field",
 								TLS: &dynamic.ClientTLS{
 									CA:   "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----",
 									Cert: "urn:k8s:secret:tlssecret:tls.crt",
@@ -10581,6 +10648,7 @@ func TestLoadIngressRoutes(t *testing.T) {
 									Value: "foo://bar",
 								},
 							},
+							CurvePreferences: []string{"X25519MLKEM768", "SecP384r1MLKEM1024"},
 							Spiffe: &dynamic.Spiffe{
 								IDs: []string{
 									"spiffe://foo/buz",
@@ -10712,6 +10780,48 @@ func TestLoadIngressRoutes(t *testing.T) {
 			},
 		},
 		{
+			desc:  "ServersTransport, TLS options kept as defined",
+			paths: []string{"with_servers_transport_tls_versions.yml"},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					Services:          map[string]*dynamic.TCPService{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:     map[string]*dynamic.Router{},
+					Middlewares: map[string]*dynamic.Middleware{},
+					Services:    map[string]*dynamic.Service{},
+					ServersTransports: map[string]*dynamic.ServersTransport{
+						"default-test": {
+							CipherSuites: []string{"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", "foobar"},
+							MinVersion:   "VersionTLS13",
+							MaxVersion:   "VersionTLS13",
+							ForwardingTimeouts: &dynamic.ForwardingTimeouts{
+								DialTimeout:     ptypes.Duration(30 * time.Second),
+								IdleConnTimeout: ptypes.Duration(90 * time.Second),
+								PingTimeout:     ptypes.Duration(15 * time.Second),
+							},
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "traefik.io", Version: "v1alpha1", Kind: "ServersTransport", Namespace: "default", Name: "test"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "traefik.io", Version: "v1alpha1", Kind: "ServersTransport", Namespace: "default", Name: "test", Path: "/spec"},
+									},
+								},
+							},
+						},
+					},
+				},
+				TLS: &dynamic.TLSConfiguration{},
+			},
+		},
+		{
 			desc:       "ServersTransport, safe naming",
 			paths:      []string{"services.yml", "with_servers_transport.yml"},
 			safeNaming: true,
@@ -10762,6 +10872,7 @@ func TestLoadIngressRoutes(t *testing.T) {
 									Value: "foo://bar",
 								},
 							},
+							CurvePreferences: []string{"X25519MLKEM768", "SecP384r1MLKEM1024"},
 							Spiffe: &dynamic.Spiffe{
 								IDs: []string{
 									"spiffe://foo/buz",
@@ -13426,6 +13537,67 @@ func TestLoadIngressRouteUDPs(t *testing.T) {
 									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamiudp-nil-port-name"},
 									Sources: dynamic.KubernetesSources{
 										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamiudp-nil-port-name", Path: "/spec/ports/0"},
+										{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteUDP", Namespace: "default", Name: "test.route", Path: "/spec/routes/0/services/0"},
+									},
+									ServicePort: "8000",
+								},
+							},
+						},
+					},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					Services:          map[string]*dynamic.TCPService{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					Services:          map[string]*dynamic.Service{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{},
+			},
+		},
+		{
+			desc:  "Ingress Route, nil endpointslice ready condition",
+			paths: []string{"udp/services.yml", "udp/with_nil_endpointslice_ready.yml"},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers: map[string]*dynamic.UDPRouter{
+						"default-test.route-0": {
+							EntryPoints: []string{"foo"},
+							Service:     "default-test.route-0",
+
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteUDP", Namespace: "default", Name: "test.route"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteUDP", Namespace: "default", Name: "test.route", Path: "/spec/routes/0"},
+									},
+								},
+							},
+						},
+					},
+					Services: map[string]*dynamic.UDPService{
+						"default-test.route-0": {
+							LoadBalancer: &dynamic.UDPServersLoadBalancer{
+								Servers: []dynamic.UDPServer{
+									{
+										Address: "10.10.0.1:8000",
+									},
+									{
+										Address: "10.10.0.2:8000",
+									},
+								},
+							},
+
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamiudp-nil-ready"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoamiudp-nil-ready", Path: "/spec/ports/0"},
 										{Group: "traefik.io", Version: "v1alpha1", Kind: "IngressRouteUDP", Namespace: "default", Name: "test.route", Path: "/spec/routes/0/services/0"},
 									},
 									ServicePort: "8000",
@@ -16135,15 +16307,15 @@ func TestCrossNamespace(t *testing.T) {
 func Test_isCrossProviderNamespaceAllowed(t *testing.T) {
 	testCases := []struct {
 		desc      string
-		allowList []string
+		allowList *[]string
 		namespace string
 		want      bool
 	}{
 		{desc: "nil allowList allows any namespace", allowList: nil, namespace: "ns-a", want: true},
-		{desc: "empty allowList denies every namespace", allowList: []string{}, namespace: "ns-a", want: false},
-		{desc: "namespace in allowList is accepted", allowList: []string{"ns-a"}, namespace: "ns-a", want: true},
-		{desc: "namespace not in allowList is rejected", allowList: []string{"ns-b"}, namespace: "ns-a", want: false},
-		{desc: "namespace among multiple allowed entries is accepted", allowList: []string{"ns-a", "ns-b"}, namespace: "ns-b", want: true},
+		{desc: "empty allowList denies every namespace", allowList: &[]string{}, namespace: "ns-a", want: false},
+		{desc: "namespace in allowList is accepted", allowList: &[]string{"ns-a"}, namespace: "ns-a", want: true},
+		{desc: "namespace not in allowList is rejected", allowList: &[]string{"ns-b"}, namespace: "ns-a", want: false},
+		{desc: "namespace among multiple allowed entries is accepted", allowList: &[]string{"ns-a", "ns-b"}, namespace: "ns-b", want: true},
 	}
 
 	for _, test := range testCases {
@@ -16161,7 +16333,7 @@ func Test_isCrossProviderNamespaceAllowed(t *testing.T) {
 func TestCrossProviderNamespaces_HTTPMiddleware(t *testing.T) {
 	testCases := []struct {
 		desc                    string
-		crossProviderNamespaces []string
+		crossProviderNamespaces *[]string
 		wantMiddlewares         []string
 		wantRouterDropped       bool
 	}{
@@ -16172,17 +16344,22 @@ func TestCrossProviderNamespaces_HTTPMiddleware(t *testing.T) {
 		},
 		{
 			desc:                    "empty list: cross-provider middleware refs are rejected, IngressRoute is dropped",
-			crossProviderNamespaces: []string{},
+			crossProviderNamespaces: &[]string{},
+			wantRouterDropped:       true,
+		},
+		{
+			desc:                    "empty list: cross-provider middleware refs are rejected, IngressRoute is dropped (pointer to nil slice, as decoded from configuration)",
+			crossProviderNamespaces: new([]string),
 			wantRouterDropped:       true,
 		},
 		{
 			desc:                    "namespace allowed: cross-provider middleware refs are accepted",
-			crossProviderNamespaces: []string{"default"},
+			crossProviderNamespaces: &[]string{"default"},
 			wantMiddlewares:         []string{"default-stripprefix", "foo-addprefix", "basicauth@file", "redirect@file"},
 		},
 		{
 			desc:                    "namespace not allowed: cross-provider middleware refs are rejected, IngressRoute is dropped",
-			crossProviderNamespaces: []string{"other"},
+			crossProviderNamespaces: &[]string{"other"},
 			wantRouterDropped:       true,
 		},
 	}
@@ -16250,7 +16427,7 @@ func TestCrossProviderNamespaces_HTTPMiddleware(t *testing.T) {
 func TestCrossProviderNamespaces_HTTPServiceTransitivity(t *testing.T) {
 	testCases := []struct {
 		desc                    string
-		crossProviderNamespaces []string
+		crossProviderNamespaces *[]string
 		wantMirrorService       bool
 		wantWeightedService     bool
 	}{
@@ -16262,31 +16439,37 @@ func TestCrossProviderNamespaces_HTTPServiceTransitivity(t *testing.T) {
 		},
 		{
 			desc:                    "empty list: both Mirror and Weighted TraefikServices are rejected",
-			crossProviderNamespaces: []string{},
+			crossProviderNamespaces: &[]string{},
+			wantMirrorService:       false,
+			wantWeightedService:     false,
+		},
+		{
+			desc:                    "empty list: both Mirror and Weighted TraefikServices are rejected (pointer to nil slice, as decoded from configuration)",
+			crossProviderNamespaces: new([]string),
 			wantMirrorService:       false,
 			wantWeightedService:     false,
 		},
 		{
 			desc:                    "only the Mirror's namespace is allowed: Weighted is still rejected",
-			crossProviderNamespaces: []string{"foo"},
+			crossProviderNamespaces: &[]string{"foo"},
 			wantMirrorService:       true,
 			wantWeightedService:     false,
 		},
 		{
 			desc:                    "only the Weighted's namespace is allowed: Mirror is still rejected",
-			crossProviderNamespaces: []string{"bar"},
+			crossProviderNamespaces: &[]string{"bar"},
 			wantMirrorService:       false,
 			wantWeightedService:     true,
 		},
 		{
 			desc:                    "both namespaces allowed: both TraefikServices are accepted",
-			crossProviderNamespaces: []string{"foo", "bar"},
+			crossProviderNamespaces: &[]string{"foo", "bar"},
 			wantMirrorService:       true,
 			wantWeightedService:     true,
 		},
 		{
 			desc:                    "originating IngressRoute namespace alone is not enough: TraefikService namespace must also be allowed",
-			crossProviderNamespaces: []string{"default"},
+			crossProviderNamespaces: &[]string{"default"},
 			wantMirrorService:       false,
 			wantWeightedService:     false,
 		},
@@ -16348,7 +16531,7 @@ func TestCrossProviderNamespaces_HTTPServiceTransitivity(t *testing.T) {
 func TestCrossProviderNamespaces_HTTPTLSOption(t *testing.T) {
 	testCases := []struct {
 		desc                    string
-		crossProviderNamespaces []string
+		crossProviderNamespaces *[]string
 		wantRouterDropped       bool
 	}{
 		{
@@ -16357,16 +16540,21 @@ func TestCrossProviderNamespaces_HTTPTLSOption(t *testing.T) {
 		},
 		{
 			desc:                    "empty list: cross-provider TLSOption ref is rejected, IngressRoute is dropped",
-			crossProviderNamespaces: []string{},
+			crossProviderNamespaces: &[]string{},
+			wantRouterDropped:       true,
+		},
+		{
+			desc:                    "empty list: cross-provider TLSOption ref is rejected, IngressRoute is dropped (pointer to nil slice, as decoded from configuration)",
+			crossProviderNamespaces: new([]string),
 			wantRouterDropped:       true,
 		},
 		{
 			desc:                    "namespace allowed: cross-provider TLSOption ref is accepted",
-			crossProviderNamespaces: []string{"default"},
+			crossProviderNamespaces: &[]string{"default"},
 		},
 		{
 			desc:                    "namespace not allowed: cross-provider TLSOption ref is rejected, IngressRoute is dropped",
-			crossProviderNamespaces: []string{"other"},
+			crossProviderNamespaces: &[]string{"other"},
 			wantRouterDropped:       true,
 		},
 	}
@@ -16418,7 +16606,7 @@ func TestCrossProviderNamespaces_HTTPTLSOption(t *testing.T) {
 func TestCrossProviderNamespaces_TCPTLSOption(t *testing.T) {
 	testCases := []struct {
 		desc                    string
-		crossProviderNamespaces []string
+		crossProviderNamespaces *[]string
 		wantRouterDropped       bool
 	}{
 		{
@@ -16427,16 +16615,21 @@ func TestCrossProviderNamespaces_TCPTLSOption(t *testing.T) {
 		},
 		{
 			desc:                    "empty list: cross-provider TLSOption ref is rejected, IngressRouteTCP is dropped",
-			crossProviderNamespaces: []string{},
+			crossProviderNamespaces: &[]string{},
+			wantRouterDropped:       true,
+		},
+		{
+			desc:                    "empty list: cross-provider TLSOption ref is rejected, IngressRouteTCP is dropped (pointer to nil slice, as decoded from configuration)",
+			crossProviderNamespaces: new([]string),
 			wantRouterDropped:       true,
 		},
 		{
 			desc:                    "namespace allowed: cross-provider TLSOption ref is accepted",
-			crossProviderNamespaces: []string{"default"},
+			crossProviderNamespaces: &[]string{"default"},
 		},
 		{
 			desc:                    "namespace not allowed: cross-provider TLSOption ref is rejected, IngressRouteTCP is dropped",
-			crossProviderNamespaces: []string{"other"},
+			crossProviderNamespaces: &[]string{"other"},
 			wantRouterDropped:       true,
 		},
 	}
@@ -16488,7 +16681,7 @@ func TestCrossProviderNamespaces_TCPTLSOption(t *testing.T) {
 func TestCrossProviderNamespaces_HTTPServersTransport(t *testing.T) {
 	testCases := []struct {
 		desc                    string
-		crossProviderNamespaces []string
+		crossProviderNamespaces *[]string
 		wantServiceDropped      bool
 	}{
 		{
@@ -16497,16 +16690,21 @@ func TestCrossProviderNamespaces_HTTPServersTransport(t *testing.T) {
 		},
 		{
 			desc:                    "empty list: cross-provider ServersTransport ref is rejected, service is dropped",
-			crossProviderNamespaces: []string{},
+			crossProviderNamespaces: &[]string{},
+			wantServiceDropped:      true,
+		},
+		{
+			desc:                    "empty list: cross-provider ServersTransport ref is rejected, service is dropped (pointer to nil slice, as decoded from configuration)",
+			crossProviderNamespaces: new([]string),
 			wantServiceDropped:      true,
 		},
 		{
 			desc:                    "namespace allowed: cross-provider ServersTransport ref is accepted",
-			crossProviderNamespaces: []string{"default"},
+			crossProviderNamespaces: &[]string{"default"},
 		},
 		{
 			desc:                    "namespace not allowed: cross-provider ServersTransport ref is rejected, service is dropped",
-			crossProviderNamespaces: []string{"other"},
+			crossProviderNamespaces: &[]string{"other"},
 			wantServiceDropped:      true,
 		},
 	}
@@ -16558,7 +16756,7 @@ func TestCrossProviderNamespaces_HTTPServersTransport(t *testing.T) {
 func TestCrossProviderNamespaces_TCPServersTransport(t *testing.T) {
 	testCases := []struct {
 		desc                    string
-		crossProviderNamespaces []string
+		crossProviderNamespaces *[]string
 		wantServiceDropped      bool
 	}{
 		{
@@ -16567,16 +16765,21 @@ func TestCrossProviderNamespaces_TCPServersTransport(t *testing.T) {
 		},
 		{
 			desc:                    "empty list: cross-provider ServersTransport ref is rejected, service is dropped",
-			crossProviderNamespaces: []string{},
+			crossProviderNamespaces: &[]string{},
+			wantServiceDropped:      true,
+		},
+		{
+			desc:                    "empty list: cross-provider ServersTransport ref is rejected, service is dropped (pointer to nil slice, as decoded from configuration)",
+			crossProviderNamespaces: new([]string),
 			wantServiceDropped:      true,
 		},
 		{
 			desc:                    "namespace allowed: cross-provider ServersTransport ref is accepted",
-			crossProviderNamespaces: []string{"default"},
+			crossProviderNamespaces: &[]string{"default"},
 		},
 		{
 			desc:                    "namespace not allowed: cross-provider ServersTransport ref is rejected, service is dropped",
-			crossProviderNamespaces: []string{"other"},
+			crossProviderNamespaces: &[]string{"other"},
 			wantServiceDropped:      true,
 		},
 	}

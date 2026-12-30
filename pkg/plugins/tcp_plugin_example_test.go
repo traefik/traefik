@@ -43,7 +43,7 @@ func NewTCP(
 	return func(ctx context.Context, conn net.Conn, closeWrite func() error) {
 		host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
 
-		// The access log adds every entry of this map to the connection line.
+		// The next middlewares read the same map.
 		if metadata, ok := ctx.Value("metadata").(map[string]string); ok {
 			metadata["X-Client-IP"] = host
 		}

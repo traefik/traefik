@@ -750,7 +750,8 @@ func TestLoggerJSON(t *testing.T) {
 				RetryAttempts:             assertFloat64(float64(testRetryAttempts)),
 				TLSClientSubject:          assertString("CN=foobar"),
 				TLSVersion:                assertString("1.3"),
-				TLSCipher:                 assertString("TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"),
+				TLSCipher:                 assertString("TLS_AES_128_GCM_SHA256"),
+				TLSCurve:                  assertString("X25519"),
 				"time":                    assertNotEmpty(),
 				StartLocal:                assertNotEmpty(),
 				StartUTC:                  assertNotEmpty(),
@@ -980,6 +981,57 @@ func TestLoggerJSON(t *testing.T) {
 			for field, assertion := range test.expected {
 				assertion(t, jsonData[field])
 			}
+		})
+	}
+}
+
+func TestLoggerJSON_TLSCurve(t *testing.T) {
+	testCases := []struct {
+		desc          string
+		curveID       tls.CurveID
+		expectedCurve string
+	}{
+		{
+			desc:          "post-quantum key exchange",
+			curveID:       tls.X25519MLKEM768,
+			expectedCurve: "X25519MLKEM768",
+		},
+		{
+			desc:          "classical key exchange",
+			curveID:       tls.CurveP256,
+			expectedCurve: "CurveP256",
+		},
+		{
+			desc: "RSA key exchange",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			config := &otypes.AccessLog{
+				FilePath: filepath.Join(t.TempDir(), logFileNameSuffix),
+				Format:   JSONFormat,
+			}
+			doLoggingTLSOpt(t, config, &tls.ConnectionState{
+				Version:     tls.VersionTLS12,
+				CipherSuite: tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+				CurveID:     test.curveID,
+			}, false, false)
+
+			logData, err := os.ReadFile(config.FilePath)
+			require.NoError(t, err)
+
+			jsonData := make(map[string]any)
+			require.NoError(t, json.Unmarshal(logData, &jsonData))
+
+			if test.expectedCurve == "" {
+				assert.NotContains(t, jsonData, TLSCurve)
+				return
+			}
+
+			assert.Equal(t, test.expectedCurve, jsonData[TLSCurve])
 		})
 	}
 }
@@ -1325,7 +1377,7 @@ func captureStdout(t *testing.T) (out *os.File, restoreStdout func()) {
 	return file, restoreStdout
 }
 
-func doLoggingTLSOpt(t *testing.T, config *otypes.AccessLog, enableTLS, tracing, metadata bool) {
+func doLoggingTLSOpt(t *testing.T, config *otypes.AccessLog, tlsState *tls.ConnectionState, tracing, metadata bool) {
 	t.Helper()
 	logger, err := NewHandler(t.Context(), config)
 	require.NoError(t, err)
@@ -1356,15 +1408,7 @@ func doLoggingTLSOpt(t *testing.T, config *otypes.AccessLog, enableTLS, tracing,
 		},
 		Body: io.NopCloser(bytes.NewReader([]byte("bar"))),
 	}
-	if enableTLS {
-		req.TLS = &tls.ConnectionState{
-			Version:     tls.VersionTLS13,
-			CipherSuite: tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-			PeerCertificates: []*x509.Certificate{{
-				Subject: pkix.Name{CommonName: "foobar"},
-			}},
-		}
-	}
+	req.TLS = tlsState
 
 	if tracing {
 		contextWithSpan := trace.ContextWithSpan(req.Context(), &mockSpan{})
@@ -1427,13 +1471,20 @@ func doLoggingTLSOpt(t *testing.T, config *otypes.AccessLog, enableTLS, tracing,
 func doLoggingTLS(t *testing.T, config *otypes.AccessLog, tracing, metadata bool) {
 	t.Helper()
 
-	doLoggingTLSOpt(t, config, true, tracing, metadata)
+	doLoggingTLSOpt(t, config, &tls.ConnectionState{
+		Version:     tls.VersionTLS13,
+		CipherSuite: tls.TLS_AES_128_GCM_SHA256,
+		CurveID:     tls.X25519,
+		PeerCertificates: []*x509.Certificate{{
+			Subject: pkix.Name{CommonName: "foobar"},
+		}},
+	}, tracing, metadata)
 }
 
 func doLogging(t *testing.T, config *otypes.AccessLog, tracing, metadata bool) {
 	t.Helper()
 
-	doLoggingTLSOpt(t, config, false, tracing, metadata)
+	doLoggingTLSOpt(t, config, nil, tracing, metadata)
 }
 
 func logWriterTestHandlerFunc(rw http.ResponseWriter, r *http.Request) {

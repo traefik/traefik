@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"reflect"
 	"sync"
 	"time"
 
@@ -126,6 +127,20 @@ func (d *DialerManager) Update(configs map[string]*dynamic.TCPServersTransport) 
 	d.serversTransportsMu.Lock()
 	defer d.serversTransportsMu.Unlock()
 
+	for name, config := range configs {
+		// Without a TLS configuration, the servers transport does not connect to the servers over TLS.
+		if config == nil || config.TLS == nil || reflect.DeepEqual(d.serversTransports[name], config) {
+			continue
+		}
+
+		if !traefiktls.IsPostQuantumOnly(config.TLS.MinVersion, config.TLS.CurvePreferences) {
+			log.Warn().Msgf("TCP servers transport %q: the connections can use a key exchange that is not post-quantum, "+
+				"and is exposed to \"harvest now, decrypt later\" attacks. "+
+				"To only allow post-quantum key exchanges, set minVersion to VersionTLS13, "+
+				"and only use X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 or MLKEM1024 in curvePreferences.", name)
+		}
+	}
+
 	d.serversTransports = configs
 }
 
@@ -162,47 +177,10 @@ func (d *DialerManager) Build(config *dynamic.TCPServersLoadBalancer, isTLS bool
 
 	var tlsConfig *tls.Config
 	if st.TLS != nil {
-		if st.TLS.Spiffe != nil {
-			if d.spiffeX509Source == nil {
-				return nil, errors.New("SPIFFE is enabled for this transport, but not configured")
-			}
-
-			authorizer, err := buildSpiffeAuthorizer(st.TLS.Spiffe)
-			if err != nil {
-				return nil, fmt.Errorf("unable to build SPIFFE authorizer: %w", err)
-			}
-
-			tlsConfig = tlsconfig.MTLSClientConfig(d.spiffeX509Source, d.spiffeX509Source, authorizer)
-		}
-
-		if st.TLS.InsecureSkipVerify || len(st.TLS.RootCAs) > 0 || len(st.TLS.ServerName) > 0 || len(st.TLS.Certificates) > 0 || st.TLS.PeerCertURI != "" || len(st.TLS.PeerCertSANs) > 0 {
-			if tlsConfig != nil {
-				return nil, errors.New("TLS and SPIFFE configuration cannot be defined at the same time")
-			}
-
-			tlsConfig = &tls.Config{
-				ServerName:         st.TLS.ServerName,
-				InsecureSkipVerify: st.TLS.InsecureSkipVerify,
-				RootCAs:            createRootCACertPool(st.TLS.RootCAs),
-				Certificates:       st.TLS.Certificates.GetCertificates(),
-			}
-
-			peerCertSANs := make([]traefiktls.SAN, len(st.TLS.PeerCertSANs))
-			copy(peerCertSANs, st.TLS.PeerCertSANs)
-
-			if st.TLS.PeerCertURI != "" {
-				log.Warn().Msg("PeerCertURI option is deprecated, please use PeerCertSANs instead")
-				peerCertSANs = append(peerCertSANs, traefiktls.SAN{
-					Type:  traefiktls.SANURIType,
-					Value: st.TLS.PeerCertURI,
-				})
-			}
-
-			if len(peerCertSANs) > 0 {
-				tlsConfig.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-					return traefiktls.VerifyPeerCertificate(peerCertSANs, tlsConfig.RootCAs, rawCerts)
-				}
-			}
+		var err error
+		tlsConfig, err = d.createTLSConfig(st.TLS)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -219,6 +197,111 @@ func (d *DialerManager) Build(config *dynamic.TCPServersLoadBalancer, isTLS bool
 		return dialer, nil
 	}
 	return tcpTLSDialer{dialer, tlsConfig}, nil
+}
+
+func (d *DialerManager) createTLSConfig(cfg *dynamic.TLSClientConfig) (*tls.Config, error) {
+	// The identity options verify the backend and authenticate Traefik.
+	hasIdentityOptions := cfg.InsecureSkipVerify || len(cfg.RootCAs) > 0 || len(cfg.ServerName) > 0 || len(cfg.Certificates) > 0 || cfg.PeerCertURI != "" || len(cfg.PeerCertSANs) > 0
+	// The protocol options select the TLS versions and algorithms, with or without SPIFFE.
+	hasProtocolOptions := len(cfg.CipherSuites) > 0 || cfg.MinVersion != "" || cfg.MaxVersion != "" || len(cfg.CurvePreferences) > 0
+
+	if cfg.Spiffe == nil && !hasIdentityOptions && !hasProtocolOptions {
+		// Nothing to configure: the transport uses the Go defaults.
+		return nil, nil
+	}
+
+	if cfg.Spiffe != nil && hasIdentityOptions {
+		// SPIFFE already handles the identity of both peers.
+		return nil, errors.New("TLS and SPIFFE configuration cannot be defined at the same time")
+	}
+
+	// crypto/tls treats a nil CipherSuites as "use the defaults",
+	// so this must stay nil until at least one valid cipher is appended.
+	var cipherSuites []uint16
+	for _, cipher := range cfg.CipherSuites {
+		cipherID, exists := traefiktls.CipherSuites[cipher]
+		if !exists {
+			return nil, fmt.Errorf("invalid CipherSuite: %s", cipher)
+		}
+		cipherSuites = append(cipherSuites, cipherID)
+	}
+
+	var minVersion uint16
+	if cfg.MinVersion != "" {
+		value, exists := traefiktls.MinVersion[cfg.MinVersion]
+		if !exists {
+			return nil, fmt.Errorf("invalid TLS minimum version: %s", cfg.MinVersion)
+		}
+		minVersion = value
+	}
+
+	var maxVersion uint16
+	if cfg.MaxVersion != "" {
+		value, exists := traefiktls.MaxVersion[cfg.MaxVersion]
+		if !exists {
+			return nil, fmt.Errorf("invalid TLS maximum version: %s", cfg.MaxVersion)
+		}
+		maxVersion = value
+	}
+
+	if maxVersion != 0 && minVersion > maxVersion {
+		return nil, fmt.Errorf("TLS minimum version %s is above the maximum version %s", cfg.MinVersion, cfg.MaxVersion)
+	}
+
+	var curvePreferences []tls.CurveID
+	for _, curve := range cfg.CurvePreferences {
+		curveID, exists := traefiktls.CurveIDs[curve]
+		if !exists {
+			return nil, fmt.Errorf("invalid CurveID in curvePreferences: %s", curve)
+		}
+		curvePreferences = append(curvePreferences, curveID)
+	}
+
+	tlsConfig := &tls.Config{
+		CipherSuites:     cipherSuites,
+		MinVersion:       minVersion,
+		MaxVersion:       maxVersion,
+		CurvePreferences: curvePreferences,
+	}
+
+	if cfg.Spiffe != nil {
+		if d.spiffeX509Source == nil {
+			return nil, errors.New("SPIFFE is enabled for this transport, but not configured")
+		}
+
+		authorizer, err := buildSpiffeAuthorizer(cfg.Spiffe)
+		if err != nil {
+			return nil, fmt.Errorf("unable to build SPIFFE authorizer: %w", err)
+		}
+
+		tlsconfig.HookMTLSClientConfig(tlsConfig, d.spiffeX509Source, d.spiffeX509Source, authorizer)
+
+		return tlsConfig, nil
+	}
+
+	tlsConfig.ServerName = cfg.ServerName
+	tlsConfig.InsecureSkipVerify = cfg.InsecureSkipVerify
+	tlsConfig.RootCAs = createRootCACertPool(cfg.RootCAs)
+	tlsConfig.Certificates = cfg.Certificates.GetCertificates()
+
+	peerCertSANs := make([]traefiktls.SAN, len(cfg.PeerCertSANs))
+	copy(peerCertSANs, cfg.PeerCertSANs)
+
+	if cfg.PeerCertURI != "" {
+		log.Warn().Msg("PeerCertURI option is deprecated, please use PeerCertSANs instead")
+		peerCertSANs = append(peerCertSANs, traefiktls.SAN{
+			Type:  traefiktls.SANURIType,
+			Value: cfg.PeerCertURI,
+		})
+	}
+
+	if len(peerCertSANs) > 0 {
+		tlsConfig.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			return traefiktls.VerifyPeerCertificate(peerCertSANs, tlsConfig.RootCAs, rawCerts)
+		}
+	}
+
+	return tlsConfig, nil
 }
 
 func createRootCACertPool(rootCAs []types.FileOrContent) *x509.CertPool {

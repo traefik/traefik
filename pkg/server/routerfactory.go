@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/config/runtime"
@@ -27,9 +28,7 @@ type RouterFactory struct {
 	entryPointsUDP []string
 
 	allowACMEByPass map[string]bool
-
-	// accessLogDisabledTCP holds the entryPoints whose access logs are disabled for TCP routers.
-	accessLogDisabledTCP map[string]bool
+	readTimeouts    map[string]time.Duration
 
 	managerFactory *service.ManagerFactory
 
@@ -59,13 +58,13 @@ func NewRouterFactory(staticConfiguration static.Configuration, managerFactory *
 	}
 
 	allowACMEByPass := map[string]bool{}
-	accessLogDisabledTCP := map[string]bool{}
+	readTimeouts := map[string]time.Duration{}
 	var entryPointsTCP, entryPointsUDP []string
 	for name, ep := range staticConfiguration.EntryPoints {
 		allowACMEByPass[name] = ep.AllowACMEByPass || !handlesTLSChallenge
 
-		if ep.Observability != nil && ep.Observability.AccessLogs != nil && !*ep.Observability.AccessLogs {
-			accessLogDisabledTCP[name] = true
+		if ep.Transport != nil && ep.Transport.RespondingTimeouts != nil {
+			readTimeouts[name] = time.Duration(ep.Transport.RespondingTimeouts.ReadTimeout)
 		}
 
 		protocol, err := ep.GetProtocol()
@@ -92,17 +91,17 @@ func NewRouterFactory(staticConfiguration static.Configuration, managerFactory *
 	}
 
 	return &RouterFactory{
-		entryPointsTCP:       entryPointsTCP,
-		entryPointsUDP:       entryPointsUDP,
-		managerFactory:       managerFactory,
-		observabilityMgr:     observabilityMgr,
-		tlsManager:           tlsManager,
-		pluginBuilder:        pluginBuilder,
-		dialerManager:        dialerManager,
-		allowACMEByPass:      allowACMEByPass,
-		accessLogDisabledTCP: accessLogDisabledTCP,
-		parser:               parser,
-		providersPrecedence:  providersPrecedence,
+		entryPointsTCP:      entryPointsTCP,
+		entryPointsUDP:      entryPointsUDP,
+		managerFactory:      managerFactory,
+		observabilityMgr:    observabilityMgr,
+		tlsManager:          tlsManager,
+		pluginBuilder:       pluginBuilder,
+		dialerManager:       dialerManager,
+		allowACMEByPass:     allowACMEByPass,
+		readTimeouts:        readTimeouts,
+		parser:              parser,
+		providersPrecedence: providersPrecedence,
 	}, nil
 }
 
@@ -136,8 +135,7 @@ func (f *RouterFactory) CreateRouters(rtConf *runtime.Configuration) (map[string
 
 	middlewaresTCPBuilder := tcpmiddleware.NewBuilder(rtConf.TCPMiddlewares, f.pluginBuilder)
 
-	rtTCPManager := tcprouter.NewManager(rtConf, svcTCPManager, middlewaresTCPBuilder, handlersNonTLS, handlersTLS, f.tlsManager, f.providersPrecedence)
-	rtTCPManager.SetAccessLogHandler(f.observabilityMgr.AccessLogHandler(), f.accessLogDisabledTCP)
+	rtTCPManager := tcprouter.NewManager(rtConf, svcTCPManager, middlewaresTCPBuilder, f.observabilityMgr, handlersNonTLS, handlersTLS, f.tlsManager, f.providersPrecedence, f.readTimeouts)
 	routersTCP := rtTCPManager.BuildHandlers(ctx, f.entryPointsTCP)
 
 	for ep, r := range routersTCP {

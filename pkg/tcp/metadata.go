@@ -10,7 +10,7 @@ const PluginMetadataKey = "metadata"
 type metadataKey struct{}
 
 // WithMetadata returns a context that carries a mutable metadata map.
-// An existing map is left in place: callers and the access log must share that object.
+// An existing map is left in place: every middleware of the connection must share that object.
 func WithMetadata(ctx context.Context) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
@@ -28,27 +28,4 @@ func Metadata(ctx context.Context) map[string]string {
 	}
 	metadata, _ := ctx.Value(metadataKey{}).(map[string]string)
 	return metadata
-}
-
-// MarkBackend records that the connection reached a backend server.
-// The access log treats a connection that never reaches a backend as rejected.
-// Connections that do not implement the recorder ignore the call.
-func MarkBackend(conn WriteCloser) {
-	if conn == nil {
-		return
-	}
-	if marker, ok := conn.(interface{ MarkBackend() }); ok {
-		marker.MarkBackend()
-	}
-}
-
-// SetRejection records why the connection was closed before reaching a backend server.
-// Connections that do not implement the recorder ignore the call.
-func SetRejection(conn WriteCloser, err error) {
-	if err == nil || conn == nil {
-		return
-	}
-	if setter, ok := conn.(interface{ SetRejection(err error) }); ok {
-		setter.SetRejection(err)
-	}
 }

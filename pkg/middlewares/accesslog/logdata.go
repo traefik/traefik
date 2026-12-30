@@ -71,15 +71,13 @@ const (
 	// RetryAttempts is the map key used for the amount of attempts the request was retried.
 	RetryAttempts = "RetryAttempts"
 
-	// ConnectionStatus is success when a TCP connection reached the service, or rejected when it was closed before that.
-	ConnectionStatus = "ConnectionStatus"
-	// Error is the rejection reason of a TCP connection that did not reach the service.
-	Error = "Error"
-
 	// TLSVersion is the version of TLS used in the request.
 	TLSVersion = "TLSVersion"
 	// TLSCipher is the cipher used in the request.
 	TLSCipher = "TLSCipher"
+	// TLSCurve is the key exchange group used in the TLS handshake (e.g. X25519MLKEM768).
+	// In TLS 1.3, the cipher suite does not tell the key exchange.
+	TLSCurve = "TLSCurve"
 	// TLSClientSubject is the string representation of the TLS client certificate's Subject.
 	TLSClientSubject = "TLSClientSubject"
 
@@ -139,6 +137,7 @@ var defaultCoreKeys = [...]string{
 	RetryAttempts,
 	TLSVersion,
 	TLSCipher,
+	TLSCurve,
 	TLSClientSubject,
 	RequestAddr,
 	RequestHost,
@@ -154,8 +153,6 @@ var defaultCoreKeys = [...]string{
 	DownstreamStatus,
 	DownstreamContentSize,
 	RequestCount,
-	ConnectionStatus,
-	Error,
 }
 
 // This contains the set of all keys, i.e. all the default keys plus all non-default keys.

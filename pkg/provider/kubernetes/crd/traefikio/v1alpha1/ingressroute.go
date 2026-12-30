@@ -25,7 +25,7 @@ type IngressRouteSpec struct {
 	TLS *TLS `json:"tls,omitempty"`
 	// ParentRefs defines references to parent IngressRoute resources for multi-layer routing.
 	// When set, this IngressRoute's routers will be children of the referenced parent IngressRoute's routers.
-	// More info: https://doc.traefik.io/traefik/v3.8/routing/routers/#parentrefs
+	// More info: https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/kubernetes/crd/http/ingressroute/#opt-parentRefs
 	ParentRefs []IngressRouteRef `json:"parentRefs,omitempty"`
 }
 

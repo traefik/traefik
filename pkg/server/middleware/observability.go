@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 
@@ -17,12 +19,14 @@ import (
 	"github.com/traefik/traefik/v3/pkg/observability/metrics"
 	"github.com/traefik/traefik/v3/pkg/observability/tracing"
 	otypes "github.com/traefik/traefik/v3/pkg/observability/types"
+	"github.com/traefik/traefik/v3/pkg/server/tcpaccesslog"
 )
 
 // ObservabilityMgr is a manager for observability (AccessLogs, Metrics and Tracing) enablement.
 type ObservabilityMgr struct {
 	config                 static.Configuration
 	accessLoggerMiddleware *accesslog.Handler
+	tcpAccessLogger        *tcpaccesslog.Logger
 	metricsRegistry        metrics.Registry
 	semConvMetricRegistry  *metrics.SemConvMetricsRegistry
 	tracer                 *tracing.Tracer
@@ -30,12 +34,13 @@ type ObservabilityMgr struct {
 }
 
 // NewObservabilityMgr creates a new ObservabilityMgr.
-func NewObservabilityMgr(config static.Configuration, metricsRegistry metrics.Registry, semConvMetricRegistry *metrics.SemConvMetricsRegistry, accessLoggerMiddleware *accesslog.Handler, tracer *tracing.Tracer, tracerCloser io.Closer) *ObservabilityMgr {
+func NewObservabilityMgr(config static.Configuration, metricsRegistry metrics.Registry, semConvMetricRegistry *metrics.SemConvMetricsRegistry, accessLoggerMiddleware *accesslog.Handler, tcpAccessLogger *tcpaccesslog.Logger, tracer *tracing.Tracer, tracerCloser io.Closer) *ObservabilityMgr {
 	return &ObservabilityMgr{
 		config:                 config,
 		metricsRegistry:        metricsRegistry,
 		semConvMetricRegistry:  semConvMetricRegistry,
 		accessLoggerMiddleware: accessLoggerMiddleware,
+		tcpAccessLogger:        tcpAccessLogger,
 		tracer:                 tracer,
 		tracerCloser:           tracerCloser,
 	}
@@ -107,13 +112,14 @@ func (o *ObservabilityMgr) SemConvMetricsRegistry() *metrics.SemConvMetricsRegis
 	return o.semConvMetricRegistry
 }
 
-// AccessLogHandler returns the shared HTTP and TCP access logger.
-// It is nil when access logs are disabled.
-func (o *ObservabilityMgr) AccessLogHandler() *accesslog.Handler {
+// TCPAccessLogger is an accessor to the TCP access logger.
+// It is nil when the TCP access logs are disabled.
+func (o *ObservabilityMgr) TCPAccessLogger() *tcpaccesslog.Logger {
 	if o == nil {
 		return nil
 	}
-	return o.accessLoggerMiddleware
+
+	return o.tcpAccessLogger
 }
 
 // Close closes the accessLogger and tracer.
@@ -128,6 +134,12 @@ func (o *ObservabilityMgr) Close() {
 		}
 	}
 
+	if o.tcpAccessLogger != nil {
+		if err := o.tcpAccessLogger.Close(); err != nil {
+			log.Error().Err(err).Msg("Could not close the TCP access log file")
+		}
+	}
+
 	if o.tracerCloser != nil {
 		if err := o.tracerCloser.Close(); err != nil {
 			log.Error().Err(err).Msg("Could not close the tracer")
@@ -136,11 +148,21 @@ func (o *ObservabilityMgr) Close() {
 }
 
 func (o *ObservabilityMgr) RotateAccessLogs() error {
-	if o.accessLoggerMiddleware == nil {
-		return nil
+	var errs []error
+
+	if o.accessLoggerMiddleware != nil {
+		if err := o.accessLoggerMiddleware.Rotate(); err != nil {
+			errs = append(errs, fmt.Errorf("rotating the access log file: %w", err))
+		}
 	}
 
-	return o.accessLoggerMiddleware.Rotate()
+	if o.tcpAccessLogger != nil {
+		if err := o.tcpAccessLogger.Rotate(); err != nil {
+			errs = append(errs, fmt.Errorf("rotating the TCP access log file: %w", err))
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 func (o *ObservabilityMgr) observabilityContextHandler(next http.Handler, internal bool, config dynamic.RouterObservabilityConfig, metadata *dynamic.Metadata) http.Handler {
