@@ -172,6 +172,8 @@ func (p *Provider) loadHTTPRouteConfiguration(ctx context.Context, gatewayName, 
 				},
 			}
 
+			isSingleInternalService := len(routeRule.BackendRefs) == 1 && isInternalService(routeRule.BackendRefs[0].BackendRef)
+
 			var err error
 			// TODO loadMiddlewares errors could change the condition.
 			router.Middlewares, err = p.loadMiddlewares(routerConf, route.Namespace, routerName, routeRule.Filters, match.Path)
@@ -193,19 +195,19 @@ func (p *Provider) loadHTTPRouteConfiguration(ctx context.Context, gatewayName, 
 				}
 				router.Service = errWrrName
 
-			case len(routeRule.BackendRefs) == 1 && isInternalService(routeRule.BackendRefs[0].BackendRef):
-				if !isCrossProviderNamespaceAllowed(p.CrossProviderNamespaces, route.Namespace) {
-					condition = metav1.Condition{
-						Type:               string(gatev1.RouteConditionResolvedRefs),
-						Status:             metav1.ConditionFalse,
-						ObservedGeneration: route.Generation,
-						LastTransitionTime: metav1.Now(),
-						Reason:             string(gatev1.RouteReasonRefNotPermitted),
-						Message:            fmt.Sprintf("Cannot load HTTPRoute BackendRef %s: internal service reference is not allowed: HTTPRoute namespace %q is not in crossProviderNamespaces", routeRule.BackendRefs[0].Name, route.Namespace),
-					}
-				} else {
-					router.Service = string(routeRule.BackendRefs[0].Name)
+			case isSingleInternalService && !isCrossProviderNamespaceAllowed(p.CrossProviderNamespaces, route.Namespace):
+				condition = metav1.Condition{
+					Type:               string(gatev1.RouteConditionResolvedRefs),
+					Status:             metav1.ConditionFalse,
+					ObservedGeneration: route.Generation,
+					LastTransitionTime: metav1.Now(),
+					Reason:             string(gatev1.RouteReasonRefNotPermitted),
+					Message:            fmt.Sprintf("Cannot load HTTPRoute BackendRef %s: internal service reference is not allowed: HTTPRoute namespace %q is not in crossProviderNamespaces", routeRule.BackendRefs[0].Name, route.Namespace),
 				}
+
+			// A router referencing the internal service directly would not apply the filters of the backendRef.
+			case isSingleInternalService && len(routeRule.BackendRefs[0].Filters) == 0:
+				router.Service = string(routeRule.BackendRefs[0].Name)
 
 			default:
 				var serviceCondition *metav1.Condition
