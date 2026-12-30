@@ -251,6 +251,14 @@ func TestStripPrefix(t *testing.T) {
 			path:               "/api%2fadmin/users",
 			expectedStatusCode: http.StatusBadRequest,
 		},
+		{
+			desc: "encoded slash in the middle of the prefix",
+			config: dynamic.StripPrefix{
+				Prefixes: []string{"/api/v1"},
+			},
+			path:               "/api%2Fv1/users",
+			expectedStatusCode: http.StatusBadRequest,
+		},
 	}
 
 	for _, test := range testCases {
