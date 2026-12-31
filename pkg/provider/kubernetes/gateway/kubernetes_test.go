@@ -23685,6 +23685,94 @@ func newGatewaySimpleClientSet(t *testing.T, objects ...runtime.Object) *gatefak
 	return client
 }
 
+func TestProvider_BuildConfiguration_InvalidParameters(t *testing.T) {
+	k8sObjects, gwObjects := readResources(t, []string{"services.yml", "frontend_validation_ca_refs.yml", "mixed/with_invalid_parameters.yml"})
+	client := NewClient(&Provider{}, kubefake.NewClientset(k8sObjects...), newGatewaySimpleClientSet(t, gwObjects...))
+
+	eventCh, err := client.WatchAll(t.Context(), nil, t.Context().Done())
+	require.NoError(t, err)
+	<-eventCh
+
+	p := Provider{
+		EntryPoints: map[string]Entrypoint{
+			"web":       {Address: ":80"},
+			"websecure": {Address: ":443"},
+			"tcp":       {Address: ":9000"},
+			"tls":       {Address: ":9001"},
+		},
+		k8sClient: client,
+	}
+
+	conf, report, err := p.BuildConfiguration(t.Context())
+	require.NoError(t, err)
+
+	assert.Empty(t, conf.HTTP.Routers)
+	assert.Empty(t, conf.HTTP.Services)
+	assert.Empty(t, conf.TCP.Routers)
+	assert.Empty(t, conf.TCP.Services)
+	assert.Empty(t, conf.TLS.Certificates)
+	assert.Empty(t, conf.TLS.Options)
+
+	gateway := report.gateways[ktypes.NamespacedName{Namespace: "default", Name: "my-gateway"}]
+	accepted := meta.FindStatusCondition(gateway.Conditions, string(gatev1.GatewayConditionAccepted))
+	require.NotNil(t, accepted)
+	assert.Equal(t, metav1.ConditionFalse, accepted.Status)
+	assert.Equal(t, string(gatev1.GatewayReasonInvalidParameters), accepted.Reason)
+	require.NotNil(t, gateway.AttachedListenerSets)
+	assert.Zero(t, *gateway.AttachedListenerSets)
+	require.Len(t, gateway.Listeners, 3)
+	for _, listener := range gateway.Listeners {
+		assert.Zero(t, listener.AttachedRoutes)
+		programmed := meta.FindStatusCondition(listener.Conditions, string(gatev1.ListenerConditionProgrammed))
+		require.NotNil(t, programmed)
+		assert.Equal(t, metav1.ConditionFalse, programmed.Status)
+		assert.Equal(t, string(gatev1.ListenerReasonInvalid), programmed.Reason)
+	}
+
+	listenerSet := report.listenerSets[ktypes.NamespacedName{Namespace: "default", Name: "my-listenerset"}]
+	accepted = meta.FindStatusCondition(listenerSet.Conditions, string(gatev1.ListenerSetConditionAccepted))
+	require.NotNil(t, accepted)
+	assert.Equal(t, metav1.ConditionFalse, accepted.Status)
+	assert.Equal(t, string(gatev1.ListenerSetReasonParentNotAccepted), accepted.Reason)
+	assert.Equal(t, "Parent Gateway is not accepted", accepted.Message)
+
+	programmed := meta.FindStatusCondition(listenerSet.Conditions, string(gatev1.ListenerSetConditionProgrammed))
+	require.NotNil(t, programmed)
+	assert.Equal(t, metav1.ConditionFalse, programmed.Status)
+	assert.Equal(t, "ParentNotProgrammed", programmed.Reason)
+	assert.Equal(t, "Parent Gateway is not accepted", programmed.Message)
+
+	require.Len(t, listenerSet.Listeners, 1)
+	assert.Zero(t, listenerSet.Listeners[0].AttachedRoutes)
+	entryProgrammed := meta.FindStatusCondition(listenerSet.Listeners[0].Conditions, string(gatev1.ListenerEntryConditionProgrammed))
+	require.NotNil(t, entryProgrammed)
+	assert.Equal(t, metav1.ConditionFalse, entryProgrammed.Status)
+	assert.Equal(t, string(gatev1.ListenerEntryReasonInvalid), entryProgrammed.Reason)
+
+	for _, test := range []struct {
+		kind    string
+		status  gatev1.RouteStatus
+		parents []gatev1.ObjectName
+	}{
+		{kindHTTPRoute, report.httpRoutes[ktypes.NamespacedName{Namespace: "default", Name: "http-app"}], []gatev1.ObjectName{"my-gateway", "my-listenerset"}},
+		{kindGRPCRoute, report.grpcRoutes[ktypes.NamespacedName{Namespace: "default", Name: "grpc-app"}], []gatev1.ObjectName{"my-gateway"}},
+		{kindTCPRoute, report.tcpRoutes[ktypes.NamespacedName{Namespace: "default", Name: "tcp-app"}], []gatev1.ObjectName{"my-gateway"}},
+		{kindTLSRoute, report.tlsRoutes[ktypes.NamespacedName{Namespace: "default", Name: "tls-app"}], []gatev1.ObjectName{"my-gateway"}},
+	} {
+		t.Run(test.kind, func(t *testing.T) {
+			require.Len(t, test.status.Parents, len(test.parents))
+			for i, parent := range test.status.Parents {
+				assert.Equal(t, test.parents[i], parent.ParentRef.Name)
+				accepted := findCondition(parent.Conditions, gatev1.RouteConditionAccepted)
+				require.NotNil(t, accepted)
+				assert.Equal(t, metav1.ConditionFalse, accepted.Status)
+				assert.Equal(t, string(gatev1.RouteReasonNoMatchingParent), accepted.Reason)
+				assert.True(t, meta.IsStatusConditionTrue(parent.Conditions, string(gatev1.RouteConditionResolvedRefs)))
+			}
+		})
+	}
+}
+
 func TestProvider_BuildConfiguration_TLSCertificatesOrder(t *testing.T) {
 	k8sObjects, gwObjects := readResources(t, []string{"multiple_gateways_tls_certificates.yml"})
 
@@ -24297,7 +24385,6 @@ func Test_makeListenerSetStatus(t *testing.T) {
 			wantEntryProgrammedReason: string(gatev1.ListenerEntryReasonProgrammed),
 		},
 		{
-			// A parent Gateway is not accepted only when no listener serving it is valid, the ListenerSet ones included.
 			desc: "Gateway not accepted",
 			listeners: []gatewayListener{
 				{

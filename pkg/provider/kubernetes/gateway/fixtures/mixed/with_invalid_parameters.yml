@@ -1,0 +1,135 @@
+---
+kind: GatewayClass
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: my-gateway-class
+spec:
+  controllerName: traefik.io/gateway-controller
+
+---
+kind: Gateway
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: my-gateway
+  namespace: default
+spec:
+  gatewayClassName: my-gateway-class
+  infrastructure:
+    parametersRef:
+      group: invalid.io
+      kind: InvalidParameters
+      name: invalid
+  allowedListeners:
+    namespaces:
+      from: Same
+  listeners:
+    - name: web
+      protocol: HTTP
+      port: 80
+    - name: tcp
+      protocol: TCP
+      port: 9000
+    - name: tls
+      protocol: TLS
+      port: 9001
+      tls:
+        mode: Passthrough
+
+---
+kind: ListenerSet
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: my-listenerset
+  namespace: default
+spec:
+  parentRef:
+    name: my-gateway
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls:
+        certificateRefs:
+          - kind: Secret
+            group: ""
+            name: tls-secret
+
+---
+kind: HTTPRoute
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: http-app
+  namespace: default
+spec:
+  parentRefs:
+    - name: my-gateway
+      sectionName: web
+    - name: my-listenerset
+      kind: ListenerSet
+  hostnames:
+    - http.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: whoami
+          port: 80
+          kind: Service
+          group: ""
+
+---
+kind: GRPCRoute
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: grpc-app
+  namespace: default
+spec:
+  parentRefs:
+    - name: my-gateway
+      sectionName: web
+  hostnames:
+    - grpc.example.com
+  rules:
+    - backendRefs:
+        - name: whoami-h2c
+          port: 80
+          kind: Service
+          group: ""
+
+---
+kind: TCPRoute
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: tcp-app
+  namespace: default
+spec:
+  parentRefs:
+    - name: my-gateway
+      sectionName: tcp
+  rules:
+    - backendRefs:
+        - name: whoamitcp
+          port: 9000
+          kind: Service
+          group: ""
+
+---
+kind: TLSRoute
+apiVersion: gateway.networking.k8s.io/v1
+metadata:
+  name: tls-app
+  namespace: default
+spec:
+  parentRefs:
+    - name: my-gateway
+      sectionName: tls
+  hostnames:
+    - tls.example.com
+  rules:
+    - backendRefs:
+        - name: whoamitcp
+          port: 9000
+          kind: Service
+          group: ""
