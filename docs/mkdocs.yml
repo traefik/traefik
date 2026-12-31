@@ -84,6 +84,7 @@ nav:
       - 'Kubernetes': 'setup/kubernetes.md'
       - 'Docker': 'setup/docker.md'
       - 'Swarm': 'setup/swarm.md'
+      - 'Supported Architectures': 'setup/architectures.md'
   - 'Expose':
       - 'Overview': 'expose/overview.md'
       - 'Kubernetes':
