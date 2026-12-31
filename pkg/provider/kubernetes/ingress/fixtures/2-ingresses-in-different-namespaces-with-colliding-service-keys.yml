@@ -1,0 +1,100 @@
+kind: Ingress
+apiVersion: networking.k8s.io/v1
+metadata:
+  name: one
+  namespace: shop
+
+spec:
+  rules:
+    - host: shop.test
+      http:
+        paths:
+          - path: /
+            backend:
+              service:
+                name: api-web
+                port:
+                  number: 80
+            pathType: Prefix
+
+---
+kind: Ingress
+apiVersion: networking.k8s.io/v1
+metadata:
+  name: two
+  namespace: shop-api
+
+spec:
+  rules:
+    - host: shop-api.test
+      http:
+        paths:
+          - path: /
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+            pathType: Prefix
+
+---
+kind: Service
+apiVersion: v1
+metadata:
+  name: api-web
+  namespace: shop
+
+spec:
+  ports:
+    - port: 80
+  clusterIP: 10.0.0.1
+
+---
+kind: Service
+apiVersion: v1
+metadata:
+  name: web
+  namespace: shop-api
+
+spec:
+  ports:
+    - port: 80
+  clusterIP: 10.0.0.2
+
+---
+kind: EndpointSlice
+apiVersion: discovery.k8s.io/v1
+metadata:
+  name: api-web-abc
+  namespace: shop
+  labels:
+    kubernetes.io/service-name: api-web
+
+addressType: IPv4
+ports:
+  - port: 8080
+    name: ""
+endpoints:
+  - addresses:
+      - 10.10.0.1
+    conditions:
+      ready: true
+
+---
+kind: EndpointSlice
+apiVersion: discovery.k8s.io/v1
+metadata:
+  name: web-abc
+  namespace: shop-api
+  labels:
+    kubernetes.io/service-name: web
+
+addressType: IPv4
+ports:
+  - port: 8080
+    name: ""
+endpoints:
+  - addresses:
+      - 10.11.0.1
+    conditions:
+      ready: true
