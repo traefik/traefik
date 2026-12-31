@@ -13,8 +13,27 @@ env:
 
 jobs:
 
+  validate-third-party:
+    if: github.ref_type == 'tag' && github.repository == 'traefik/traefik'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v6.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v6.4.0
+        with:
+          go-version-file: '.go-version'
+          go-download-base-url: 'https://go.dev/dl'
+      - name: make validate-third-party
+        run: make validate-third-party
+
   build-webui:
     if: github.ref_type == 'tag' && github.repository == 'traefik/traefik'
+    needs:
+      - validate-third-party
     uses: ./.github/workflows/template-webui.yaml
 
   build:
@@ -134,6 +153,7 @@ jobs:
             --exclude dist .
 
           chown -R "$(id -u)":"$(id -g)" dist/
-          gh release create ${VERSION} ./dist/**/traefik*.{zip,tar.gz} ./dist/traefik*.{tar.gz,txt} --repo traefik/traefik --title ${VERSION} --notes ${VERSION} --latest=false
+          tar cfz "dist/third_party_${VERSION}.tar.gz" third_party/
+          gh release create ${VERSION} ./dist/**/traefik*.{zip,tar.gz} ./dist/traefik*.{tar.gz,txt} ./dist/third_party_${VERSION}.tar.gz --repo traefik/traefik --title ${VERSION} --notes ${VERSION} --latest=false
 
           ./script/deploy.sh

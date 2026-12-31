@@ -54,6 +54,12 @@ workflows:
         - 'actions/checkout@v6.0.1'
         - 'actions/setup-go@v6.4.0'
         - 'actions/setup-node@v6.2.0'
+    '.github/workflows/third-party.yaml':
+        - 'actions/checkout@v6.0.1'
+        - 'actions/setup-go@v6.4.0'
+        - 'actions/setup-node@v6.2.0'
+        - 'actions/upload-artifact@v6.0.0'
+        - 'peter-evans/create-pull-request@v8.1.3'
     '.github/workflows/validate.yaml':
         - 'actions/cache@v5.0.2'
         - 'actions/checkout@v6.0.1'
@@ -135,6 +141,11 @@ dependencies:
         commit: 'sha1-3b2b67379b94f6bea96556b2e4e15929b57c10cf'
         owner_id: 116749494
         repo_id: 561626840
+    'peter-evans/create-pull-request@v8.1.3':
+        ref: 'v8.1.3'
+        commit: 'sha1-3ffccacd46053766916f087ce41d627c0b8cf2d1'
+        owner_id: 18365890
+        repo_id: 197176365
     'ruby/setup-ruby@v1.321.0':
         ref: 'v1.321.0'
         commit: 'sha1-95ef2b042f9d7a56d8268cba8559e2842e2ad01b'
