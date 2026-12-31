@@ -20586,6 +20586,181 @@ func Test_loadRoutes_multipleGatewaysParentRefs(t *testing.T) {
 	}
 }
 
+func Test_loadRoutes_staleParentStatus(t *testing.T) {
+	testCases := []struct {
+		desc         string
+		path         string
+		entryPoints  map[string]Entrypoint
+		gatewayName  gatev1.ObjectName
+		otherGateway gatev1.ObjectName
+		route        string
+		getParents   func(t *testing.T, gwClient *gatefake.Clientset, name string) []gatev1.RouteParentStatus
+		getReport    func(report *StatusReport) map[ktypes.NamespacedName]gatev1.RouteStatus
+	}{
+		{
+			desc:         "HTTPRoute",
+			path:         "httproute/with_multiple_gateways_parent_refs.yml",
+			entryPoints:  map[string]Entrypoint{"web": {Address: ":80"}},
+			gatewayName:  "my-gateway",
+			otherGateway: "other-gateway",
+			route:        "http-app-2",
+			getParents: func(t *testing.T, gwClient *gatefake.Clientset, name string) []gatev1.RouteParentStatus {
+				t.Helper()
+				route, err := gwClient.GatewayV1().HTTPRoutes("default").Get(t.Context(), name, metav1.GetOptions{})
+				require.NoError(t, err)
+				return route.Status.Parents
+			},
+			getReport: func(report *StatusReport) map[ktypes.NamespacedName]gatev1.RouteStatus {
+				return report.httpRoutes
+			},
+		},
+		{
+			desc:         "GRPCRoute",
+			path:         "grpcroute/with_multiple_gateways_parent_refs.yml",
+			entryPoints:  map[string]Entrypoint{"web": {Address: ":80"}},
+			gatewayName:  "my-gateway",
+			otherGateway: "other-gateway",
+			route:        "grpc-app-2",
+			getParents: func(t *testing.T, gwClient *gatefake.Clientset, name string) []gatev1.RouteParentStatus {
+				t.Helper()
+				route, err := gwClient.GatewayV1().GRPCRoutes("default").Get(t.Context(), name, metav1.GetOptions{})
+				require.NoError(t, err)
+				return route.Status.Parents
+			},
+			getReport: func(report *StatusReport) map[ktypes.NamespacedName]gatev1.RouteStatus {
+				return report.grpcRoutes
+			},
+		},
+		{
+			desc:         "TCPRoute",
+			path:         "tcproute/with_multiple_gateways_parent_refs.yml",
+			entryPoints:  map[string]Entrypoint{"tcp": {Address: ":9000"}},
+			gatewayName:  "my-tcp-gateway",
+			otherGateway: "other-tcp-gateway",
+			route:        "tcp-app-2",
+			getParents: func(t *testing.T, gwClient *gatefake.Clientset, name string) []gatev1.RouteParentStatus {
+				t.Helper()
+				route, err := gwClient.GatewayV1().TCPRoutes("default").Get(t.Context(), name, metav1.GetOptions{})
+				require.NoError(t, err)
+				return route.Status.Parents
+			},
+			getReport: func(report *StatusReport) map[ktypes.NamespacedName]gatev1.RouteStatus {
+				return report.tcpRoutes
+			},
+		},
+		{
+			desc:         "TLSRoute",
+			path:         "tlsroute/with_multiple_gateways_parent_refs.yml",
+			entryPoints:  map[string]Entrypoint{"tls": {Address: ":9000"}},
+			gatewayName:  "my-tls-gateway",
+			otherGateway: "other-tls-gateway",
+			route:        "tls-app-2",
+			getParents: func(t *testing.T, gwClient *gatefake.Clientset, name string) []gatev1.RouteParentStatus {
+				t.Helper()
+				route, err := gwClient.GatewayV1().TLSRoutes("default").Get(t.Context(), name, metav1.GetOptions{})
+				require.NoError(t, err)
+				return route.Status.Parents
+			},
+			getReport: func(report *StatusReport) map[ktypes.NamespacedName]gatev1.RouteStatus {
+				return report.tlsRoutes
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			// The route fixture only references the Gateway of another controller.
+			stale := gatev1.RouteParentStatus{
+				ControllerName: controllerName,
+				ParentRef:      gatev1.ParentReference{Name: test.gatewayName},
+			}
+			otherController := gatev1.RouteParentStatus{
+				ControllerName: "example.com/other-controller",
+				ParentRef:      gatev1.ParentReference{Name: test.gatewayName},
+			}
+			// Another Traefik instance shares our controller name but manages another GatewayClass.
+			otherInstance := gatev1.RouteParentStatus{
+				ControllerName: controllerName,
+				ParentRef:      gatev1.ParentReference{Name: test.otherGateway},
+			}
+
+			for _, statusCase := range []struct {
+				desc      string
+				current   []gatev1.RouteParentStatus
+				want      []gatev1.RouteParentStatus
+				wantWrite bool
+			}{
+				{
+					desc:      "stale status",
+					current:   []gatev1.RouteParentStatus{stale, otherController, otherInstance},
+					want:      []gatev1.RouteParentStatus{otherController, otherInstance},
+					wantWrite: true,
+				},
+				{
+					// The CRD requires status.parents, so it must be written as an empty list and not null.
+					desc:      "only stale status",
+					current:   []gatev1.RouteParentStatus{stale},
+					want:      []gatev1.RouteParentStatus{},
+					wantWrite: true,
+				},
+				{
+					desc:    "nothing stale",
+					current: []gatev1.RouteParentStatus{otherController, otherInstance},
+					want:    []gatev1.RouteParentStatus{otherController, otherInstance},
+				},
+			} {
+				t.Run(statusCase.desc, func(t *testing.T) {
+					k8sObjects, gwObjects := readResources(t, []string{"services.yml", test.path})
+
+					for _, object := range gwObjects {
+						switch route := object.(type) {
+						case *gatev1.HTTPRoute:
+							if route.Name == test.route {
+								route.Status.Parents = statusCase.current
+							}
+						case *gatev1.GRPCRoute:
+							if route.Name == test.route {
+								route.Status.Parents = statusCase.current
+							}
+						case *gatev1.TCPRoute:
+							if route.Name == test.route {
+								route.Status.Parents = statusCase.current
+							}
+						case *gatev1.TLSRoute:
+							if route.Name == test.route {
+								route.Status.Parents = statusCase.current
+							}
+						}
+					}
+
+					gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+					client := NewClient(&Provider{}, kubefake.NewClientset(k8sObjects...), gwClient)
+
+					eventCh, err := client.WatchAll(t.Context(), nil, t.Context().Done())
+					require.NoError(t, err)
+					<-eventCh
+
+					p := Provider{
+						EntryPoints: test.entryPoints,
+						k8sClient:   client,
+					}
+
+					_, statusReport, err := p.BuildConfiguration(t.Context())
+					require.NoError(t, err)
+
+					key := ktypes.NamespacedName{Namespace: "default", Name: test.route}
+					_, recorded := test.getReport(statusReport)[key]
+					assert.Equal(t, statusCase.wantWrite, recorded)
+
+					statusReport.Flush(t.Context(), client)
+
+					assert.Equal(t, statusCase.want, test.getParents(t, gwClient, test.route))
+				})
+			}
+		})
+	}
+}
+
 func Test_loadHTTPAndGRPCRoutes_hostnameConflict(t *testing.T) {
 	testCases := []struct {
 		desc            string

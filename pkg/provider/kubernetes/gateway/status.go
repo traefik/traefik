@@ -5,7 +5,9 @@ import (
 	"reflect"
 
 	"github.com/rs/zerolog/log"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ktypes "k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
@@ -145,5 +147,25 @@ func (r *StatusReport) RecordBackendTLSPolicyStatus(policy ktypes.NamespacedName
 
 	r.backendTLSPolicies[policy] = gatev1.PolicyStatus{
 		Ancestors: append(ancestors, status), // Add the new status to the existing ancestors statuses.
+	}
+}
+
+// A route with no managed parentRef left records no status, so the merge dropping our stale entries would never run.
+// Recording an empty status triggers it.
+func (r *StatusReport) clearStaleRouteParents(routes map[ktypes.NamespacedName]gatev1.RouteStatus, route metav1.Object, parents []gatev1.RouteParentStatus) {
+	for _, parent := range parents {
+		if parent.ControllerName != controllerName {
+			continue
+		}
+
+		owner := listenerOwner{
+			Kind:      string(ptr.Deref(parent.ParentRef.Kind, kindGateway)),
+			Namespace: string(ptr.Deref(parent.ParentRef.Namespace, gatev1.Namespace(route.GetNamespace()))),
+			Name:      string(parent.ParentRef.Name),
+		}
+		if gatewayForOwner(r.gatewayListeners, owner) != nil {
+			routes[ktypes.NamespacedName{Namespace: route.GetNamespace(), Name: route.GetName()}] = gatev1.RouteStatus{}
+			return
+		}
 	}
 }

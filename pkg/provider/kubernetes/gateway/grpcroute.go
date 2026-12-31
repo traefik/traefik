@@ -29,6 +29,7 @@ func (p *Provider) loadGRPCRoute(ctx context.Context, gateways []gatewayWithList
 
 	routeParentRefs := matchingGatewayListenersForParentRef(gateways, route.Namespace, route.Spec.ParentRefs)
 	if len(routeParentRefs) == 0 {
+		statusReport.clearStaleRouteParents(statusReport.grpcRoutes, route, route.Status.Parents)
 		return
 	}
 
