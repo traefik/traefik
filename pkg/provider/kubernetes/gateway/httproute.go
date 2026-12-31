@@ -88,9 +88,17 @@ func (p *Provider) loadHTTPRoute(ctx context.Context, gateways []gatewayWithList
 
 			routeParentRef := dynamic.MakeKubernetesRef(route, fmt.Sprintf("/spec/parentRefs/%d", match.ParentRefIndex))
 
+			// Only the listeners the route attaches to are BackendTLSPolicy ancestors:
+			// reporting every listener of the Gateway overflows the 16 entries of the policy ancestors,
+			// and the policy status is then never written.
+			policyStatusReport := statusReport
+			if !accepted || !listener.Attached {
+				policyStatusReport = newStatusReport()
+			}
+
 			// The ResolvedRefs condition must be reported for every parentRef,
 			// even when the route does not attach to the listener.
-			routerConfs, condition := p.loadHTTPRouteConfiguration(logger.WithContext(ctx), match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef, hostnames, statusReport)
+			routerConfs, condition := p.loadHTTPRouteConfiguration(logger.WithContext(ctx), match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef, hostnames, policyStatusReport)
 			if resolvedRefCondition == nil || resolvedRefCondition.Status == metav1.ConditionTrue {
 				resolvedRefCondition = new(condition)
 			}

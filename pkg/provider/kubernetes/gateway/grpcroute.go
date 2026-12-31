@@ -82,9 +82,17 @@ func (p *Provider) loadGRPCRoute(ctx context.Context, gateways []gatewayWithList
 				attachedRoutes.Record(ref, kindGRPCRoute, hostnames)
 			}
 
+			// Only the listeners the route attaches to are BackendTLSPolicy ancestors:
+			// reporting every listener of the Gateway overflows the 16 entries of the policy ancestors,
+			// and the policy status is then never written.
+			policyStatusReport := statusReport
+			if !accepted || !listener.Attached {
+				policyStatusReport = newStatusReport()
+			}
+
 			// The ResolvedRefs condition must be reported for every parentRef,
 			// even when the route does not attach to the listener.
-			routerConfs, condition := p.loadGRPCRouteConfiguration(logger.WithContext(ctx), match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef, hostnames, statusReport)
+			routerConfs, condition := p.loadGRPCRouteConfiguration(logger.WithContext(ctx), match.GatewayName, match.GatewayNamespace, listener, route, routeParentRef, hostnames, policyStatusReport)
 			if resolvedRefCondition == nil || resolvedRefCondition.Status == metav1.ConditionTrue {
 				resolvedRefCondition = new(condition)
 			}
