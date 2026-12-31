@@ -69,6 +69,9 @@ func newHTTP3Server(ctx context.Context, name string, config *static.EntryPoint,
 	if readTimeout := time.Duration(config.Transport.RespondingTimeouts.ReadTimeout); readTimeout != 0 {
 		handler = withReadTimeout(ctx, handler, readTimeout)
 	}
+	if writeTimeout := time.Duration(config.Transport.RespondingTimeouts.WriteTimeout); writeTimeout > 0 {
+		handler = withWriteTimeout(ctx, handler, writeTimeout)
+	}
 
 	h3.Server = &http3.Server{
 		Addr:           config.GetAddress(),
@@ -127,6 +130,16 @@ func withReadTimeout(ctx context.Context, next http.Handler, timeout time.Durati
 			if err := http.NewResponseController(rw).SetReadDeadline(deadline); err != nil {
 				log.Ctx(ctx).Error().Err(err).Msg("Failed to set HTTP3 read timeout")
 			}
+		}
+		next.ServeHTTP(rw, req)
+	})
+}
+
+func withWriteTimeout(ctx context.Context, next http.Handler, timeout time.Duration) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		deadline := time.Now().Add(timeout)
+		if err := http.NewResponseController(rw).SetWriteDeadline(deadline); err != nil {
+			log.Ctx(ctx).Error().Err(err).Msg("Failed to set HTTP3 write timeout")
 		}
 		next.ServeHTTP(rw, req)
 	})
