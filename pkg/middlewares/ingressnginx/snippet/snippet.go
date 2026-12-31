@@ -370,7 +370,7 @@ func (s *Snippet) executeForwardAuth(rw http.ResponseWriter, req *http.Request, 
 	// Apply auth-snippet directives to the auth request
 	if s.authActions != nil {
 		// Collect phases from auth-snippet
-		authCollector := &PhaseCollector{}
+		authCollector := &PhaseCollector{stopOnTermination: true}
 
 		// Collect and execute rewrite-phase directives (set, if)
 		// Other directives are collected into authCollector
@@ -379,6 +379,15 @@ func (s *Snippet) executeForwardAuth(rw http.ResponseWriter, req *http.Request, 
 			return false, err
 		}
 		if terminated {
+			// Like NGINX auth_request, a successful subrequest allows the main request to continue.
+			if ctx.statusCode >= http.StatusOK && ctx.statusCode < http.StatusMultipleChoices {
+				ctx.statusCode = 0
+				ctx.body = ""
+				ctx.redirectURL = ""
+				ctx.authResponseHeaders = nil
+				s.applyAuthResponseHeaders(req, nil)
+				return false, nil
+			}
 			return true, nil
 		}
 
@@ -485,6 +494,15 @@ func (s *Snippet) executeForwardAuth(rw http.ResponseWriter, req *http.Request, 
 		return true, nil
 	}
 
+	s.applyAuthResponseHeaders(req, forwardResponse.Header)
+
+	tracer.CaptureResponse(forwardSpan, forwardResponse.Header, forwardResponse.StatusCode, trace.SpanKindClient)
+
+	ctx.authResponseHeaders = forwardResponse.Header
+	return false, nil
+}
+
+func (s *Snippet) applyAuthResponseHeaders(req *http.Request, headers http.Header) {
 	// Only the headers listed in the auth-response-headers annotation are stripped
 	// and replaced with the auth server's verified values. Any other header the
 	// client sends is forwarded to the backend unchanged, strictly reproducing
@@ -495,15 +513,10 @@ func (s *Snippet) executeForwardAuth(rw http.ResponseWriter, req *http.Request, 
 	for _, headerName := range s.authResponseHeaders {
 		headerKey := http.CanonicalHeaderKey(headerName)
 		req.Header.Del(headerKey)
-		if len(forwardResponse.Header[headerKey]) > 0 {
-			req.Header[headerKey] = append([]string(nil), forwardResponse.Header[headerKey]...)
+		if len(headers[headerKey]) > 0 {
+			req.Header[headerKey] = append([]string(nil), headers[headerKey]...)
 		}
 	}
-
-	tracer.CaptureResponse(forwardSpan, forwardResponse.Header, forwardResponse.StatusCode, trace.SpanKindClient)
-
-	ctx.authResponseHeaders = forwardResponse.Header
-	return false, nil
 }
 
 // headerOnlyWriter is a minimal http.ResponseWriter that only provides header access.
