@@ -49,7 +49,7 @@
 				"listener-web-http-5b3226d4ebd42b7200f1@kubernetesgateway"
 			],
 			"ruleSyntax": "default",
-			"priority": 100008,
+			"priority": 2000000008,
 			"metadata": {
 				"kubernetes": {
 					"primary": {
@@ -96,7 +96,7 @@
 				"listener-websecure-https-439feda8e3f1dbdca529@kubernetesgateway"
 			],
 			"ruleSyntax": "default",
-			"priority": 100008,
+			"priority": 2000000008,
 			"metadata": {
 				"kubernetes": {
 					"primary": {
