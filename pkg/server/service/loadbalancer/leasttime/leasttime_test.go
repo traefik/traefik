@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 )
 
@@ -439,6 +440,72 @@ func TestBalancerStickyFenced(t *testing.T) {
 	newServer := recorder3.Header().Get("server")
 	assert.NotEqual(t, stickyServer, newServer)
 	assert.NotEmpty(t, newServer)
+}
+
+// TestBalancerStickyTracking tests that the requests routed by the sticky cookie are taken into account
+// in the inflight count and the response time of the server handling them.
+func TestBalancerStickyTracking(t *testing.T) {
+	balancer := New(&dynamic.Sticky{
+		Cookie: &dynamic.Cookie{
+			Name: "test",
+		},
+	}, false)
+
+	var inflightAtRequest int64
+	var nextAtRequest string
+	for _, name := range []string{"server1", "server2"} {
+		balancer.Add(name, http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+			// The second request is the one carrying the sticky cookie.
+			if len(req.Cookies()) > 0 {
+				inflightAtRequest = balancer.handlers[0].inflightCount.Load() + balancer.handlers[1].inflightCount.Load()
+
+				next, err := balancer.nextServer()
+				assert.NoError(t, err)
+				nextAtRequest = next.name
+			}
+
+			rw.Header().Set("server", name)
+			rw.WriteHeader(http.StatusOK)
+			if trace := httptrace.ContextClientTrace(req.Context()); trace != nil {
+				trace.GotFirstResponseByte()
+			}
+		}), new(1), false)
+	}
+
+	recorder := httptest.NewRecorder()
+	balancer.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+	stickyServer := recorder.Header().Get("server")
+	cookies := recorder.Result().Cookies()
+	require.NotEmpty(t, cookies)
+
+	// Same response time for both servers, to only make the inflight count matter.
+	var stickyHandler *namedHandler
+	for _, h := range balancer.handlers {
+		h.responseTimes = [sampleSize]float64{10}
+		h.responseTimeSum = 10
+		h.responseTimeIdx = 1
+		h.sampleCount = 1
+
+		if h.name == stickyServer {
+			stickyHandler = h
+			// Make the sticky server win the tie-breaking when inflight requests are ignored.
+			h.setDeadline(0)
+		}
+	}
+	require.NotNil(t, stickyHandler)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	recorder = httptest.NewRecorder()
+	balancer.ServeHTTP(recorder, req)
+
+	assert.Equal(t, stickyServer, recorder.Header().Get("server"))
+	assert.Equal(t, int64(1), inflightAtRequest)
+	assert.NotEqual(t, stickyServer, nextAtRequest)
+	assert.Equal(t, 2, stickyHandler.sampleCount)
+	assert.Equal(t, int64(0), stickyHandler.inflightCount.Load())
 }
 
 // TestRingBufferBasic tests basic ring buffer functionality with few samples.
