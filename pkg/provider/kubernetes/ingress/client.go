@@ -388,13 +388,51 @@ func isLoadBalancerIngressEquals(aSlice, bSlice []netv1.IngressLoadBalancerIngre
 		return false
 	}
 
-	aMap := make(map[string]struct{})
-	for _, aIngress := range aSlice {
-		aMap[aIngress.Hostname+aIngress.IP] = struct{}{}
+	matched := make([]bool, len(aSlice))
+	for _, bIngress := range bSlice {
+		found := false
+		for i, aIngress := range aSlice {
+			if matched[i] || aIngress.Hostname != bIngress.Hostname || aIngress.IP != bIngress.IP {
+				continue
+			}
+			if !isIngressPortStatusEquals(aIngress.Ports, bIngress.Ports) {
+				continue
+			}
+			matched[i] = true
+			found = true
+			break
+		}
+		if !found {
+			return false
+		}
 	}
 
-	for _, bIngress := range bSlice {
-		if _, exists := aMap[bIngress.Hostname+bIngress.IP]; !exists {
+	return true
+}
+
+func isIngressPortStatusEquals(aPorts, bPorts []netv1.IngressPortStatus) bool {
+	if len(aPorts) != len(bPorts) {
+		return false
+	}
+
+	matched := make([]bool, len(aPorts))
+	for _, bPort := range bPorts {
+		found := false
+		for i, aPort := range aPorts {
+			if matched[i] || aPort.Port != bPort.Port || aPort.Protocol != bPort.Protocol {
+				continue
+			}
+			if (aPort.Error == nil) != (bPort.Error == nil) {
+				continue
+			}
+			if aPort.Error != nil && *aPort.Error != *bPort.Error {
+				continue
+			}
+			matched[i] = true
+			found = true
+			break
+		}
+		if !found {
 			return false
 		}
 	}
