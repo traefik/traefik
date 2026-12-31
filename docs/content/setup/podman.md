@@ -90,7 +90,11 @@ WantedBy=default.target
 ```
 
 The `Volume` directive mounts the rootless Podman socket so the Docker provider can discover containers.
-On systems with SELinux enabled, `SecurityLabelDisable=true` lets the container access the Podman socket.
+Set `SecurityLabelDisable=true` only on systems with SELinux enabled, where it lets the container access the Podman socket. It disables SELinux label separation for the Traefik container, so remove the line when SELinux is not enabled.
+
+!!! warning "Podman Socket Access"
+
+    A container that mounts the Podman socket can manage every container of the user running it. Use this setup only when you trust the Traefik image and its configuration.
 
 ## Create the Demo Service
 
@@ -132,11 +136,13 @@ Send a request to the whoami service through Traefik:
 curl -H 'Host: whoami.example.com' http://127.0.0.1/
 ```
 
-You should see the whoami response with information about the request.
+The whoami service responds with information about the request.
 To follow the Traefik logs, run:
 
 ```bash
 journalctl --user -u traefik.service -f
 ```
+
+Traefik now runs as a rootless Podman container managed by systemd, listens on ports 80 and 443 through socket activation, and routes requests to the whoami service. To learn more, see the [Docker provider](../reference/install-configuration/providers/docker.md) and [Systemd Socket Activation](../reference/install-configuration/entrypoints.md#systemd-socket-activation) references.
 
 {% include-markdown "includes/traefik-for-business-applications.md" %}
