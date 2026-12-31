@@ -578,7 +578,7 @@ func (p *Provider) buildMiddlewareChain(mc *model, loc *location, routerKey stri
 			}
 		}
 		headers := http.Header{
-			"X-Namespaces":   {e.Namespace},
+			"X-Namespace":    {e.Namespace},
 			"X-Ingress-Name": {e.IngressName},
 			"X-Service-Name": {e.ServiceName},
 			"X-Service-Port": {e.ServicePort},
