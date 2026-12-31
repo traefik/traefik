@@ -290,6 +290,44 @@ func TestRewriteTarget(t *testing.T) {
 			},
 			expectedStatusCode: http.StatusBadRequest,
 		},
+		{
+			desc: "non-regex prefix replacement replaces entire path without double slash",
+			path: "/api/v1",
+			config: dynamic.RewriteTarget{
+				Regex:       "/api",
+				Replacement: "/",
+			},
+			expectedPath: "/",
+		},
+		{
+			desc: "non-regex prefix replacement drops unmatched suffix",
+			path: "/api/v1/users",
+			config: dynamic.RewriteTarget{
+				Regex:       "/api",
+				Replacement: "/new",
+			},
+			expectedPath: "/new",
+		},
+		{
+			desc: "non-regex prefix replacement handles repeated prefix segment",
+			path: "/api/api",
+			config: dynamic.RewriteTarget{
+				Regex:       "/api",
+				Replacement: "/new",
+			},
+			expectedPath: "/new",
+		},
+		{
+			desc: "non-regex prefix replacement does not leak suffix into X-Forwarded-Prefix",
+			path: "/api/v1",
+			config: dynamic.RewriteTarget{
+				Regex:            "/api",
+				Replacement:      "/",
+				XForwardedPrefix: "/api",
+			},
+			expectedPath:             "/",
+			expectedXForwardedPrefix: "/api",
+		},
 	}
 
 	for _, test := range testCases {

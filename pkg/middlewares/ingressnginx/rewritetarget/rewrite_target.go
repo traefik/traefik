@@ -52,21 +52,19 @@ func New(ctx context.Context, next http.Handler, config dynamic.RewriteTarget, n
 
 	var re *regexp.Regexp
 	if config.Regex != "" {
+		trimmed := strings.TrimSpace(config.Regex)
 		var err error
-		re, err = regexp.Compile("(?i)" + strings.TrimSpace(config.Regex)) // regex on ingress-nginx are case-insensitive.
-		if err != nil {
+		if _, err = regexp.Compile("(?i)" + trimmed); err != nil { // regex on ingress-nginx are case-insensitive.
 			return nil, fmt.Errorf("compiling regular expression %s: %w", config.Regex, err)
 		}
 
-		// When rewrite-target is a full URL, append .* to consume the entire path
-		// and avoid leaking an unmatched suffix into the redirect URL.
-		// Capture groups are greedy, so they still capture their content before the trailing .*.
-		// See https://github.com/traefik/traefik/issues/12931
-		if absoluteURLRedirect {
-			re, err = regexp.Compile("(?i)" + strings.TrimSpace(config.Regex) + ".*")
-			if err != nil {
-				return nil, fmt.Errorf("compiling regular expression for absolute URL %s: %w", config.Regex, err)
-			}
+		// Wrap in a non-capturing group and append .* to consume the entire trailing path
+		// so unmatched suffixes do not leak into rewritten paths, X-Forwarded-Prefix, or redirects.
+		// Capture groups remain greedy and retain their original numbering.
+		// See https://github.com/traefik/traefik/issues/12931 and https://github.com/traefik/traefik/issues/14062
+		re, err = regexp.Compile("(?i)(?:" + trimmed + ").*")
+		if err != nil {
+			return nil, fmt.Errorf("compiling regular expression %s: %w", config.Regex, err)
 		}
 	}
 
