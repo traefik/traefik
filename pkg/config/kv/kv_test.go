@@ -50,6 +50,49 @@ func TestDecode(t *testing.T) {
 			},
 		},
 		{
+			desc:     "numeric slice indices",
+			rootName: "traefik",
+			pairs: map[string]string{
+				"traefik/fieldd/0":  "a",
+				"traefik/fieldd/1":  "b",
+				"traefik/fieldd/2":  "c",
+				"traefik/fieldd/3":  "d",
+				"traefik/fieldd/4":  "e",
+				"traefik/fieldd/5":  "f",
+				"traefik/fieldd/6":  "g",
+				"traefik/fieldd/7":  "h",
+				"traefik/fieldd/8":  "i",
+				"traefik/fieldd/9":  "j",
+				"traefik/fieldd/10": "k",
+			},
+			expected: &sample{
+				FieldD: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"},
+			},
+		},
+		{
+			desc:     "slice indices with leading zeros",
+			rootName: "traefik",
+			pairs: map[string]string{
+				"traefik/fieldd/1":  "one",
+				"traefik/fieldd/02": "padded two",
+				"traefik/fieldd/2":  "two",
+			},
+			expected: &sample{
+				FieldD: []string{"one", "padded two", "two"},
+			},
+		},
+		{
+			desc:     "slice indices larger than uint64",
+			rootName: "traefik",
+			pairs: map[string]string{
+				"traefik/fieldd/99999999999999999999":  "first",
+				"traefik/fieldd/100000000000000000000": "second",
+			},
+			expected: &sample{
+				FieldD: []string{"first", "second"},
+			},
+		},
+		{
 			desc:     "multi-level root name",
 			rootName: "foo/bar/traefik",
 			pairs: map[string]string{

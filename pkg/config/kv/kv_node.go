@@ -1,8 +1,10 @@
 package kv
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -77,19 +79,15 @@ func containsNode(nodes []*parser.Node, name string) *parser.Node {
 func filterPairs(pairs []*store.KVPair, filters []string) []*store.KVPair {
 	exp := regexp.MustCompile(`^(.+)/\d+$`)
 
-	sort.Slice(pairs, func(i, j int) bool {
-		return pairs[i].Key < pairs[j].Key
-	})
-
 	simplePairs := map[string]*store.KVPair{}
-	slicePairs := map[string][]string{}
+	slicePairs := map[string][]*store.KVPair{}
 
 	for _, pair := range pairs {
 		if len(filters) == 0 {
 			// Slice of simple type
 			if exp.MatchString(pair.Key) {
 				sanitizedKey := exp.FindStringSubmatch(pair.Key)[1]
-				slicePairs[sanitizedKey] = append(slicePairs[sanitizedKey], string(pair.Value))
+				slicePairs[sanitizedKey] = append(slicePairs[sanitizedKey], pair)
 			} else {
 				simplePairs[pair.Key] = pair
 			}
@@ -101,7 +99,7 @@ func filterPairs(pairs []*store.KVPair, filters []string) []*store.KVPair {
 				// Slice of simple type
 				if exp.MatchString(pair.Key) {
 					sanitizedKey := exp.FindStringSubmatch(pair.Key)[1]
-					slicePairs[sanitizedKey] = append(slicePairs[sanitizedKey], string(pair.Value))
+					slicePairs[sanitizedKey] = append(slicePairs[sanitizedKey], pair)
 				} else {
 					simplePairs[pair.Key] = pair
 				}
@@ -111,9 +109,26 @@ func filterPairs(pairs []*store.KVPair, filters []string) []*store.KVPair {
 	}
 
 	var sortedPairs []*store.KVPair
-	for k, v := range slicePairs {
+	for k, items := range slicePairs {
 		delete(simplePairs, k)
-		sortedPairs = append(sortedPairs, &store.KVPair{Key: k, Value: []byte(strings.Join(v, ","))})
+
+		// Compare decimal indices by digit count first so 10 follows 9 without limiting index size.
+		slices.SortFunc(items, func(a, b *store.KVPair) int {
+			i := strings.TrimLeft(a.Key[len(k)+1:], "0")
+			j := strings.TrimLeft(b.Key[len(k)+1:], "0")
+			return cmp.Or(
+				cmp.Compare(len(i), len(j)),
+				strings.Compare(i, j),
+				strings.Compare(a.Key, b.Key),
+			)
+		})
+
+		values := make([]string, len(items))
+		for i, item := range items {
+			values[i] = string(item.Value)
+		}
+
+		sortedPairs = append(sortedPairs, &store.KVPair{Key: k, Value: []byte(strings.Join(values, ","))})
 	}
 
 	for _, v := range simplePairs {
