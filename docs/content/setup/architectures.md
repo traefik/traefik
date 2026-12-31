@@ -21,7 +21,7 @@ Each release provides binaries for the following platforms:
 
 Download the archive matching your operating system and architecture from the [releases page](https://github.com/traefik/traefik/releases).
 
-The official `traefik` container images provide the `linux/amd64` and `linux/arm64` platforms.
+The container images built from this repository provide the `linux/amd64` and `linux/arm64` platforms by default.
 
 ## Other Architectures
 
