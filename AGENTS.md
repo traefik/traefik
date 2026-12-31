@@ -53,10 +53,10 @@ make binary             # build the traefik binary (runs generate-webui first)
 make test-unit          # run Go unit tests
 make test-integration   # run integration tests (requires Docker)
 make lint               # run golangci-lint
-make validate-files     # misspell, shellcheck, generated-files check
+make validate-files     # vendor (go.mod/go.sum), misspell, shellcheck
 make validate           # lint + validate-files (run this before pushing)
 make fmt                # gofumpt / goimports
-make generate           # regenerate non-CRD generated code (deepcopy, etc.)
+make generate           # regenerate static/dynamic configuration reference docs (go generate)
 make generate-crd       # regenerate Kubernetes CRD clientset + deepcopy
 make generate-webui     # rebuild the embedded WebUI assets (Docker required)
 make docs-serve         # preview the documentation locally
