@@ -1,13 +1,16 @@
 package httputil
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/traefik/traefik/v3/pkg/middlewares/contenttype"
 	"github.com/traefik/traefik/v3/pkg/testhelpers"
 )
 
@@ -213,6 +217,59 @@ func TestProxy_ConnectRejected(t *testing.T) {
 			}
 			assert.Equal(t, http.StatusInternalServerError, res.StatusCode)
 			assert.False(t, backendCalled.Load())
+		})
+	}
+}
+
+func TestErrorHandler_contentType(t *testing.T) {
+	testCases := []struct {
+		desc           string
+		err            error
+		expectedStatus int
+		expectedBody   string
+	}{
+		{
+			desc:           "Bad Gateway",
+			err:            io.EOF,
+			expectedStatus: http.StatusBadGateway,
+			expectedBody:   "Bad Gateway",
+		},
+		{
+			desc:           "Gateway Timeout",
+			err:            &net.OpError{Op: "dial", Err: os.ErrDeadlineExceeded},
+			expectedStatus: http.StatusGatewayTimeout,
+			expectedBody:   "Gateway Timeout",
+		},
+		{
+			desc:           "Client Closed Request",
+			err:            context.Canceled,
+			expectedStatus: StatusClientClosedRequest,
+			expectedBody:   StatusClientClosedRequestText,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			// The entry points disable the Content-Type auto-detection of net/http.
+			handler := contenttype.DisableAutoDetection(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				ErrorHandler(rw, req, test.err)
+			}))
+
+			srv := httptest.NewServer(handler)
+			t.Cleanup(srv.Close)
+
+			res, err := srv.Client().Get(srv.URL)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = res.Body.Close() })
+
+			body, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+
+			assert.Equal(t, test.expectedStatus, res.StatusCode)
+			assert.Equal(t, "text/plain; charset=utf-8", res.Header.Get("Content-Type"))
+			assert.Equal(t, test.expectedBody, string(body))
 		})
 	}
 }
