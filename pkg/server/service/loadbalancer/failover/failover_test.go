@@ -483,3 +483,40 @@ func TestFailoverInvalidStatusCodeRange(t *testing.T) {
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "strconv")
 }
+
+func TestFailoverConcurrentStatusUpdates(t *testing.T) {
+	f, err := New(t.Context(), &dynamic.Failover{
+		HealthCheck: &dynamic.HealthCheck{},
+	})
+	require.NoError(t, err)
+
+	f.SetHandler(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+	}))
+	f.SetFallbackHandler(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+	}))
+
+	var lastUp bool
+	require.NoError(t, f.RegisterStatusUpdater(func(up bool) {
+		lastUp = up
+	}))
+
+	done := make(chan struct{})
+	ctx := t.Context()
+	go func() {
+		defer close(done)
+		for i := 0; i < 500; i++ {
+			f.SetFallbackHandlerStatus(ctx, i%2 == 0)
+		}
+	}()
+	for i := 0; i < 500; i++ {
+		f.SetHandlerStatus(ctx, i%2 == 0)
+	}
+	<-done
+
+	f.statusMu.RLock()
+	finalUp := f.handlerStatus || f.fallbackStatus
+	f.statusMu.RUnlock()
+	assert.Equal(t, finalUp, lastUp)
+}
