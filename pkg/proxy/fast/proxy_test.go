@@ -166,7 +166,7 @@ func TestProxyFromEnvironment(t *testing.T) {
 				require.True(t, ok)
 
 				rw.WriteHeader(http.StatusOK)
-				connHj, _, err := hj.Hijack()
+				connHj, bufHj, err := hj.Hijack()
 				require.NoError(t, err)
 
 				defer func() {
@@ -180,7 +180,8 @@ func TestProxyFromEnvironment(t *testing.T) {
 					errCh <- err
 				}()
 				go func() {
-					_, err = io.Copy(conn, connHj)
+					// The server may already have buffered the first bytes sent by the client.
+					_, err = io.Copy(conn, bufHj)
 					errCh <- err
 				}()
 				<-errCh //nolint:errcheck // Waits for one of the copies to end, its error is not relevant.
