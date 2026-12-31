@@ -18,25 +18,25 @@ http:
     test-grpcweb:
       grpcWeb:
         allowOrigins:
-          - "*"
+          - "https://app.example.com"
 ```
 
 ```toml tab="Structured (TOML)"
 [http.middlewares]
   [http.middlewares.test-grpcweb.grpcWeb]
-    allowOrigins = ["*"]
+    allowOrigins = ["https://app.example.com"]
 ```
 
 ```yaml tab="Labels"
 labels:
-  - "traefik.http.middlewares.test-grpcweb.grpcweb.allowOrigins=*"
+  - "traefik.http.middlewares.test-grpcweb.grpcweb.allowOrigins=https://app.example.com"
 ```
 
 ```json tab="Tags"
 {
   //...
   "Tags" : [
-    "traefik.http.middlewares.test-grpcweb.grpcWeb.allowOrigins=*"
+    "traefik.http.middlewares.test-grpcweb.grpcWeb.allowOrigins=https://app.example.com"
   ]
 }
 ```
@@ -49,7 +49,7 @@ metadata:
 spec:
   grpcWeb:
     allowOrigins:
-      - "*"
+      - "https://app.example.com"
 ```
 
 ## Configuration Options
@@ -59,6 +59,17 @@ spec:
 | <a id="opt-allowOrigins" href="#opt-allowOrigins" title="#opt-allowOrigins">`allowOrigins`</a> | List of allowed origins. <br /> A wildcard origin `*` can also be configured to match all requests.<br /> More information [here](#alloworigins). | [] | No |
 
 ### allowOrigins
+
+The middleware answers the CORS preflight requests of the gRPC Web calls, and adds the CORS headers to the responses to these calls.
+An allowed origin is returned in the `Access-Control-Allow-Origin` header, always with `Access-Control-Allow-Credentials: true`.
+Any other origin gets none of these headers.
+
+!!! warning "Wildcard origin"
+
+    With the wildcard `*`, the middleware does not send `Access-Control-Allow-Origin: *`:
+    it returns the origin of each request, with `Access-Control-Allow-Credentials: true`.
+    Browsers then accept gRPC Web calls made with credentials (cookies or HTTP authentication) from every origin.
+    List the origins of the gRPC Web clients instead when the backend, or a middleware placed after `grpcWeb`, relies on cookies or HTTP authentication.
 
 More information including how to use the settings can be found at:
 
