@@ -20664,12 +20664,127 @@ func Test_loadHTTPAndGRPCRoutes_hostnameConflict(t *testing.T) {
 	}
 }
 
+func Test_loadHTTPAndGRPCRoutes_listenerSetSameSectionName(t *testing.T) {
+	for _, grpcFirst := range []bool{false, true} {
+		desc := "Gateway and ListenerSet sharing a section name on different ports both accept routes (HTTPRoute first)"
+		if grpcFirst {
+			desc = "Gateway and ListenerSet sharing a section name on different ports both accept routes (GRPCRoute first)"
+		}
+
+		t.Run(desc, func(t *testing.T) {
+			k8sObjects, gwObjects := readResources(t, []string{"services.yml", "mixed/with_listenerset_same_section_name.yml"})
+			if grpcFirst {
+				for _, obj := range gwObjects {
+					if grpcRoute, ok := obj.(*gatev1.GRPCRoute); ok {
+						grpcRoute.CreationTimestamp = metav1.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+					}
+				}
+			}
+
+			gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+			client := NewClient(&Provider{}, kubefake.NewClientset(k8sObjects...), gwClient)
+
+			eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+			require.NoError(t, err)
+			<-eventCh
+
+			p := Provider{
+				EntryPoints: map[string]Entrypoint{
+					"web":  {Address: ":9080"},
+					"grpc": {Address: ":9081"},
+				},
+				k8sClient: client,
+			}
+
+			_, statusReport, err := p.BuildConfiguration(t.Context())
+			require.NoError(t, err)
+
+			statusReport.Flush(t.Context(), client)
+
+			httpRoute, err := gwClient.GatewayV1().HTTPRoutes("default").Get(t.Context(), "http-app", metav1.GetOptions{})
+			require.NoError(t, err)
+			require.Len(t, httpRoute.Status.Parents, 1)
+			httpAccepted := findCondition(httpRoute.Status.Parents[0].Conditions, gatev1.RouteConditionAccepted)
+			require.NotNil(t, httpAccepted)
+			assert.Equal(t, metav1.ConditionTrue, httpAccepted.Status)
+			assert.Equal(t, string(gatev1.RouteReasonAccepted), httpAccepted.Reason)
+
+			grpcRoute, err := gwClient.GatewayV1().GRPCRoutes("default").Get(t.Context(), "grpc-app", metav1.GetOptions{})
+			require.NoError(t, err)
+			require.Len(t, grpcRoute.Status.Parents, 1)
+			grpcAccepted := findCondition(grpcRoute.Status.Parents[0].Conditions, gatev1.RouteConditionAccepted)
+			require.NotNil(t, grpcAccepted)
+			assert.Equal(t, metav1.ConditionTrue, grpcAccepted.Status)
+			assert.Equal(t, string(gatev1.RouteReasonAccepted), grpcAccepted.Reason)
+
+			gateway, err := gwClient.GatewayV1().Gateways("default").Get(t.Context(), "my-gateway", metav1.GetOptions{})
+			require.NoError(t, err)
+			require.Len(t, gateway.Status.Listeners, 1)
+			assert.Equal(t, int32(1), gateway.Status.Listeners[0].AttachedRoutes)
+
+			listenerSet, err := gwClient.GatewayV1().ListenerSets("default").Get(t.Context(), "grpc-ls", metav1.GetOptions{})
+			require.NoError(t, err)
+			require.Len(t, listenerSet.Status.Listeners, 1)
+			assert.Equal(t, int32(1), listenerSet.Status.Listeners[0].AttachedRoutes)
+		})
+	}
+
+	t.Run("HTTPRoute and GRPCRoute on the same ListenerSet listener still conflict", func(t *testing.T) {
+		k8sObjects, gwObjects := readResources(t, []string{"services.yml", "mixed/with_listenerset_hostname_conflict.yml"})
+
+		gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+		client := NewClient(&Provider{}, kubefake.NewClientset(k8sObjects...), gwClient)
+
+		eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+		require.NoError(t, err)
+		<-eventCh
+
+		p := Provider{
+			EntryPoints: map[string]Entrypoint{
+				"web":  {Address: ":9080"},
+				"grpc": {Address: ":9081"},
+			},
+			k8sClient: client,
+		}
+
+		_, statusReport, err := p.BuildConfiguration(t.Context())
+		require.NoError(t, err)
+
+		statusReport.Flush(t.Context(), client)
+
+		httpRoute, err := gwClient.GatewayV1().HTTPRoutes("default").Get(t.Context(), "http-ls-conflict", metav1.GetOptions{})
+		require.NoError(t, err)
+		require.Len(t, httpRoute.Status.Parents, 1)
+		httpAccepted := findCondition(httpRoute.Status.Parents[0].Conditions, gatev1.RouteConditionAccepted)
+		require.NotNil(t, httpAccepted)
+		assert.Equal(t, metav1.ConditionTrue, httpAccepted.Status)
+		assert.Equal(t, string(gatev1.RouteReasonAccepted), httpAccepted.Reason)
+
+		grpcRoute, err := gwClient.GatewayV1().GRPCRoutes("default").Get(t.Context(), "grpc-ls-conflict", metav1.GetOptions{})
+		require.NoError(t, err)
+		require.Len(t, grpcRoute.Status.Parents, 1)
+		grpcAccepted := findCondition(grpcRoute.Status.Parents[0].Conditions, gatev1.RouteConditionAccepted)
+		require.NotNil(t, grpcAccepted)
+		assert.Equal(t, metav1.ConditionFalse, grpcAccepted.Status)
+		assert.Equal(t, string(routeReasonHostnameConflict), grpcAccepted.Reason)
+
+		listenerSet, err := gwClient.GatewayV1().ListenerSets("default").Get(t.Context(), "shared-ls", metav1.GetOptions{})
+		require.NoError(t, err)
+		require.Len(t, listenerSet.Status.Listeners, 1)
+		assert.Equal(t, int32(1), listenerSet.Status.Listeners[0].AttachedRoutes)
+	})
+}
+
 func Test_attachedRoutes_conflicts(t *testing.T) {
+	gatewayOwner := listenerOwner{Kind: kindGateway, Namespace: "default", Name: "my-gateway"}
+	listenerSetOwner := listenerOwner{Kind: kindListenerSet, Namespace: "default", Name: "my-listenerset"}
+
 	testCases := []struct {
 		desc              string
 		attachedKind      string
 		attachedHostnames []gatev1.Hostname
 		attachedListener  listenerRef
+		listener          listenerRef
 		kind              string
 		hostnames         []gatev1.Hostname
 		expected          bool
@@ -20678,102 +20793,121 @@ func Test_attachedRoutes_conflicts(t *testing.T) {
 			desc:              "same kind",
 			attachedKind:      kindHTTPRoute,
 			attachedHostnames: []gatev1.Hostname{"foo.com"},
-			attachedListener: listenerRef{
-				GatewayNamespace: "default",
-				GatewayName:      "my-gateway",
-				SectionName:      "web",
-			},
-			kind:      kindHTTPRoute,
-			hostnames: []gatev1.Hostname{"foo.com"},
+			attachedListener:  listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			listener:          listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			kind:              kindHTTPRoute,
+			hostnames:         []gatev1.Hostname{"foo.com"},
 		},
 		{
 			desc:              "another listener",
 			attachedKind:      kindHTTPRoute,
 			attachedHostnames: []gatev1.Hostname{"foo.com"},
-			attachedListener: listenerRef{
-				GatewayNamespace: "default",
-				GatewayName:      "my-gateway",
-				SectionName:      "websecure",
+			attachedListener:  listenerRef{Owner: gatewayOwner, SectionName: "websecure"},
+			listener:          listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			kind:              kindGRPCRoute,
+			hostnames:         []gatev1.Hostname{"foo.com"},
+		},
+		{
+			desc:              "same section name on ListenerSet",
+			attachedKind:      kindHTTPRoute,
+			attachedHostnames: []gatev1.Hostname{"foo.com"},
+			attachedListener:  listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			listener:          listenerRef{Owner: listenerSetOwner, SectionName: "web"},
+			kind:              kindGRPCRoute,
+			hostnames:         []gatev1.Hostname{"foo.com"},
+		},
+		{
+			desc:              "same section name on ListenerSet with same resource name as Gateway",
+			attachedKind:      kindHTTPRoute,
+			attachedHostnames: []gatev1.Hostname{"foo.com"},
+			attachedListener:  listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			listener: listenerRef{
+				Owner:       listenerOwner{Kind: kindListenerSet, Namespace: "default", Name: "my-gateway"},
+				SectionName: "web",
 			},
 			kind:      kindGRPCRoute,
 			hostnames: []gatev1.Hostname{"foo.com"},
+		},
+		{
+			desc:              "same section name on another ListenerSet",
+			attachedKind:      kindHTTPRoute,
+			attachedHostnames: []gatev1.Hostname{"foo.com"},
+			attachedListener:  listenerRef{Owner: listenerSetOwner, SectionName: "web"},
+			listener: listenerRef{
+				Owner:       listenerOwner{Kind: kindListenerSet, Namespace: "default", Name: "other-listenerset"},
+				SectionName: "web",
+			},
+			kind:      kindGRPCRoute,
+			hostnames: []gatev1.Hostname{"foo.com"},
+		},
+		{
+			desc:              "same ListenerSet listener",
+			attachedKind:      kindHTTPRoute,
+			attachedHostnames: []gatev1.Hostname{"foo.com"},
+			attachedListener:  listenerRef{Owner: listenerSetOwner, SectionName: "web"},
+			listener:          listenerRef{Owner: listenerSetOwner, SectionName: "web"},
+			kind:              kindGRPCRoute,
+			hostnames:         []gatev1.Hostname{"foo.com"},
+			expected:          true,
 		},
 		{
 			desc:              "disjoint hostnames",
 			attachedKind:      kindHTTPRoute,
 			attachedHostnames: []gatev1.Hostname{"foo.com"},
-			attachedListener: listenerRef{
-				GatewayNamespace: "default",
-				GatewayName:      "my-gateway",
-				SectionName:      "web",
-			},
-			kind:      kindGRPCRoute,
-			hostnames: []gatev1.Hostname{"bar.com"},
+			attachedListener:  listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			listener:          listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			kind:              kindGRPCRoute,
+			hostnames:         []gatev1.Hostname{"bar.com"},
 		},
 		{
 			desc:              "same hostname",
 			attachedKind:      kindHTTPRoute,
 			attachedHostnames: []gatev1.Hostname{"foo.com"},
-			attachedListener: listenerRef{
-				GatewayNamespace: "default",
-				GatewayName:      "my-gateway",
-				SectionName:      "web",
-			},
-			kind:      kindGRPCRoute,
-			hostnames: []gatev1.Hostname{"bar.com", "foo.com"},
-			expected:  true,
+			attachedListener:  listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			listener:          listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			kind:              kindGRPCRoute,
+			hostnames:         []gatev1.Hostname{"bar.com", "foo.com"},
+			expected:          true,
 		},
 		{
 			desc:              "attached wildcard hostname",
 			attachedKind:      kindGRPCRoute,
 			attachedHostnames: []gatev1.Hostname{"*.foo.com"},
-			attachedListener: listenerRef{
-				GatewayNamespace: "default",
-				GatewayName:      "my-gateway",
-				SectionName:      "web",
-			},
-			kind:      kindHTTPRoute,
-			hostnames: []gatev1.Hostname{"bar.foo.com"},
-			expected:  true,
+			attachedListener:  listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			listener:          listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			kind:              kindHTTPRoute,
+			hostnames:         []gatev1.Hostname{"bar.foo.com"},
+			expected:          true,
 		},
 		{
 			desc:              "wildcard hostname",
 			attachedKind:      kindGRPCRoute,
 			attachedHostnames: []gatev1.Hostname{"bar.foo.com"},
-			attachedListener: listenerRef{
-				GatewayNamespace: "default",
-				GatewayName:      "my-gateway",
-				SectionName:      "web",
-			},
-			kind:      kindHTTPRoute,
-			hostnames: []gatev1.Hostname{"*.foo.com"},
-			expected:  true,
+			attachedListener:  listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			listener:          listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			kind:              kindHTTPRoute,
+			hostnames:         []gatev1.Hostname{"*.foo.com"},
+			expected:          true,
 		},
 		{
 			desc:              "attached without hostname",
 			attachedKind:      kindHTTPRoute,
 			attachedHostnames: nil,
-			attachedListener: listenerRef{
-				GatewayNamespace: "default",
-				GatewayName:      "my-gateway",
-				SectionName:      "web",
-			},
-			kind:      kindGRPCRoute,
-			hostnames: []gatev1.Hostname{"foo.com"},
-			expected:  true,
+			attachedListener:  listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			listener:          listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			kind:              kindGRPCRoute,
+			hostnames:         []gatev1.Hostname{"foo.com"},
+			expected:          true,
 		},
 		{
 			desc:              "without hostname",
 			attachedKind:      kindHTTPRoute,
 			attachedHostnames: []gatev1.Hostname{"foo.com"},
-			attachedListener: listenerRef{
-				GatewayNamespace: "default",
-				GatewayName:      "my-gateway",
-				SectionName:      "web",
-			},
-			kind:      kindGRPCRoute,
-			hostnames: nil,
-			expected:  true,
+			attachedListener:  listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			listener:          listenerRef{Owner: gatewayOwner, SectionName: "web"},
+			kind:              kindGRPCRoute,
+			hostnames:         nil,
+			expected:          true,
 		},
 	}
 
@@ -20782,8 +20916,7 @@ func Test_attachedRoutes_conflicts(t *testing.T) {
 			attached := make(attachedRoutes)
 			attached.Record(test.attachedListener, test.attachedKind, test.attachedHostnames)
 
-			listener := listenerRef{GatewayNamespace: "default", GatewayName: "my-gateway", SectionName: "web"}
-			assert.Equal(t, test.expected, attached.Conflicts(listener, test.kind, test.hostnames))
+			assert.Equal(t, test.expected, attached.Conflicts(test.listener, test.kind, test.hostnames))
 		})
 	}
 }
