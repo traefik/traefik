@@ -1,6 +1,7 @@
 package crd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/traefik/traefik/v3/pkg/provider/kubernetes/k8s"
 	"github.com/traefik/traefik/v3/pkg/tls"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 )
@@ -719,13 +721,7 @@ func (c configBuilder) loadServers(svc traefikv1alpha1.LoadBalancerSpec) ([]dyna
 
 	addresses := map[string]struct{}{}
 	for _, endpointSlice := range endpointSlices {
-		var port int32
-		for _, p := range endpointSlice.Ports {
-			if p.Name != nil && svcPort.Name == *p.Name {
-				port = ptr.Deref(p.Port, 0)
-				break
-			}
-		}
+		port := getHTTPEndpointPort(service, svcPort, endpointSlice)
 		if port == 0 {
 			continue
 		}
@@ -762,6 +758,37 @@ func (c configBuilder) loadServers(svc traefikv1alpha1.LoadBalancerSpec) ([]dyna
 	}
 
 	return servers, metadata, nil
+}
+
+func getHTTPEndpointPort(service *corev1.Service, svcPort *corev1.ServicePort, slice *discoveryv1.EndpointSlice) int32 {
+	for _, p := range slice.Ports {
+		if p.Name != nil && svcPort.Name == *p.Name {
+			return ptr.Deref(p.Port, 0)
+		}
+	}
+
+	// Manually managed endpoints for a selectorless headless Service may omit the sole port's name.
+	if service.Spec.ClusterIP != corev1.ClusterIPNone || len(service.Spec.Selector) != 0 ||
+		len(service.Spec.Ports) != 1 || len(slice.Ports) != 1 || svcPort.Name == "" || svcPort.TargetPort.Type != intstr.Int {
+		return 0
+	}
+
+	// Ignore slices left by the selector-based controller after a Service changed.
+	if slice.Labels[discoveryv1.LabelManagedBy] == "endpointslice-controller.k8s.io" {
+		return 0
+	}
+
+	p := slice.Ports[0]
+	if ptr.Deref(p.Name, "") != "" || p.Port == nil || *p.Port != cmp.Or(svcPort.TargetPort.IntVal, svcPort.Port) {
+		return 0
+	}
+
+	if cmp.Or(svcPort.Protocol, corev1.ProtocolTCP) != corev1.ProtocolTCP ||
+		ptr.Deref(p.Protocol, corev1.ProtocolTCP) != corev1.ProtocolTCP {
+		return 0
+	}
+
+	return *p.Port
 }
 
 // nameAndService returns the name that should be used for the svc service in the generated config.
