@@ -18,7 +18,7 @@ jobs:
     uses: ./.github/workflows/template-webui.yaml
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository != 'traefik/traefik' && vars.CI_RUNNER || 'ubuntu-latest' }}
 
     strategy:
       matrix:
