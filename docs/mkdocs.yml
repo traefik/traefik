@@ -83,6 +83,7 @@ nav:
   - 'Setup':
       - 'Kubernetes': 'setup/kubernetes.md'
       - 'Docker': 'setup/docker.md'
+      - 'Podman Quadlet': 'setup/podman.md'
       - 'Swarm': 'setup/swarm.md'
   - 'Expose':
       - 'Overview': 'expose/overview.md'
