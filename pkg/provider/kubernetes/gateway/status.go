@@ -21,6 +21,7 @@ type StatusReport struct {
 	tlsRoutes          map[ktypes.NamespacedName]gatev1.RouteStatus
 	backendTLSPolicies map[ktypes.NamespacedName]gatev1.PolicyStatus
 
+	clearedGateways  map[ktypes.NamespacedName]struct{}
 	gatewayListeners []gatewayWithListeners
 }
 
@@ -34,6 +35,7 @@ func newStatusReport() *StatusReport {
 		tcpRoutes:          map[ktypes.NamespacedName]gatev1.RouteStatus{},
 		tlsRoutes:          map[ktypes.NamespacedName]gatev1.RouteStatus{},
 		backendTLSPolicies: map[ktypes.NamespacedName]gatev1.PolicyStatus{},
+		clearedGateways:    map[ktypes.NamespacedName]struct{}{},
 	}
 }
 
@@ -41,6 +43,16 @@ func newStatusReport() *StatusReport {
 // routing configuration build to the Kubernetes API server.
 func (r *StatusReport) Flush(ctx context.Context, client *Client) {
 	logger := log.Ctx(ctx)
+
+	for name := range r.clearedGateways {
+		if err := client.ClearGatewayStatus(ctx, name); err != nil {
+			logger.Warn().Err(err).Str("gateway", name.Name).Str("namespace", name.Namespace).Msg("Unable to clear Gateway status")
+		}
+
+		if err := client.ClearBackendTLSPolicyAncestors(ctx, name); err != nil {
+			logger.Warn().Err(err).Str("gateway", name.Name).Str("namespace", name.Namespace).Msg("Unable to clear BackendTLSPolicy status")
+		}
+	}
 
 	for name, status := range r.gatewayClasses {
 		if err := client.UpdateGatewayClassStatus(ctx, name, status); err != nil {
@@ -101,6 +113,12 @@ func (r *StatusReport) RecordGatewayClassStatus(gatewayClassName string, status 
 
 func (r *StatusReport) RecordGatewayStatus(gateway ktypes.NamespacedName, status gatev1.GatewayStatus) {
 	r.gateways[gateway] = status
+}
+
+// RecordClearedGateway records that Traefik no longer manages the given Gateway and
+// must remove the status it owns from it.
+func (r *StatusReport) RecordClearedGateway(gateway ktypes.NamespacedName) {
+	r.clearedGateways[gateway] = struct{}{}
 }
 
 func (r *StatusReport) RecordListenerSetStatus(listenerSet ktypes.NamespacedName, status gatev1.ListenerSetStatus) {
