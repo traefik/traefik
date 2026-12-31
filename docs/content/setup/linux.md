@@ -108,7 +108,8 @@ WantedBy=multi-user.target
 ```
 
 The `AmbientCapabilities=CAP_NET_BIND_SERVICE` option lets the `traefik` user bind to port 80.
-If you enable ACME, configure `ReadWritePaths` in the service unit so the `traefik` user can write to the certificate storage file.
+If you enable ACME, make sure the `traefik` user can write to the certificate storage file, for example `/etc/traefik/acme.json`.
+If you add the hardening options from `contrib/systemd/traefik.service`, also set `ReadWritePaths` to that file.
 
 ## Start the Service
 
