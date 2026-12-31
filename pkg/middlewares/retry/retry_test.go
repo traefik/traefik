@@ -1,6 +1,7 @@
 package retry
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	proxyhttputil "github.com/traefik/traefik/v3/pkg/proxy/httputil"
 	"github.com/traefik/traefik/v3/pkg/testhelpers"
 )
 
@@ -274,6 +276,143 @@ func TestRetryOnStatusWhenProxyNotReached(t *testing.T) {
 	assert.Equal(t, http.StatusOK, recorder.Code)
 	assert.Equal(t, 2, callCount)
 	assert.Equal(t, 1, retryListener.timesCalled)
+}
+
+func TestRetryContextDone(t *testing.T) {
+	testCases := []struct {
+		desc           string
+		config         dynamic.Retry
+		deadline       bool
+		cancelInNext   bool
+		wantStatusCode int
+	}{
+		{
+			desc:           "canceled before the first attempt",
+			config:         dynamic.Retry{Attempts: 3},
+			wantStatusCode: proxyhttputil.StatusClientClosedRequest,
+		},
+		{
+			desc:           "canceled before the first attempt with back-off",
+			config:         dynamic.Retry{Attempts: 3, InitialInterval: ptypes.Duration(time.Hour)},
+			wantStatusCode: proxyhttputil.StatusClientClosedRequest,
+		},
+		{
+			desc:           "canceled during the first attempt",
+			config:         dynamic.Retry{Attempts: 3, InitialInterval: ptypes.Duration(time.Hour)},
+			cancelInNext:   true,
+			wantStatusCode: proxyhttputil.StatusClientClosedRequest,
+		},
+		{
+			desc:           "canceled with a retriable status code",
+			config:         dynamic.Retry{Attempts: 3, Status: []string{"499"}},
+			wantStatusCode: proxyhttputil.StatusClientClosedRequest,
+		},
+		{
+			desc:           "deadline exceeded",
+			config:         dynamic.Retry{Attempts: 3},
+			deadline:       true,
+			wantStatusCode: http.StatusGatewayTimeout,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var ctx context.Context
+			var cancel context.CancelFunc
+			if test.deadline {
+				ctx, cancel = context.WithDeadline(t.Context(), time.Now())
+			} else {
+				ctx, cancel = context.WithCancel(t.Context())
+			}
+			t.Cleanup(cancel)
+
+			if !test.cancelInNext {
+				cancel()
+			}
+
+			var callCount int
+			next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				callCount++
+
+				if test.cancelInNext {
+					cancel()
+				}
+
+				// Answers as the proxy does when the request context is done.
+				proxyhttputil.ErrorHandler(rw, req, req.Context().Err())
+			})
+
+			retryListener := &countingRetryListener{}
+			retry, err := New(t.Context(), WrapHandler(next), test.config, retryListener, "traefikTest")
+			require.NoError(t, err)
+
+			recorder := httptest.NewRecorder()
+			retry.ServeHTTP(recorder, testhelpers.MustNewRequest(http.MethodGet, "http://test", http.NoBody).WithContext(ctx))
+
+			assert.Equal(t, test.wantStatusCode, recorder.Code)
+			assert.Equal(t, 1, callCount)
+			assert.Equal(t, 0, retryListener.timesCalled)
+		})
+	}
+}
+
+func TestRetryContextCanceledDuringBackoff(t *testing.T) {
+	testCases := []struct {
+		desc            string
+		config          dynamic.Retry
+		writeStatusCode int
+		wantStatusCode  int
+	}{
+		{
+			desc:            "canceled after a retriable status code was suppressed",
+			config:          dynamic.Retry{Attempts: 3, InitialInterval: ptypes.Duration(time.Hour), Status: []string{"503"}},
+			writeStatusCode: http.StatusServiceUnavailable,
+			wantStatusCode:  http.StatusServiceUnavailable,
+		},
+		{
+			desc:           "canceled after the next handler returned without writing",
+			config:         dynamic.Retry{Attempts: 3, InitialInterval: ptypes.Duration(time.Hour)},
+			wantStatusCode: 499,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+
+			var callCount int
+			next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				callCount++
+
+				if test.writeStatusCode != 0 {
+					// The context is still live here, so this response is
+					// suppressed in favor of a retry.
+					rw.WriteHeader(test.writeStatusCode)
+				}
+
+				// Canceling now stops the back-off before another attempt
+				// can write a response.
+				cancel()
+			})
+
+			retryListener := &countingRetryListener{}
+			retry, err := New(t.Context(), WrapHandler(next), test.config, retryListener, "traefikTest")
+			require.NoError(t, err)
+
+			recorder := httptest.NewRecorder()
+			retry.ServeHTTP(recorder, testhelpers.MustNewRequest(http.MethodGet, "http://test", http.NoBody).WithContext(ctx))
+
+			assert.Equal(t, test.wantStatusCode, recorder.Code)
+			assert.Equal(t, http.StatusText(test.wantStatusCode)+"\n", recorder.Body.String())
+			assert.Equal(t, 1, callCount)
+			assert.Equal(t, 0, retryListener.timesCalled)
+		})
+	}
 }
 
 func TestRetryWithFlush(t *testing.T) {
