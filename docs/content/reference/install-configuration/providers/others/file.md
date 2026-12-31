@@ -5,9 +5,14 @@ description: "The file provider in Traefik Proxy lets you define the dynamic con
 
 # File
 
-The file provider lets you define the [install configuration](../overview.md) in a YAML or TOML file.
+The file provider lets you define the [routing configuration](../../../routing-configuration/dynamic-configuration-methods.md) in a YAML or TOML file.
 
 It supports providing configuration through a single configuration file or multiple separate files.
+
+!!! note "File Provider Configuration"
+
+    The `providers.file.filename`, `providers.file.directory`, and `providers.file.watch` options are part of the install configuration.
+    Routers, middlewares, and services belong in the routing configuration files referenced by `providers.file.filename` or `providers.file.directory`, not in the install configuration file.
 
 !!! info
 
