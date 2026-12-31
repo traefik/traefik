@@ -366,6 +366,10 @@ Below the fields displayed with the generic CLF format:
 
 ### JSON format fields
 
+The core fields listed in the table are available with the `json` format.
+Traefik also writes header fields when you enable them with [`accessLog.fields.headers`](#opt-accesslog-fields-headers-defaultMode).
+Header fields use the `request_`, `origin_`, or `downstream_` prefix followed by the canonical HTTP header name, such as `request_User-Agent`, `origin_Content-Type`, or `downstream_Server`.
+
 | Field                   | Description                                                                                                                                                                                                                                                                                                                                                                           |
 |-------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | <a id="opt-StartUTC" href="#opt-StartUTC" title="#opt-StartUTC">`StartUTC`</a> | The time at which request processing started.                                                                                                                                                                                                                                                                                                                                         |
