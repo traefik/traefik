@@ -26,6 +26,7 @@ func TestNewServiceHealthChecker_durations(t *testing.T) {
 		config      *dynamic.ServerHealthCheck
 		expInterval time.Duration
 		expTimeout  time.Duration
+		expError    string
 	}{
 		{
 			desc:        "default values",
@@ -34,10 +35,31 @@ func TestNewServiceHealthChecker_durations(t *testing.T) {
 			expTimeout:  time.Duration(dynamic.DefaultHealthCheckTimeout),
 		},
 		{
-			desc: "out of range values",
+			desc: "negative interval",
 			config: &dynamic.ServerHealthCheck{
 				Interval: ptypes.Duration(-time.Second),
-				Timeout:  ptypes.Duration(-time.Second),
+			},
+			expError: "health check interval must not be negative: -1s",
+		},
+		{
+			desc: "negative unhealthy interval",
+			config: &dynamic.ServerHealthCheck{
+				UnhealthyInterval: new(ptypes.Duration(-time.Second)),
+			},
+			expError: "health check unhealthy interval must not be negative: -1s",
+		},
+		{
+			desc: "negative timeout",
+			config: &dynamic.ServerHealthCheck{
+				Timeout: ptypes.Duration(-time.Second),
+			},
+			expError: "health check timeout must not be negative: -1s",
+		},
+		{
+			desc: "zero durations use defaults",
+			config: &dynamic.ServerHealthCheck{
+				Interval: ptypes.Duration(0),
+				Timeout:  ptypes.Duration(0),
 			},
 			expInterval: time.Duration(dynamic.DefaultHealthCheckInterval),
 			expTimeout:  time.Duration(dynamic.DefaultHealthCheckTimeout),
@@ -66,7 +88,14 @@ func TestNewServiceHealthChecker_durations(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			healthChecker := NewServiceHealthChecker(t.Context(), nil, test.config, nil, nil, http.DefaultTransport, nil, "")
+			healthChecker, err := NewServiceHealthChecker(t.Context(), nil, test.config, nil, nil, http.DefaultTransport, nil, "")
+			if test.expError != "" {
+				require.EqualError(t, err, test.expError)
+				assert.Nil(t, healthChecker)
+				return
+			}
+
+			require.NoError(t, err)
 			assert.Equal(t, test.expInterval, healthChecker.interval)
 			assert.Equal(t, test.expTimeout, healthChecker.timeout)
 		})
@@ -299,9 +328,10 @@ func TestServiceHealthChecker_checkHealthHTTP_NotFollowingRedirects(t *testing.T
 		Interval:        dynamic.DefaultHealthCheckInterval,
 		Timeout:         dynamic.DefaultHealthCheckTimeout,
 	}
-	healthChecker := NewServiceHealthChecker(ctx, nil, config, nil, nil, http.DefaultTransport, nil, "")
+	healthChecker, err := NewServiceHealthChecker(ctx, nil, config, nil, nil, http.DefaultTransport, nil, "")
+	require.NoError(t, err)
 
-	err := healthChecker.checkHealthHTTP(ctx, testhelpers.MustParseURL(server.URL))
+	err = healthChecker.checkHealthHTTP(ctx, testhelpers.MustParseURL(server.URL))
 	require.NoError(t, err)
 
 	assert.False(t, redirectServerCalled, "HTTP redirect must not be followed")
@@ -442,7 +472,8 @@ func TestServiceHealthChecker_Launch(t *testing.T) {
 
 			gauge := &testhelpers.CollectingGauge{}
 			serviceInfo := &runtime.ServiceInfo{}
-			hc := NewServiceHealthChecker(ctx, &MetricsMock{gauge}, config, lb, serviceInfo, http.DefaultTransport, map[string]*url.URL{"test": targetURL}, "foobar")
+			hc, err := NewServiceHealthChecker(ctx, &MetricsMock{gauge}, config, lb, serviceInfo, http.DefaultTransport, map[string]*url.URL{"test": targetURL}, "foobar")
+			require.NoError(t, err)
 
 			wg := sync.WaitGroup{}
 			wg.Go(func() {
@@ -508,7 +539,8 @@ func TestDifferentIntervals(t *testing.T) {
 
 	gauge := &testhelpers.CollectingGauge{}
 	serviceInfo := &runtime.ServiceInfo{}
-	hc := NewServiceHealthChecker(ctx, &MetricsMock{gauge}, config, lb, serviceInfo, http.DefaultTransport, map[string]*url.URL{"healthy": healthyURL, "unhealthy": unhealthyURL}, "foobar")
+	hc, err := NewServiceHealthChecker(ctx, &MetricsMock{gauge}, config, lb, serviceInfo, http.DefaultTransport, map[string]*url.URL{"healthy": healthyURL, "unhealthy": unhealthyURL}, "foobar")
+	require.NoError(t, err)
 
 	wg := sync.WaitGroup{}
 	wg.Go(func() {

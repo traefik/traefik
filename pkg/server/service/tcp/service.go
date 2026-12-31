@@ -108,13 +108,20 @@ func (m *Manager) BuildTCP(rootCtx context.Context, serviceName string) (tcp.Han
 		}
 
 		if conf.LoadBalancer.HealthCheck != nil {
-			m.healthCheckers[serviceName] = healthcheck.NewServiceTCPHealthChecker(
+			healthChecker, err := healthcheck.NewServiceTCPHealthChecker(
 				ctx,
 				conf.LoadBalancer.HealthCheck,
 				loadBalancer,
 				conf,
 				slices.Collect(maps.Values(uniqHealthCheckTargets)),
 				serviceQualifiedName)
+			if err != nil {
+				err = fmt.Errorf("creating health check: %w", err)
+				conf.AddError(err, true)
+				return nil, err
+			}
+
+			m.healthCheckers[serviceName] = healthChecker
 		}
 
 		return loadBalancer, nil

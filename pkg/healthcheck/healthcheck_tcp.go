@@ -37,11 +37,13 @@ type ServiceTCPHealthChecker struct {
 	serviceName string
 }
 
-func NewServiceTCPHealthChecker(ctx context.Context, config *dynamic.TCPServerHealthCheck, service StatusSetter, info *runtime.TCPServiceInfo, targets []TCPHealthCheckTarget, serviceName string) *ServiceTCPHealthChecker {
+func NewServiceTCPHealthChecker(ctx context.Context, config *dynamic.TCPServerHealthCheck, service StatusSetter, info *runtime.TCPServiceInfo, targets []TCPHealthCheckTarget, serviceName string) (*ServiceTCPHealthChecker, error) {
 	logger := log.Ctx(ctx)
 	interval := time.Duration(config.Interval)
-	if interval <= 0 {
-		logger.Error().Msg("Health check interval smaller than zero, default value will be used instead.")
+	if interval < 0 {
+		return nil, fmt.Errorf("health check interval must not be negative: %s", interval)
+	}
+	if interval == 0 {
 		interval = time.Duration(dynamic.DefaultHealthCheckInterval)
 	}
 
@@ -52,15 +54,19 @@ func NewServiceTCPHealthChecker(ctx context.Context, config *dynamic.TCPServerHe
 		unhealthyInterval = interval
 	} else {
 		unhealthyInterval = time.Duration(*config.UnhealthyInterval)
-		if unhealthyInterval <= 0 {
-			logger.Error().Msg("Health check unhealthy interval smaller than zero, default value will be used instead.")
+		if unhealthyInterval < 0 {
+			return nil, fmt.Errorf("health check unhealthy interval must not be negative: %s", unhealthyInterval)
+		}
+		if unhealthyInterval == 0 {
 			unhealthyInterval = time.Duration(dynamic.DefaultHealthCheckInterval)
 		}
 	}
 
 	timeout := time.Duration(config.Timeout)
-	if timeout <= 0 {
-		logger.Error().Msg("Health check timeout smaller than zero, default value will be used instead.")
+	if timeout < 0 {
+		return nil, fmt.Errorf("health check timeout must not be negative: %s", timeout)
+	}
+	if timeout == 0 {
 		timeout = time.Duration(dynamic.DefaultHealthCheckTimeout)
 	}
 
@@ -90,7 +96,7 @@ func NewServiceTCPHealthChecker(ctx context.Context, config *dynamic.TCPServerHe
 		healthyTargets:    healthyTargets,
 		unhealthyTargets:  unhealthyTargets,
 		serviceName:       serviceName,
-	}
+	}, nil
 }
 
 func (thc *ServiceTCPHealthChecker) Launch(ctx context.Context) {
