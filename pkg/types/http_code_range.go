@@ -1,6 +1,7 @@
 package types
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,9 @@ func NewHTTPCodeRanges(strBlocks []string) (HTTPCodeRanges, error) {
 		if len(codes) == 1 {
 			codes = append(codes, codes[0])
 		}
+		if len(codes) != 2 {
+			return nil, fmt.Errorf("invalid HTTP code range %q: expected a single code or a range in the form \"low-high\"", block)
+		}
 		lowCode, err := strconv.Atoi(codes[0])
 		if err != nil {
 			return nil, err
@@ -27,6 +31,9 @@ func NewHTTPCodeRanges(strBlocks []string) (HTTPCodeRanges, error) {
 		highCode, err := strconv.Atoi(codes[1])
 		if err != nil {
 			return nil, err
+		}
+		if lowCode > highCode {
+			return nil, fmt.Errorf("invalid HTTP code range %q: the low code %d is greater than the high code %d", block, lowCode, highCode)
 		}
 		blocks = append(blocks, [2]int{lowCode, highCode})
 	}
