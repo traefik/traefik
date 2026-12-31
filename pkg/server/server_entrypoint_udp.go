@@ -105,6 +105,10 @@ func NewUDPEntryPoint(config *static.EntryPoint, name string) (*UDPEntryPoint, e
 		if err != nil {
 			return nil, fmt.Errorf("error creating listener: %w", err)
 		}
+	} else {
+		// Socket activation ignores the configured address, so record the bound address
+		// (preserving the /udp protocol suffix) for consumers of static.EntryPoint.Address.
+		config.Address = listener.Addr().String() + "/udp"
 	}
 
 	return &UDPEntryPoint{listener: listener, switcher: &udp.HandlerSwitcher{}, transportConfiguration: config.Transport}, nil

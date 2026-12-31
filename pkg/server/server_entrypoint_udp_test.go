@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/config/static"
@@ -133,5 +134,69 @@ func requireEcho(t *testing.T, data string, conn io.ReadWriter, timeout time.Dur
 	case <-doneChan:
 	case <-time.Tick(timeout):
 		t.Fatalf("Timeout during echo for: %s", data)
+	}
+}
+
+func TestNewUDPEntryPointSocketActivationUpdatesAddress(t *testing.T) {
+	testCases := []struct {
+		desc            string
+		entryPointName  string
+		initialAddress  string
+		socketActivated bool
+	}{
+		{
+			desc:            "empty address with udp protocol suffix updated from socket activation conn",
+			entryPointName:  "dns",
+			initialAddress:  "/udp",
+			socketActivated: true,
+		},
+		{
+			desc:            "configured address overwritten by socket activation conn",
+			entryPointName:  "dns",
+			initialAddress:  ":9999/udp",
+			socketActivated: true,
+		},
+		{
+			desc:            "unmatched entrypoint falls back to configured address",
+			entryPointName:  "other",
+			initialAddress:  "127.0.0.1:0/udp",
+			socketActivated: false,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			saConn, err := net.ListenPacket("udp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = saConn.Close() })
+
+			origSocketActivation := socketActivation
+			t.Cleanup(func() { socketActivation = origSocketActivation })
+
+			socketActivation = &SocketActivation{
+				enabled: true,
+				conns: map[string]net.PacketConn{
+					"dns": saConn,
+				},
+			}
+
+			epConfig := &static.EntryPoint{Address: test.initialAddress}
+			epConfig.SetDefaults()
+
+			ep, err := NewUDPEntryPoint(epConfig, test.entryPointName)
+			require.NoError(t, err)
+			t.Cleanup(func() { ep.Shutdown(t.Context()) })
+
+			protocol, err := epConfig.GetProtocol()
+			require.NoError(t, err)
+			assert.Equal(t, "udp", protocol)
+
+			if test.socketActivated {
+				assert.Equal(t, saConn.LocalAddr().String()+"/udp", epConfig.Address)
+				assert.Equal(t, saConn.LocalAddr().String(), epConfig.GetAddress())
+			} else {
+				assert.Equal(t, test.initialAddress, epConfig.Address)
+			}
+		})
 	}
 }
