@@ -403,6 +403,7 @@ func (c *Client) ListBackendTLSPoliciesForService(namespace, serviceName string)
 			}
 
 			servicePolicies = append(servicePolicies, policy)
+			break
 		}
 	}
 
