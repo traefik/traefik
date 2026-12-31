@@ -227,6 +227,37 @@ func TestRetryShouldNotLooseHeadersOnWrite(t *testing.T) {
 	assert.Equal(t, "bar", headerValue)
 }
 
+func TestRetryShouldNotRetryWhenResponseArrivesBeforeWroteHeaders(t *testing.T) {
+	var calls int
+	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		calls++
+
+		trace := httptrace.ContextClientTrace(req.Context())
+		if trace != nil && trace.GotFirstResponseByte != nil {
+			trace.GotFirstResponseByte()
+		}
+
+		rw.WriteHeader(http.StatusNoContent)
+
+		if trace != nil && trace.WroteHeaders != nil {
+			trace.WroteHeaders()
+		}
+	})
+
+	retryListener := &countingRetryListener{}
+	retry, err := New(t.Context(), WrapHandler(next), dynamic.Retry{Attempts: 3}, retryListener, "traefikTest")
+	require.NoError(t, err)
+
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:3000/ok", strings.NewReader("foo"))
+
+	retry.ServeHTTP(recorder, req)
+
+	assert.Equal(t, http.StatusNoContent, recorder.Code)
+	assert.Equal(t, 1, calls)
+	assert.Equal(t, 0, retryListener.timesCalled)
+}
+
 func TestRetryShouldNotRetryWhenProxyNotReached(t *testing.T) {
 	// Simulates a middleware (e.g. BasicAuth) short-circuiting the chain with a 401
 	// before the request reaches the backend proxy: such a response is not a network
