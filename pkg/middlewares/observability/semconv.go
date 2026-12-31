@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/traefik/traefik/v3/pkg/middlewares"
 	"github.com/traefik/traefik/v3/pkg/middlewares/capture"
+	traefikobservability "github.com/traefik/traefik/v3/pkg/observability"
 	"github.com/traefik/traefik/v3/pkg/observability/logs"
 	"github.com/traefik/traefik/v3/pkg/observability/metrics"
 	"go.opentelemetry.io/otel/attribute"
@@ -71,11 +72,12 @@ func (e *semConvServerMetrics) ServeHTTP(rw http.ResponseWriter, req *http.Reque
 	}
 
 	// Additional optional attributes.
+	// The metrics are cumulative: an invalid UTF-8 value from the request would break every later export.
 	attrs = append(attrs, semconv.HTTPResponseStatusCode(capt.StatusCode()))
 	attrs = append(attrs, semconv.NetworkProtocolName(strings.ToLower(req.Proto)))
 	attrs = append(attrs, semconv.NetworkProtocolVersion(Proto(req.Proto)))
-	attrs = append(attrs, semconv.ServerAddress(req.Host))
+	attrs = append(attrs, semconv.ServerAddress(traefikobservability.ValidUTF8(req.Host)))
 
 	e.semConvMetricRegistry.HTTPServerRequestDuration().Record(req.Context(), end.Sub(start).Seconds(),
-		httpconv.RequestMethodAttr(req.Method), req.Header.Get("X-Forwarded-Proto"), attrs...)
+		httpconv.RequestMethodAttr(traefikobservability.ValidUTF8(req.Method)), traefikobservability.ValidUTF8(req.Header.Get("X-Forwarded-Proto")), attrs...)
 }
