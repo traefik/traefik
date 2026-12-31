@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -57,6 +58,43 @@ func TestWebSocketTCPClose(t *testing.T) {
 	var wsErr *gorillawebsocket.CloseError
 	require.ErrorAs(t, serverErr, &wsErr)
 	assert.Equal(t, 1006, wsErr.Code)
+}
+
+func TestWebSocketTLSClientClosedOnBackendClose(t *testing.T) {
+	upgrader := gorillawebsocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		c.Close()
+	}))
+	t.Cleanup(srv.Close)
+
+	transportManager := &transportManagerMock{
+		roundTrippers: map[string]http.RoundTripper{"fwd": http.DefaultTransport},
+	}
+	p, err := NewProxyBuilder(transportManager, nil).Build("fwd", testhelpers.MustParseURL(srv.URL), true, false, 0)
+	require.NoError(t, err)
+
+	proxy := httptest.NewTLSServer(p)
+	t.Cleanup(proxy.Close)
+
+	proxyAddr := proxy.Listener.Addr().String()
+	tcpConn, err := net.DialTimeout("tcp", proxyAddr, dialTimeout)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tcpConn.Close() })
+
+	config, err := websocket.NewConfig("wss://"+proxyAddr+"/ws", "https://"+proxyAddr)
+	require.NoError(t, err)
+	_, err = websocket.NewClient(config, tls.Client(tcpConn, &tls.Config{InsecureSkipVerify: true}))
+	require.NoError(t, err)
+
+	// A TLS close_notify alert alone does not tell most WebSocket clients that the backend is gone,
+	// the TCP connection itself has to be closed.
+	require.NoError(t, tcpConn.SetReadDeadline(time.Now().Add(2*time.Second)))
+	_, err = io.Copy(io.Discard, tcpConn)
+	require.NoError(t, err)
 }
 
 func TestWebSocketPingPong(t *testing.T) {
