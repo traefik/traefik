@@ -275,6 +275,7 @@ func Test_Directives(t *testing.T) {
 		path                       string
 		remoteAddr                 string
 		requestHeaders             map[string]string
+		upstreamResponseHeaders    map[string]string
 		expectedResponseHeaders    map[string]string
 		unexpectedResponseHeaders  []string
 		expectedRequestHeaders     map[string]string
@@ -314,6 +315,35 @@ func Test_Directives(t *testing.T) {
 				"X-Config": "config-value",
 			},
 			unexpectedResponseHeaders: []string{"X-Server"},
+		},
+		{
+			desc: "more_clear_headers does not remove the header set by add_header in the same snippet",
+			configurationSnippet: `
+more_clear_headers "Strict-Transport-Security";
+add_header Strict-Transport-Security "max-age=600";
+`,
+			upstreamResponseHeaders: map[string]string{"Strict-Transport-Security": "max-age=31536000"},
+			expectedResponseHeaders: map[string]string{
+				"Strict-Transport-Security": "max-age=600",
+			},
+		},
+		{
+			desc:                    "more_clear_headers in server snippet does not remove the header set by add_header in configuration snippet",
+			serverSnippet:           `more_clear_headers "Strict-Transport-Security";`,
+			configurationSnippet:    `add_header Strict-Transport-Security "max-age=600";`,
+			upstreamResponseHeaders: map[string]string{"Strict-Transport-Security": "max-age=31536000"},
+			expectedResponseHeaders: map[string]string{
+				"Strict-Transport-Security": "max-age=600",
+			},
+		},
+		{
+			desc:                    "more_clear_headers removes a backend header that add_header does not set",
+			configurationSnippet:    `more_clear_headers "X-Backend"; add_header X-Other "value";`,
+			upstreamResponseHeaders: map[string]string{"X-Backend": "backend-value"},
+			expectedResponseHeaders: map[string]string{
+				"X-Other": "value",
+			},
+			unexpectedResponseHeaders: []string{"X-Backend"},
 		},
 		{
 			desc:                    "more_set_headers server snippet sets header",
@@ -1821,6 +1851,9 @@ if ($http_x_block_auth = "yes") {
 				capturedQuery = r.URL.RawQuery
 				for header := range test.expectedRequestHeaders {
 					capturedRequestHeaders[header] = r.Header.Get(header)
+				}
+				for k, v := range test.upstreamResponseHeaders {
+					w.Header().Set(k, v)
 				}
 				w.WriteHeader(http.StatusOK)
 			})
