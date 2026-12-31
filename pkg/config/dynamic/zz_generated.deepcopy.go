@@ -399,8 +399,12 @@ func (in *ErrorPage) DeepCopyInto(out *ErrorPage) {
 	}
 	if in.ErrorRequestHeaders != nil {
 		in, out := &in.ErrorRequestHeaders, &out.ErrorRequestHeaders
-		*out = make([]string, len(*in))
-		copy(*out, *in)
+		*out = new([]string)
+		if **in != nil {
+			in, out := *in, *out
+			*out = make([]string, len(*in))
+			copy(*out, *in)
+		}
 	}
 	if in.NginxHeaders != nil {
 		in, out := &in.NginxHeaders, &out.NginxHeaders

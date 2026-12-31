@@ -1,0 +1,18 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: errorpage
+  namespace: default
+
+spec:
+  errors:
+    status:
+    - "404"
+    - "500"
+    statusRewrites:
+      404: 200
+    query: query
+    errorRequestHeaders: []
+    service:
+      name: whoami
+      port: 80

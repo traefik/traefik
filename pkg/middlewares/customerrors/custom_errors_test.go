@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/traefik/paerser/file"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/testhelpers"
 )
@@ -175,7 +176,7 @@ func TestHandler(t *testing.T) {
 		},
 		{
 			desc:      "forward only allowlisted headers",
-			errorPage: &dynamic.ErrorPage{Service: "error", Query: "/test", Status: []string{"503"}, ErrorRequestHeaders: []string{"X-Request-Id"}},
+			errorPage: &dynamic.ErrorPage{Service: "error", Query: "/test", Status: []string{"503"}, ErrorRequestHeaders: &[]string{"X-Request-Id"}},
 			requestHeaders: map[string]string{
 				"X-Request-Id":  "trace-abc",
 				"Authorization": "Bearer secret",
@@ -193,7 +194,7 @@ func TestHandler(t *testing.T) {
 		},
 		{
 			desc:      "forward no headers",
-			errorPage: &dynamic.ErrorPage{Service: "error", Query: "/test", Status: []string{"503"}, ErrorRequestHeaders: []string{}},
+			errorPage: &dynamic.ErrorPage{Service: "error", Query: "/test", Status: []string{"503"}, ErrorRequestHeaders: &[]string{}},
 			requestHeaders: map[string]string{
 				"X-Request-Id":  "trace-abc",
 				"Authorization": "Bearer secret",
@@ -320,6 +321,139 @@ func TestHandler(t *testing.T) {
 			errorPageHandler.ServeHTTP(recorder, req)
 
 			test.validate(t, recorder)
+		})
+	}
+}
+
+func TestHandler_errorRequestHeadersFromFile(t *testing.T) {
+	testCases := []struct {
+		desc      string
+		extension string
+		content   string
+		expected  http.Header
+	}{
+		{
+			desc:      "YAML not set",
+			extension: ".yaml",
+			content: `
+http:
+  middlewares:
+    test:
+      errors:
+        status: ["503"]
+        service: error
+        query: /test
+`,
+			expected: http.Header{"X-Request-Id": {"trace-abc"}, "Authorization": {"Bearer secret"}},
+		},
+		{
+			desc:      "YAML empty list",
+			extension: ".yaml",
+			content: `
+http:
+  middlewares:
+    test:
+      errors:
+        status: ["503"]
+        service: error
+        query: /test
+        errorRequestHeaders: []
+`,
+			expected: http.Header{},
+		},
+		{
+			desc:      "YAML list",
+			extension: ".yaml",
+			content: `
+http:
+  middlewares:
+    test:
+      errors:
+        status: ["503"]
+        service: error
+        query: /test
+        errorRequestHeaders: [X-Request-Id]
+`,
+			expected: http.Header{"X-Request-Id": {"trace-abc"}},
+		},
+		{
+			desc:      "TOML not set",
+			extension: ".toml",
+			content: `
+[http.middlewares.test.errors]
+  status = ["503"]
+  service = "error"
+  query = "/test"
+`,
+			expected: http.Header{"X-Request-Id": {"trace-abc"}, "Authorization": {"Bearer secret"}},
+		},
+		{
+			desc:      "TOML empty list",
+			extension: ".toml",
+			content: `
+[http.middlewares.test.errors]
+  status = ["503"]
+  service = "error"
+  query = "/test"
+  errorRequestHeaders = []
+`,
+			expected: http.Header{},
+		},
+		{
+			desc:      "TOML list",
+			extension: ".toml",
+			content: `
+[http.middlewares.test.errors]
+  status = ["503"]
+  service = "error"
+  query = "/test"
+  errorRequestHeaders = ["X-Request-Id"]
+`,
+			expected: http.Header{"X-Request-Id": {"trace-abc"}},
+		},
+		{
+			// The HTTP provider decodes its JSON payload as YAML.
+			desc:      "JSON empty list",
+			extension: ".yaml",
+			content:   `{"http":{"middlewares":{"test":{"errors":{"status":["503"],"service":"error","query":"/test","errorRequestHeaders":[]}}}}}`,
+			expected:  http.Header{},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			configuration := &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{
+					Middlewares: make(map[string]*dynamic.Middleware),
+				},
+			}
+			err := file.DecodeContent(test.content, test.extension, configuration)
+			require.NoError(t, err)
+
+			require.Contains(t, configuration.HTTP.Middlewares, "test")
+			require.NotNil(t, configuration.HTTP.Middlewares["test"].Errors)
+
+			var got http.Header
+			serviceBuilderMock := &mockServiceBuilder{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r.Header.Clone()
+			})}
+
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			})
+
+			handler, err := New(t.Context(), next, *configuration.HTTP.Middlewares["test"].Errors, serviceBuilderMock, "test")
+			require.NoError(t, err)
+
+			req := testhelpers.MustNewRequest(http.MethodGet, "http://localhost/test", nil)
+			req.Header.Set("X-Request-Id", "trace-abc")
+			req.Header.Set("Authorization", "Bearer secret")
+
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.Equal(t, test.expected, got)
 		})
 	}
 }
