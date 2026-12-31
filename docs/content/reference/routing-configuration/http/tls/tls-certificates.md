@@ -131,7 +131,17 @@ tls:
       keyFile  = "path/to/cert.key"
 ```
 
-If no `defaultCertificate` is provided, Traefik will use the generated one.
+If no `defaultCertificate` is provided, Traefik uses a generated self-signed certificate.
+
+Traefik generates this certificate each time it builds the routing configuration.
+The certificate is valid for 365 days from its generation and is not automatically renewed while the routing configuration remains unchanged.
+Restarting Traefik or applying a routing configuration change generates a new self-signed certificate.
+
+!!! warning "Generated Certificate Usage"
+
+    The generated self-signed certificate is intended for testing purposes.
+    Do not use it in production.
+    Configure a `defaultCertificate` from a trusted certificate authority or an [ACME default certificate](#acme-default-certificate) instead.
 
 ### ACME Default Certificate
 
