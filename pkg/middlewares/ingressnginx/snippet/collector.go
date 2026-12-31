@@ -388,7 +388,7 @@ func createAddHeaderCollectable(d config.IDirective) (CollectableAction, error) 
 		return nil, errors.New("add_header directive must have at least 2 parameters (header and value)")
 	}
 
-	key := params[0].String()
+	key := trimQuote(params[0].String())
 	val := trimQuote(params[1].String())
 
 	// Check for the "always" flag (third parameter).
