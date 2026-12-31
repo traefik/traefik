@@ -84,6 +84,7 @@ nav:
       - 'Kubernetes': 'setup/kubernetes.md'
       - 'Docker': 'setup/docker.md'
       - 'Swarm': 'setup/swarm.md'
+      - 'Linux Service': 'setup/linux.md'
   - 'Expose':
       - 'Overview': 'expose/overview.md'
       - 'Kubernetes':

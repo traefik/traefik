@@ -67,6 +67,10 @@ You can override this using the `configFile` argument.
 traefik --configFile=foo/bar/myconfigfile.yml
 ```
 
+This file is the install configuration.
+Do not put routing configuration sections such as `http.routers`, `http.services`, `http.middlewares`, `tcp`, or `udp` in this file.
+To configure routing from files, enable the [file provider](../reference/install-configuration/providers/others/file.md) in the install configuration and put those sections in the files referenced by `providers.file.filename` or `providers.file.directory`.
+
 ### Arguments
 
 To get the list of all available arguments:
