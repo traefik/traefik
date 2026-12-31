@@ -232,7 +232,7 @@ and the message should help in figuring out the mistake(s) in the configuration,
 When using the file provider,
 one way to check if the dynamic configuration is well-formed is to validate it with the [JSON Schema of the dynamic configuration](https://www.schemastore.org/traefik-v2-file-provider.json).
 
-## Where Are Configuration Errors Reported?
+## Troubleshoot Configuration Errors
 
 Traefik reports configuration errors in the [logs](../observe/logs-and-access-logs.md) and, for some errors, on the corresponding resource in the Dashboard.
 Where an error appears depends on when Traefik detects it:
@@ -243,7 +243,7 @@ Where an error appears depends on when Traefik detects it:
 - **Resource errors**, detected while building a router, service, or middleware from recognized options, are reported in the logs.
   When Traefik can associate the error with a resource, the resource appears in the Dashboard with an error status.
 
-Some errors, such as a reference to a missing certificate resolver, are reported only in the logs.
+Some errors are reported only in the logs and not on the resource in the Dashboard.
 Check the Traefik logs when a resource is missing or does not behave as expected.
 
 ## Why does Let's Encrypt wildcard certificate renewal/generation with DNS challenge fail?
