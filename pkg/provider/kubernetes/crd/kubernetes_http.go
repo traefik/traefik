@@ -978,13 +978,19 @@ func getTLSHTTP(ctx context.Context, ingressRoute *traefikv1alpha1.IngressRoute,
 	}
 
 	configKey := ingressRoute.Namespace + "/" + ingressRoute.Spec.TLS.SecretName
-	if _, tlsExists := tlsConfigs[configKey]; !tlsExists {
-		tlsConf, err := getTLS(k8sClient, ingressRoute.Spec.TLS.SecretName, ingressRoute.Namespace)
+	tlsConf, tlsExists := tlsConfigs[configKey]
+	if !tlsExists {
+		var err error
+		tlsConf, err = getTLS(k8sClient, ingressRoute.Spec.TLS.SecretName, ingressRoute.Namespace)
 		if err != nil {
 			return err
 		}
 
 		tlsConfigs[configKey] = tlsConf
+	}
+
+	if len(tlsConf.Stores) > 0 {
+		addTLSStore(tlsConf, tls.DefaultTLSStoreName)
 	}
 
 	return nil
