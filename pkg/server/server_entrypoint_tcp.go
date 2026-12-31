@@ -984,6 +984,8 @@ var unreservedCharacters = map[string]rune{
 // normalizePath removes from the RawPath unreserved percent-encoded characters as they are equivalent to their non-encoded
 // form according to https://datatracker.ietf.org/doc/html/rfc3986#section-2.3 and capitalizes percent-encoded characters
 // according to https://datatracker.ietf.org/doc/html/rfc3986#section-6.2.2.1.
+// It also percent-encodes the characters not allowed in a path, as URL.EscapedPath ignores a RawPath containing one of them,
+// and falls back on the encoded form of the Path, in which the percent-encoded reserved characters (e.g. %2F) are decoded.
 func normalizePath(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		rawPath := req.URL.RawPath
@@ -999,7 +1001,11 @@ func normalizePath(h http.Handler) http.Handler {
 		var normalizedRawPathBuilder strings.Builder
 		for i := 0; i < len(rawPath); i++ {
 			if rawPath[i] != '%' {
-				normalizedRawPathBuilder.WriteString(string(rawPath[i]))
+				if isPathCharacter(rawPath[i]) {
+					normalizedRawPathBuilder.WriteByte(rawPath[i])
+				} else {
+					fmt.Fprintf(&normalizedRawPathBuilder, "%%%02X", rawPath[i])
+				}
 				continue
 			}
 
@@ -1040,6 +1046,14 @@ func normalizePath(h http.Handler) http.Handler {
 
 		h.ServeHTTP(rw, r2)
 	})
+}
+
+// isPathCharacter reports whether the character is allowed in a path without being percent-encoded,
+// according to https://datatracker.ietf.org/doc/html/rfc3986#section-3.3.
+// The square brackets are not allowed by the RFC, but have to be accepted to be aligned with URL.EscapedPath.
+func isPathCharacter(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' ||
+		strings.IndexByte("-._~!$&'()*+,;=:@/[]", c) != -1
 }
 
 // reservedCharacters contains the mapping of the percent-encoded form to the ASCII form
