@@ -7,6 +7,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/provider/kubernetes/k8s"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 	gatev1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
@@ -410,6 +414,332 @@ func Test_loadRequestMirror(t *testing.T) {
 				Metadata: k8s.NewMetadata(filterSource),
 			}
 			assert.Equal(t, expected, middleware)
+		})
+	}
+}
+
+func Test_mergeHTTPConfiguration(t *testing.T) {
+	t.Parallel()
+
+	// Backing slice with spare capacity ensures merging does not mutate the caller's slice.
+	originalParents := make([]string, 2, 4)
+	originalParents[0] = "parent-a"
+	originalParents[1] = "parent-c"
+
+	listenerSourceA := dynamic.KubernetesRef{Group: groupGateway, Version: "v1", Kind: kindGateway, Namespace: "traefik", Name: "my-gateway", Path: "/spec/listeners/0"}
+	listenerSourceB := dynamic.KubernetesRef{Group: groupGateway, Version: "v1", Kind: kindGateway, Namespace: "traefik", Name: "my-gateway", Path: "/spec/listeners/1"}
+	routeParentRef := dynamic.KubernetesRef{Group: groupGateway, Version: "v1", Kind: kindHTTPRoute, Namespace: "app", Name: "app", Path: "/spec/parentRefs/0"}
+
+	to := &dynamic.Configuration{
+		HTTP: &dynamic.HTTPConfiguration{
+			Routers: map[string]*dynamic.Router{
+				"shared-router": {
+					Rule:       `Host("app.sub.example.com") && PathPrefix("/")`,
+					Service:    "shared-router-wrr",
+					ParentRefs: originalParents,
+					Metadata:   k8s.NewMetadata(routeParentRef, listenerSourceA),
+				},
+			},
+			Middlewares:       map[string]*dynamic.Middleware{},
+			Services:          map[string]*dynamic.Service{},
+			ServersTransports: map[string]*dynamic.ServersTransport{},
+		},
+	}
+
+	from := &dynamic.Configuration{
+		HTTP: &dynamic.HTTPConfiguration{
+			Routers: map[string]*dynamic.Router{
+				"shared-router": {
+					Rule:       `Host("app.sub.example.com") && PathPrefix("/")`,
+					Service:    "shared-router-wrr",
+					ParentRefs: []string{"parent-c", "parent-b"},
+					Metadata:   k8s.NewMetadata(routeParentRef, listenerSourceB),
+				},
+				"other-router": {
+					Rule:       `Host("other.example.com")`,
+					Service:    "other-router-wrr",
+					ParentRefs: []string{"parent-b"},
+				},
+			},
+			Middlewares:       map[string]*dynamic.Middleware{},
+			Services:          map[string]*dynamic.Service{},
+			ServersTransports: map[string]*dynamic.ServersTransport{},
+		},
+	}
+
+	mergeHTTPConfiguration(from, to)
+
+	sharedRouter := to.HTTP.Routers["shared-router"]
+	require.NotNil(t, sharedRouter)
+	assert.Equal(t, []string{"parent-a", "parent-c", "parent-b"}, sharedRouter.ParentRefs)
+	assert.Equal(t, []string{"parent-a", "parent-c", ""}, originalParents[:3])
+	assert.Equal(t, dynamic.KubernetesSources{listenerSourceA, listenerSourceB, routeParentRef}, sharedRouter.Metadata.Kubernetes.Sources)
+	assert.Contains(t, to.HTTP.Routers, "other-router")
+}
+
+func TestLoadHTTPRoutes_overlappingListeners(t *testing.T) {
+	makeListener := func(name, hostname string) gatev1.Listener {
+		return gatev1.Listener{
+			Name:     gatev1.SectionName(name),
+			Hostname: new(gatev1.Hostname(hostname)),
+			Port:     8443,
+			Protocol: gatev1.HTTPSProtocolType,
+			AllowedRoutes: &gatev1.AllowedRoutes{
+				Namespaces: &gatev1.RouteNamespaces{
+					From: new(gatev1.NamespacesFromAll),
+				},
+			},
+			TLS: &gatev1.ListenerTLSConfig{
+				Mode: new(gatev1.TLSModeTerminate),
+				CertificateRefs: []gatev1.SecretObjectReference{
+					{
+						Group: new(gatev1.Group("")),
+						Kind:  new(gatev1.Kind(kindSecret)),
+						Name:  "tls-secret",
+					},
+				},
+			},
+		}
+	}
+
+	testCases := []struct {
+		desc                string
+		listeners           []gatev1.Listener
+		listenerSet         *gatev1.ListenerSet
+		parentRefs          []gatev1.ParentReference
+		expectedParentRefs  []string
+		expectedListenerRef []dynamic.KubernetesRef
+	}{
+		{
+			desc: "more specific wildcard listener declared first",
+			listeners: []gatev1.Listener{
+				makeListener("wildcard-sub-example-com", "*.sub.example.com"),
+				makeListener("wildcard-example-com", "*.example.com"),
+			},
+			parentRefs: []gatev1.ParentReference{
+				{
+					Namespace: new(gatev1.Namespace("traefik")),
+					Name:      "my-gateway",
+				},
+			},
+			expectedParentRefs: []string{
+				makeListenerRouterName(uniqListener{epName: "websecure", protocol: gatev1.HTTPSProtocolType}, "*.sub.example.com"),
+				makeListenerRouterName(uniqListener{epName: "websecure", protocol: gatev1.HTTPSProtocolType}, "*.example.com"),
+			},
+			expectedListenerRef: []dynamic.KubernetesRef{
+				{Group: groupGateway, Version: "v1", Kind: kindGateway, Namespace: "traefik", Name: "my-gateway", Path: "/spec/listeners/0"},
+				{Group: groupGateway, Version: "v1", Kind: kindGateway, Namespace: "traefik", Name: "my-gateway", Path: "/spec/listeners/1"},
+			},
+		},
+		{
+			desc: "less specific wildcard listener declared first",
+			listeners: []gatev1.Listener{
+				makeListener("wildcard-example-com", "*.example.com"),
+				makeListener("wildcard-sub-example-com", "*.sub.example.com"),
+			},
+			parentRefs: []gatev1.ParentReference{
+				{
+					Namespace: new(gatev1.Namespace("traefik")),
+					Name:      "my-gateway",
+				},
+			},
+			expectedParentRefs: []string{
+				makeListenerRouterName(uniqListener{epName: "websecure", protocol: gatev1.HTTPSProtocolType}, "*.example.com"),
+				makeListenerRouterName(uniqListener{epName: "websecure", protocol: gatev1.HTTPSProtocolType}, "*.sub.example.com"),
+			},
+			expectedListenerRef: []dynamic.KubernetesRef{
+				{Group: groupGateway, Version: "v1", Kind: kindGateway, Namespace: "traefik", Name: "my-gateway", Path: "/spec/listeners/0"},
+				{Group: groupGateway, Version: "v1", Kind: kindGateway, Namespace: "traefik", Name: "my-gateway", Path: "/spec/listeners/1"},
+			},
+		},
+		{
+			desc: "Gateway and ListenerSet overlapping listeners with same sectionName",
+			listeners: []gatev1.Listener{
+				makeListener("wildcard", "*.sub.example.com"),
+			},
+			listenerSet: &gatev1.ListenerSet{
+				TypeMeta: metav1.TypeMeta{
+					APIVersion: gatev1.GroupVersion.String(),
+					Kind:       kindListenerSet,
+				},
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "my-listenerset",
+					Namespace: "traefik",
+				},
+				Spec: gatev1.ListenerSetSpec{
+					ParentRef: gatev1.ParentGatewayReference{
+						Name: "my-gateway",
+					},
+					Listeners: []gatev1.ListenerEntry{
+						gatev1.ListenerEntry(makeListener("wildcard", "*.example.com")),
+					},
+				},
+			},
+			parentRefs: []gatev1.ParentReference{
+				{
+					Namespace: new(gatev1.Namespace("traefik")),
+					Name:      "my-gateway",
+				},
+				{
+					Kind:      new(gatev1.Kind(kindListenerSet)),
+					Namespace: new(gatev1.Namespace("traefik")),
+					Name:      "my-listenerset",
+				},
+			},
+			expectedParentRefs: []string{
+				makeListenerRouterName(uniqListener{epName: "websecure", protocol: gatev1.HTTPSProtocolType}, "*.sub.example.com"),
+				makeListenerRouterName(uniqListener{epName: "websecure", protocol: gatev1.HTTPSProtocolType}, "*.example.com"),
+			},
+			expectedListenerRef: []dynamic.KubernetesRef{
+				{Group: groupGateway, Version: "v1", Kind: kindGateway, Namespace: "traefik", Name: "my-gateway", Path: "/spec/listeners/0"},
+				{Group: groupGateway, Version: "v1", Kind: kindListenerSet, Namespace: "traefik", Name: "my-listenerset", Path: "/spec/listeners/0"},
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			gwClass := &gatev1.GatewayClass{
+				TypeMeta: metav1.TypeMeta{
+					APIVersion: gatev1.GroupVersion.String(),
+					Kind:       "GatewayClass",
+				},
+				ObjectMeta: metav1.ObjectMeta{Name: "traefik"},
+				Spec:       gatev1.GatewayClassSpec{ControllerName: controllerName},
+			}
+
+			gw := &gatev1.Gateway{
+				TypeMeta: metav1.TypeMeta{
+					APIVersion: gatev1.GroupVersion.String(),
+					Kind:       kindGateway,
+				},
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "my-gateway",
+					Namespace: "traefik",
+				},
+				Spec: gatev1.GatewaySpec{
+					GatewayClassName: "traefik",
+					AllowedListeners: &gatev1.AllowedListeners{
+						Namespaces: &gatev1.ListenerNamespaces{
+							From: new(gatev1.NamespacesFromSame),
+						},
+					},
+					Listeners: test.listeners,
+				},
+			}
+
+			route := &gatev1.HTTPRoute{
+				TypeMeta: metav1.TypeMeta{
+					APIVersion: gatev1.GroupVersion.String(),
+					Kind:       kindHTTPRoute,
+				},
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "app",
+					Namespace: "app",
+				},
+				Spec: gatev1.HTTPRouteSpec{
+					CommonRouteSpec: gatev1.CommonRouteSpec{
+						ParentRefs: test.parentRefs,
+					},
+					Hostnames: []gatev1.Hostname{"app.sub.example.com"},
+					Rules: []gatev1.HTTPRouteRule{
+						{
+							Matches: []gatev1.HTTPRouteMatch{
+								{
+									Path: &gatev1.HTTPPathMatch{
+										Type:  new(gatev1.PathMatchPathPrefix),
+										Value: new("/"),
+									},
+								},
+							},
+							BackendRefs: []gatev1.HTTPBackendRef{
+								{
+									BackendRef: gatev1.BackendRef{
+										BackendObjectReference: gatev1.BackendObjectReference{
+											Name: "app",
+											Port: new(gatev1.PortNumber(80)),
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			}
+
+			k8sObjects := []runtime.Object{
+				&corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "tls-secret",
+						Namespace: "traefik",
+					},
+					Data: map[string][]byte{
+						"tls.crt": []byte(listenerCert),
+						"tls.key": []byte(listenerKey),
+					},
+				},
+				&corev1.Service{
+					TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: kindService},
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "app",
+						Namespace: "app",
+					},
+					Spec: corev1.ServiceSpec{
+						ClusterIP: "10.0.0.1",
+						Ports: []corev1.ServicePort{
+							{Name: "http", Port: 80, Protocol: corev1.ProtocolTCP},
+						},
+					},
+				},
+			}
+
+			gwObjects := []runtime.Object{gwClass, gw, route}
+			if test.listenerSet != nil {
+				gwObjects = append(gwObjects, test.listenerSet)
+			}
+
+			gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+			client := NewClient(&Provider{}, kubefake.NewClientset(k8sObjects...), gwClient)
+
+			eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+			require.NoError(t, err)
+			<-eventCh
+
+			p := Provider{
+				EntryPoints:       map[string]Entrypoint{"websecure": {Address: ":8443"}},
+				NativeLBByDefault: true,
+				k8sClient:         client,
+			}
+
+			conf, _, err := p.BuildConfiguration(t.Context())
+			require.NoError(t, err)
+
+			uniq := uniqListener{epName: "websecure", protocol: gatev1.HTTPSProtocolType}
+			subParentName := makeListenerRouterName(uniq, "*.sub.example.com")
+			exampleParentName := makeListenerRouterName(uniq, "*.example.com")
+
+			subParent, ok := conf.HTTP.Routers[subParentName]
+			require.True(t, ok)
+			assert.Equal(t, `Host("**.sub.example.com")`, subParent.Rule)
+			assert.Contains(t, conf.TLS.Options, subParentName)
+
+			exampleParent, ok := conf.HTTP.Routers[exampleParentName]
+			require.True(t, ok)
+			assert.Equal(t, `(Host("**.example.com")) && !(Host("**.sub.example.com"))`, exampleParent.Rule)
+			assert.Contains(t, conf.TLS.Options, exampleParentName)
+
+			expectedRule := `Host("app.sub.example.com") && PathPrefix("/")`
+			childName := makeRouterName("httproute", expectedRule, "app", "app", "traefik", "my-gateway", "websecure", 0)
+			childRouter, ok := conf.HTTP.Routers[childName]
+			require.True(t, ok)
+			assert.Equal(t, expectedRule, childRouter.Rule)
+			assert.Equal(t, test.expectedParentRefs, childRouter.ParentRefs)
+
+			for _, ref := range test.expectedListenerRef {
+				assert.Contains(t, childRouter.Metadata.Kubernetes.Sources, ref)
+			}
 		})
 	}
 }
