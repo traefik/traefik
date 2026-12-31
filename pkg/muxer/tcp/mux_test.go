@@ -553,6 +553,218 @@ func TestGetRulePriority(t *testing.T) {
 	}
 }
 
+func TestSNISpecificityCompare(t *testing.T) {
+	testCases := []struct {
+		desc     string
+		a        string
+		b        string
+		expected int
+	}{
+		{
+			desc:     "exact beats single wildcard",
+			a:        "agent.example.com",
+			b:        "*.example.com",
+			expected: 1,
+		},
+		{
+			desc:     "single-char exact beats single wildcard",
+			a:        "a.example.com",
+			b:        "*.example.com",
+			expected: 1,
+		},
+		{
+			desc:     "exact beats double wildcard",
+			a:        "agent.example.com",
+			b:        "**.example.com",
+			expected: 1,
+		},
+		{
+			desc:     "exact ties with exact",
+			a:        "agent.example.com",
+			b:        "agent.example.com",
+			expected: 0,
+		},
+		{
+			desc:     "single wildcard beats double wildcard with same suffix",
+			a:        "*.example.com",
+			b:        "**.example.com",
+			expected: 1,
+		},
+		{
+			desc:     "longer double wildcard suffix beats shorter double wildcard suffix",
+			a:        "**.sub.example.com",
+			b:        "**.example.com",
+			expected: 1,
+		},
+		{
+			desc:     "shorter double wildcard suffix loses to longer double wildcard suffix",
+			a:        "**.example.com",
+			b:        "**.sub.example.com",
+			expected: -1,
+		},
+		{
+			desc:     "same double wildcard ties",
+			a:        "**.example.com",
+			b:        "**.example.com",
+			expected: 0,
+		},
+		{
+			desc:     "trailing dot normalized for wildcard",
+			a:        "**.example.com.",
+			b:        "**.example.com",
+			expected: 0,
+		},
+		{
+			desc:     "wildcard beats catch-all",
+			a:        "**.example.com",
+			b:        "*",
+			expected: 1,
+		},
+		{
+			desc:     "catch-all beats none",
+			a:        "*",
+			b:        "",
+			expected: 1,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			got := sniSpecificity(test.a).Compare(sniSpecificity(test.b))
+			assert.Equal(t, test.expected, got)
+		})
+	}
+}
+
+func TestMuxerMatchRoute(t *testing.T) {
+	testCases := []struct {
+		desc         string
+		rule         string
+		syntax       string
+		serverName   string
+		remoteAddr   string
+		protos       []string
+		wantMatched  bool
+		wantCatchAll bool
+		wantSpec     SNISpecificity
+	}{
+		{
+			desc:        "exact HostSNI",
+			rule:        `HostSNI("agent.example.com")`,
+			serverName:  "agent.example.com",
+			wantMatched: true,
+			wantSpec:    sniSpecificity("agent.example.com"),
+		},
+		{
+			desc:        "double wildcard HostSNI",
+			rule:        `HostSNI("**.example.com")`,
+			serverName:  "agent.example.com",
+			wantMatched: true,
+			wantSpec:    sniSpecificity("**.example.com"),
+		},
+		{
+			desc:         "bare catch-all HostSNI",
+			rule:         `HostSNI("*")`,
+			serverName:   "agent.example.com",
+			wantMatched:  true,
+			wantCatchAll: true,
+			wantSpec:     sniSpecificity("*"),
+		},
+		{
+			desc:         "deny-unknown-host catch-all with ALPN exclusions",
+			rule:         "HostSNI(`*`) && !ALPN(`h2`) && !ALPN(`http/1.1`)",
+			serverName:   "app.example.com",
+			wantMatched:  true,
+			wantCatchAll: false,
+			wantSpec:     sniSpecificity("*"),
+		},
+		{
+			desc:        "OR with wildcard first and exact second picks exact when exact matches",
+			rule:        `HostSNI("**.example.com") || HostSNI("agent.example.com")`,
+			serverName:  "agent.example.com",
+			wantMatched: true,
+			wantSpec:    sniSpecificity("agent.example.com"),
+		},
+		{
+			desc:        "OR with wildcard and exact picks wildcard when only wildcard matches",
+			rule:        `HostSNI("**.example.com") || HostSNI("agent.example.com")`,
+			serverName:  "app.example.com",
+			wantMatched: true,
+			wantSpec:    sniSpecificity("**.example.com"),
+		},
+		{
+			desc:        "OR where exact AND branch fails falls back to matching catch-all branch specificity",
+			rule:        `(HostSNI("agent.example.com") && ALPN("custom")) || HostSNI("*")`,
+			serverName:  "agent.example.com",
+			protos:      []string{"h2"},
+			wantMatched: true,
+			wantSpec:    sniSpecificity("*"),
+		},
+		{
+			desc:        "negated HostSNI does not produce positive specificity",
+			rule:        `!HostSNI("other.example.com")`,
+			serverName:  "agent.example.com",
+			wantMatched: true,
+			wantSpec:    SNISpecificity{},
+		},
+		{
+			desc:        "ClientIP only has zero SNI specificity",
+			rule:        `ClientIP("10.0.0.1")`,
+			serverName:  "agent.example.com",
+			remoteAddr:  "10.0.0.1:1234",
+			wantMatched: true,
+			wantSpec:    SNISpecificity{},
+		},
+		{
+			desc:        "v2 syntax multi-host HostSNI exact match beats wildcard entry",
+			rule:        `HostSNI("agent.example.com", "*")`,
+			syntax:      "v2",
+			serverName:  "agent.example.com",
+			wantMatched: true,
+			wantSpec:    sniSpecificity("agent.example.com"),
+		},
+		{
+			desc:        "v2 syntax multi-host HostSNI wildcard fallback",
+			rule:        `HostSNI("agent.example.com", "*")`,
+			syntax:      "v2",
+			serverName:  "other.example.com",
+			wantMatched: true,
+			wantSpec:    sniSpecificity("*"),
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			m, err := NewMuxer(nil)
+			require.NoError(t, err)
+
+			h := tcp.HandlerFunc(func(tcp.WriteCloser) {})
+			require.NoError(t, m.AddRoute(test.rule, test.syntax, 0, "", h))
+
+			remote := test.remoteAddr
+			if remote == "" {
+				remote = "127.0.0.1:1234"
+			}
+			connData, err := NewConnData(test.serverName, fakeAddr{addr: remote}, test.protos)
+			require.NoError(t, err)
+
+			res := m.MatchRoute(connData)
+			if !test.wantMatched {
+				assert.Nil(t, res.Handler)
+				return
+			}
+
+			require.NotNil(t, res.Handler)
+			assert.Equal(t, test.wantCatchAll, res.CatchAll)
+			assert.Equal(t, test.wantSpec, res.SNISpecificity)
+		})
+	}
+}
+
 type fakeConn struct {
 	call       map[string]int
 	remoteAddr net.Addr

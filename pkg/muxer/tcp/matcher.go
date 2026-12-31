@@ -71,7 +71,9 @@ func hostSNI(tree *matchersTree, hosts ...string) error {
 	if hostExpr == "*" {
 		// Since a HostSNI(`*`) rule has been provided as catchAll for non-TLS TCP,
 		// it allows matching with an empty serverName or every serverName.
+		spec := sniSpecificity("*")
 		tree.matcher = func(meta ConnData) bool { return true }
+		tree.sniSpecificity = func(ConnData) SNISpecificity { return spec }
 		return nil
 	}
 
@@ -80,6 +82,7 @@ func hostSNI(tree *matchersTree, hosts ...string) error {
 	}
 
 	hostExpr = strings.TrimSuffix(hostExpr, ".")
+	spec := sniSpecificity(hostExpr)
 
 	tree.matcher = func(meta ConnData) bool {
 		if meta.serverName == "" {
@@ -88,6 +91,7 @@ func hostSNI(tree *matchersTree, hosts ...string) error {
 
 		return muxer.DomainMatchHostExpression(meta.serverName, hostExpr)
 	}
+	tree.sniSpecificity = func(ConnData) SNISpecificity { return spec }
 
 	return nil
 }

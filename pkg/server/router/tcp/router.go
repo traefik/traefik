@@ -202,33 +202,44 @@ func (r *Router) ServeTCP(conn tcp.WriteCloser) {
 	// (which is also incidentally the same used in the last block below for 404s).
 	// The added value from doing Match is to find and use the specific TLS config
 	// (wrapped inside the returned handler) requested for the given HostSNI.
-	handlerHTTPS, catchAllHTTPS := r.muxerHTTPS.Match(connData)
-	if handlerHTTPS != nil && !catchAllHTTPS {
+	matchHTTPS := r.muxerHTTPS.MatchRoute(connData)
+	if matchHTTPS.Handler != nil && matchHTTPS.SNISpecificity.IsExact() {
 		// In order not to depart from the behavior in 2.6,
-		// we only allow an HTTPS router to take precedence over a TCP-TLS router if it is _not_ an HostSNI(*) router
-		// (so basically any router that has a specific HostSNI based rule).
-		handlerHTTPS.ServeTCP(pConn)
+		// an exact HostSNI HTTPS router always takes precedence over TCP-TLS routers.
+		matchHTTPS.Handler.ServeTCP(pConn)
 		return
 	}
 
 	// Contains also TCP TLS passthrough routes.
-	handlerTCPTLS, catchAllTCPTLS := r.muxerTCPTLS.Match(connData)
-	if handlerTCPTLS != nil && !catchAllTCPTLS {
-		handlerTCPTLS.ServeTCP(pConn)
+	matchTCPTLS := r.muxerTCPTLS.MatchRoute(connData)
+	if matchHTTPS.Handler != nil && !matchHTTPS.CatchAll {
+		// Wildcard HTTPS router (e.g. HostSNI(`*.example.com`) or HostSNI(`**.example.com`)):
+		// a TCP-TLS router takes precedence only when its matched HostSNI is strictly more specific.
+		if matchTCPTLS.Handler != nil && matchTCPTLS.SNISpecificity.Compare(matchHTTPS.SNISpecificity) > 0 {
+			matchTCPTLS.Handler.ServeTCP(pConn)
+			return
+		}
+
+		matchHTTPS.Handler.ServeTCP(pConn)
+		return
+	}
+
+	if matchTCPTLS.Handler != nil && !matchTCPTLS.CatchAll {
+		matchTCPTLS.Handler.ServeTCP(pConn)
 		return
 	}
 
 	// Fallback on HTTPS catchAll.
 	// We end up here for e.g. an HTTPS router that only has a PathPrefix rule,
 	// which under the scenes is counted as an HostSNI(*) rule.
-	if handlerHTTPS != nil {
-		handlerHTTPS.ServeTCP(pConn)
+	if matchHTTPS.Handler != nil {
+		matchHTTPS.Handler.ServeTCP(pConn)
 		return
 	}
 
 	// Fallback on TCP TLS catchAll.
-	if handlerTCPTLS != nil {
-		handlerTCPTLS.ServeTCP(pConn)
+	if matchTCPTLS.Handler != nil {
+		matchTCPTLS.Handler.ServeTCP(pConn)
 		return
 	}
 

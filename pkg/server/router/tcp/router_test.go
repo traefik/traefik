@@ -991,6 +991,356 @@ func TestPostgresTLSPassthrough(t *testing.T) {
 	assert.Equal(t, "OK", string(buf[:n]))
 }
 
+func Test_Routing_WildcardHTTPSAndTCPTLS(t *testing.T) {
+	t.Parallel()
+
+	wildcardCertPEM, wildcardKeyPEM, err := generate.KeyPair("*.example.com", time.Time{})
+	require.NoError(t, err)
+
+	subWildcardCertPEM, subWildcardKeyPEM, err := generate.KeyPair("*.sub.example.com", time.Time{})
+	require.NoError(t, err)
+
+	backendCertPEM, backendKeyPEM, err := generate.KeyPair("agent.example.com", time.Time{})
+	require.NoError(t, err)
+
+	backendCert, err := tls.X509KeyPair(backendCertPEM, backendKeyPEM)
+	require.NoError(t, err)
+
+	// Passthrough TLS backend that terminates TLS itself with its own certificate and replies "PASSTHROUGH".
+	backendListener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{backendCert},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = backendListener.Close() })
+
+	go func() {
+		for {
+			conn, err := backendListener.Accept()
+			if err != nil {
+				return
+			}
+
+			go func(c net.Conn) {
+				defer c.Close()
+				if tlsConn, ok := c.(*tls.Conn); ok {
+					if err := tlsConn.Handshake(); err != nil {
+						return
+					}
+				}
+				_, _ = fmt.Fprint(c, "PASSTHROUGH")
+			}(conn)
+		}
+	}()
+
+	type probe struct {
+		desc        string
+		serverName  string
+		alpn        []string
+		wantTarget  string // "HTTPS" or "PASSTHROUGH"
+		wantDNSName string
+	}
+
+	testCases := []struct {
+		desc       string
+		httpRule   string
+		tcpRouters map[string]*runtime.TCPRouterInfo
+		probes     []probe
+	}{
+		{
+			desc:     "double wildcard HTTPS listener with exact TLSRoute passthrough and deny-unknown-host",
+			httpRule: `Host("**.example.com")`,
+			tcpRouters: map[string]*runtime.TCPRouterInfo{
+				"tlsroute-agent": {
+					TCPRouter: &dynamic.TCPRouter{
+						EntryPoints: []string{"websecure"},
+						Service:     "passthrough-backend",
+						Rule:        `HostSNI("agent.example.com")`,
+						Priority:    17,
+						TLS:         &dynamic.RouterTCPTLSConfig{Passthrough: true},
+					},
+				},
+				"deny-unknown-host": {
+					TCPRouter: &dynamic.TCPRouter{
+						EntryPoints: []string{"websecure"},
+						Service:     "empty-backend",
+						Rule:        "HostSNI(`*`) && !ALPN(`h2`) && !ALPN(`http/1.1`)",
+						Priority:    1,
+						TLS:         &dynamic.RouterTCPTLSConfig{},
+					},
+				},
+			},
+			probes: []probe{
+				{
+					desc:        "exact passthrough SNI with h2 ALPN reaches backend",
+					serverName:  "agent.example.com",
+					alpn:        []string{"h2"},
+					wantTarget:  "PASSTHROUGH",
+					wantDNSName: "agent.example.com",
+				},
+				{
+					desc:        "exact passthrough SNI without ALPN reaches backend",
+					serverName:  "agent.example.com",
+					wantTarget:  "PASSTHROUGH",
+					wantDNSName: "agent.example.com",
+				},
+				{
+					desc:        "other wildcard subdomain with h2 ALPN reaches HTTPS",
+					serverName:  "app.example.com",
+					alpn:        []string{"h2"},
+					wantTarget:  "HTTPS",
+					wantDNSName: "*.example.com",
+				},
+				{
+					desc:        "other wildcard subdomain without ALPN still reaches HTTPS (not deny-unknown-host)",
+					serverName:  "app.example.com",
+					wantTarget:  "HTTPS",
+					wantDNSName: "*.example.com",
+				},
+			},
+		},
+		{
+			desc:     "single wildcard HTTPS router with exact TCP-TLS passthrough",
+			httpRule: `Host("*.example.com")`,
+			tcpRouters: map[string]*runtime.TCPRouterInfo{
+				"tlsroute-agent": {
+					TCPRouter: &dynamic.TCPRouter{
+						EntryPoints: []string{"websecure"},
+						Service:     "passthrough-backend",
+						Rule:        `HostSNI("agent.example.com")`,
+						TLS:         &dynamic.RouterTCPTLSConfig{Passthrough: true},
+					},
+				},
+			},
+			probes: []probe{
+				{
+					desc:        "exact passthrough SNI reaches backend",
+					serverName:  "agent.example.com",
+					wantTarget:  "PASSTHROUGH",
+					wantDNSName: "agent.example.com",
+				},
+				{
+					desc:        "other subdomain reaches HTTPS",
+					serverName:  "app.example.com",
+					wantTarget:  "HTTPS",
+					wantDNSName: "*.example.com",
+				},
+			},
+		},
+		{
+			desc:     "double wildcard HTTPS with narrower double wildcard TCP-TLS passthrough",
+			httpRule: `Host("**.example.com")`,
+			tcpRouters: map[string]*runtime.TCPRouterInfo{
+				"tlsroute-sub": {
+					TCPRouter: &dynamic.TCPRouter{
+						EntryPoints: []string{"websecure"},
+						Service:     "passthrough-backend",
+						Rule:        `HostSNI("**.sub.example.com")`,
+						Priority:    16,
+						TLS:         &dynamic.RouterTCPTLSConfig{Passthrough: true},
+					},
+				},
+			},
+			probes: []probe{
+				{
+					desc:        "narrower wildcard SNI reaches passthrough backend",
+					serverName:  "a.sub.example.com",
+					wantTarget:  "PASSTHROUGH",
+					wantDNSName: "agent.example.com",
+				},
+				{
+					desc:        "broader wildcard SNI reaches HTTPS",
+					serverName:  "app.example.com",
+					wantTarget:  "HTTPS",
+					wantDNSName: "*.example.com",
+				},
+			},
+		},
+		{
+			desc:     "narrower double wildcard HTTPS beats broader double wildcard TCP-TLS passthrough",
+			httpRule: `Host("**.sub.example.com")`,
+			tcpRouters: map[string]*runtime.TCPRouterInfo{
+				"tlsroute-broad": {
+					TCPRouter: &dynamic.TCPRouter{
+						EntryPoints: []string{"websecure"},
+						Service:     "passthrough-backend",
+						Rule:        `HostSNI("**.example.com")`,
+						Priority:    12,
+						TLS:         &dynamic.RouterTCPTLSConfig{Passthrough: true},
+					},
+				},
+			},
+			probes: []probe{
+				{
+					desc:        "narrower HTTPS wildcard beats broader TCP-TLS wildcard",
+					serverName:  "a.sub.example.com",
+					wantTarget:  "HTTPS",
+					wantDNSName: "*.sub.example.com",
+				},
+				{
+					desc:        "non-sub wildcard SNI reaches passthrough backend",
+					serverName:  "other.example.com",
+					wantTarget:  "PASSTHROUGH",
+					wantDNSName: "agent.example.com",
+				},
+			},
+		},
+		{
+			desc:     "same double wildcard ties in favor of HTTPS",
+			httpRule: `Host("**.example.com")`,
+			tcpRouters: map[string]*runtime.TCPRouterInfo{
+				"tlsroute-same": {
+					TCPRouter: &dynamic.TCPRouter{
+						EntryPoints: []string{"websecure"},
+						Service:     "passthrough-backend",
+						Rule:        `HostSNI("**.example.com")`,
+						Priority:    12,
+						TLS:         &dynamic.RouterTCPTLSConfig{Passthrough: true},
+					},
+				},
+			},
+			probes: []probe{
+				{
+					desc:        "equal wildcard specificity routes to HTTPS",
+					serverName:  "app.example.com",
+					wantTarget:  "HTTPS",
+					wantDNSName: "*.example.com",
+				},
+			},
+		},
+		{
+			desc:     "exact HTTPS ties in favor of HTTPS over exact TCP-TLS passthrough",
+			httpRule: `Host("agent.example.com")`,
+			tcpRouters: map[string]*runtime.TCPRouterInfo{
+				"tlsroute-agent": {
+					TCPRouter: &dynamic.TCPRouter{
+						EntryPoints: []string{"websecure"},
+						Service:     "passthrough-backend",
+						Rule:        `HostSNI("agent.example.com")`,
+						Priority:    17,
+						TLS:         &dynamic.RouterTCPTLSConfig{Passthrough: true},
+					},
+				},
+			},
+			probes: []probe{
+				{
+					desc:        "equal exact specificity routes to HTTPS",
+					serverName:  "agent.example.com",
+					wantTarget:  "HTTPS",
+					wantDNSName: "*.example.com",
+				},
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			conf := &runtime.Configuration{
+				Routers: map[string]*runtime.RouterInfo{
+					"https-listener": {
+						Router: &dynamic.Router{
+							EntryPoints: []string{"websecure"},
+							Rule:        test.httpRule,
+							TLS: &dynamic.RouterTLSConfig{
+								Options:         "default",
+								ResolvedOptions: "default",
+							},
+						},
+					},
+				},
+				TCPRouters: test.tcpRouters,
+				TCPServices: map[string]*runtime.TCPServiceInfo{
+					"passthrough-backend": {
+						TCPService: &dynamic.TCPService{
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{
+								Servers: []dynamic.TCPServer{{Address: backendListener.Addr().String()}},
+							},
+						},
+					},
+					"empty-backend": {
+						TCPService: &dynamic.TCPService{
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{},
+						},
+					},
+				},
+			}
+
+			dialerManager := traefiktcp.NewDialerManager(nil)
+			dialerManager.Update(map[string]*dynamic.TCPServersTransport{"default@internal": {}})
+			serviceManager := tcp.NewManager(conf, dialerManager)
+
+			tlsManager := traefiktls.NewManager(nil)
+			tlsManager.UpdateConfigs(
+				t.Context(),
+				map[string]traefiktls.Store{
+					traefiktls.DefaultTLSStoreName: {},
+				},
+				map[string]traefiktls.Options{
+					traefiktls.DefaultTLSConfigName: {},
+				},
+				[]*traefiktls.CertAndStores{
+					{
+						CertFile: types.FileOrContent(wildcardCertPEM),
+						KeyFile:  types.FileOrContent(wildcardKeyPEM),
+						Stores:   []string{traefiktls.DefaultTLSStoreName},
+					},
+					{
+						CertFile: types.FileOrContent(subWildcardCertPEM),
+						KeyFile:  types.FileOrContent(subWildcardKeyPEM),
+						Stores:   []string{traefiktls.DefaultTLSStoreName},
+					},
+				},
+			)
+
+			middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
+			manager := NewManager(conf, serviceManager, middlewaresBuilder, nil, nil, tlsManager, nil, nil)
+
+			router, err := manager.buildEntryPointHandler(t.Context(), "websecure", conf.TCPRouters, conf.Routers, nil, nil)
+			require.NoError(t, err)
+
+			router.SetHTTPSForwarder(traefiktcp.HandlerFunc(func(conn traefiktcp.WriteCloser) {
+				defer conn.Close()
+				_, _ = fmt.Fprint(conn, "HTTPS")
+			}))
+
+			epListener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = epListener.Close() })
+
+			go func() {
+				for {
+					conn, err := epListener.Accept()
+					if err != nil {
+						return
+					}
+					go router.ServeTCP(conn.(*net.TCPConn))
+				}
+			}()
+
+			for _, p := range test.probes {
+				t.Run(p.desc, func(t *testing.T) {
+					tlsConn, err := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", epListener.Addr().String(), &tls.Config{
+						InsecureSkipVerify: true, //nolint:gosec
+						ServerName:         p.serverName,
+						NextProtos:         p.alpn,
+					})
+					require.NoError(t, err)
+					defer tlsConn.Close()
+
+					require.NotEmpty(t, tlsConn.ConnectionState().PeerCertificates)
+					assert.Equal(t, []string{p.wantDNSName}, tlsConn.ConnectionState().PeerCertificates[0].DNSNames)
+
+					require.NoError(t, tlsConn.SetReadDeadline(time.Now().Add(2*time.Second)))
+					body, err := io.ReadAll(tlsConn)
+					require.NoError(t, err)
+					assert.Equal(t, p.wantTarget, string(body))
+				})
+			}
+		})
+	}
+}
+
 // routerTCPCatchAll configures a TCP CatchAll No TLS - HostSNI(`*`) router.
 func routerTCPCatchAll(conf *runtime.Configuration) {
 	conf.TCPRouters["tcp-catchall"] = &runtime.TCPRouterInfo{

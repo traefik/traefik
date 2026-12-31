@@ -1,6 +1,7 @@
 package tcp
 
 import (
+	"cmp"
 	"fmt"
 	"net"
 	"slices"
@@ -90,6 +91,101 @@ func (m *Muxer) Match(meta ConnData) (tcp.Handler, bool) {
 	}
 
 	return nil, false
+}
+
+type sniKind uint8
+
+const (
+	sniKindNone sniKind = iota
+	sniKindCatchAll
+	sniKindWildcard
+	sniKindExact
+)
+
+// SNISpecificity describes the specificity of a positive HostSNI matcher that matched a connection.
+type SNISpecificity struct {
+	kind        sniKind
+	suffixLen   int
+	singleLabel bool
+}
+
+// IsExact reports whether the matched HostSNI is an exact hostname (neither wildcard nor catch-all).
+func (s SNISpecificity) IsExact() bool {
+	return s.kind == sniKindExact
+}
+
+// Compare compares s with other.
+// It returns a positive value if s is more specific than other,
+// 0 if they are equally specific, and a negative value if s is less specific.
+func (s SNISpecificity) Compare(other SNISpecificity) int {
+	if c := cmp.Compare(s.kind, other.kind); c != 0 {
+		return c
+	}
+
+	if s.kind != sniKindWildcard {
+		return 0
+	}
+
+	if c := cmp.Compare(s.suffixLen, other.suffixLen); c != 0 {
+		return c
+	}
+
+	switch {
+	case s.singleLabel && !other.singleLabel:
+		return 1
+	case !s.singleLabel && other.singleLabel:
+		return -1
+	default:
+		return 0
+	}
+}
+
+func sniSpecificity(hostExpr string) SNISpecificity {
+	hostExpr = strings.TrimSuffix(hostExpr, ".")
+
+	switch {
+	case hostExpr == "":
+		return SNISpecificity{kind: sniKindNone}
+	case hostExpr == "*":
+		return SNISpecificity{kind: sniKindCatchAll}
+	case strings.HasPrefix(hostExpr, "**."):
+		return SNISpecificity{
+			kind:        sniKindWildcard,
+			suffixLen:   len(hostExpr) - len("**."),
+			singleLabel: false,
+		}
+	case strings.HasPrefix(hostExpr, "*."):
+		return SNISpecificity{
+			kind:        sniKindWildcard,
+			suffixLen:   len(hostExpr) - len("*."),
+			singleLabel: true,
+		}
+	default:
+		return SNISpecificity{kind: sniKindExact}
+	}
+}
+
+// MatchResult contains the matched route handler and metadata from MatchRoute.
+type MatchResult struct {
+	Handler        tcp.Handler
+	CatchAll       bool
+	SNISpecificity SNISpecificity
+}
+
+// MatchRoute returns the first route matching the connection metadata along with
+// whether the match is from a bare HostSNI(`*`) rule and the specificity of its matched HostSNI matcher.
+func (m *Muxer) MatchRoute(meta ConnData) MatchResult {
+	for _, route := range m.routes {
+		if matched, spec := route.matchers.matchWithSpecificity(meta); matched {
+			return MatchResult{
+				Handler:        route.handler,
+				CatchAll:       route.catchAll,
+				SNISpecificity: spec,
+			}
+		}
+	}
+
+	return MatchResult{}
 }
 
 // GetRulePriority computes the priority for a given rule.
@@ -255,6 +351,9 @@ type matchersTree struct {
 	// If matcher is not nil, it means that this matcherTree is a leaf of the tree.
 	// It is therefore mutually exclusive with left and right.
 	matcher func(ConnData) bool
+	// sniSpecificity returns the SNI specificity of this leaf when it matches meta,
+	// or a zero SNISpecificity when this leaf is not a positive HostSNI matcher.
+	sniSpecificity func(ConnData) SNISpecificity
 	// operator to combine the evaluation of left and right leaves.
 	operator string
 	// Mutually exclusive with matcher.
@@ -282,6 +381,68 @@ func (m *matchersTree) match(meta ConnData) bool {
 		// This should never happen as it should have been detected during parsing.
 		log.Warn().Str("operator", m.operator).Msg("Invalid rule operator")
 		return false
+	}
+}
+
+func (m *matchersTree) matchWithSpecificity(meta ConnData) (bool, SNISpecificity) {
+	if m == nil {
+		// This should never happen as it should have been detected during parsing.
+		log.Warn().Msg("Rule matcher is nil")
+		return false, SNISpecificity{}
+	}
+
+	if m.matcher != nil {
+		if !m.matcher(meta) {
+			return false, SNISpecificity{}
+		}
+
+		if m.sniSpecificity != nil {
+			return true, m.sniSpecificity(meta)
+		}
+
+		return true, SNISpecificity{}
+	}
+
+	switch m.operator {
+	case "or":
+		leftMatched, leftSpec := m.left.matchWithSpecificity(meta)
+		if leftMatched && leftSpec.IsExact() {
+			return true, leftSpec
+		}
+
+		rightMatched, rightSpec := m.right.matchWithSpecificity(meta)
+		switch {
+		case leftMatched && rightMatched:
+			if rightSpec.Compare(leftSpec) > 0 {
+				return true, rightSpec
+			}
+			return true, leftSpec
+		case leftMatched:
+			return true, leftSpec
+		case rightMatched:
+			return true, rightSpec
+		default:
+			return false, SNISpecificity{}
+		}
+	case "and":
+		leftMatched, leftSpec := m.left.matchWithSpecificity(meta)
+		if !leftMatched {
+			return false, SNISpecificity{}
+		}
+
+		rightMatched, rightSpec := m.right.matchWithSpecificity(meta)
+		if !rightMatched {
+			return false, SNISpecificity{}
+		}
+
+		if rightSpec.Compare(leftSpec) > 0 {
+			return true, rightSpec
+		}
+		return true, leftSpec
+	default:
+		// This should never happen as it should have been detected during parsing.
+		log.Warn().Str("operator", m.operator).Msg("Invalid rule operator")
+		return false, SNISpecificity{}
 	}
 }
 
@@ -315,6 +476,7 @@ func (m *matchersTree) addRule(rule *rules.Tree, funcs matcherFuncs) error {
 			m.matcher = func(meta ConnData) bool {
 				return !matcherFunc(meta)
 			}
+			m.sniSpecificity = nil
 		}
 	}
 
