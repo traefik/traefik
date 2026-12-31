@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/traefik/traefik/v3/pkg/types"
@@ -20,6 +21,13 @@ func EnsureUserEnvVar() error {
 		}
 	}
 	return nil
+}
+
+// ValidUTF8 replaces the invalid UTF-8 bytes of s with the Unicode replacement character.
+// Protobuf rejects a string that is not valid UTF-8,
+// and the OTLP exporters then drop the whole batch that holds it.
+func ValidUTF8(s string) string {
+	return strings.ToValidUTF8(s, "\uFFFD")
 }
 
 // We only detect the base resource once.

@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -402,6 +403,68 @@ func TestTracing(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTracing_invalidUTF8(t *testing.T) {
+	traceCh := make(chan ptrace.Traces, 1)
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gzr, err := gzip.NewReader(r.Body)
+		require.NoError(t, err)
+
+		body, err := io.ReadAll(gzr)
+		require.NoError(t, err)
+
+		req := ptraceotlp.NewExportRequest()
+		err = req.UnmarshalProto(body)
+		require.NoError(t, err)
+
+		traceCh <- req.Traces()
+	}))
+	t.Cleanup(collector.Close)
+
+	tracingConfig := &static.Tracing{
+		ServiceName:            "traefik",
+		SampleRate:             1.0,
+		CapturedRequestHeaders: []string{"X-Foo"},
+		OTLP: &otypes.OTelTracing{
+			HTTP: &otypes.OTelHTTP{
+				Endpoint: collector.URL,
+			},
+		},
+	}
+
+	tracer, closer, err := NewTracing(t.Context(), tracingConfig)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "http://www.test.com", nil)
+	req.URL.Path = "/foo\xff"
+	req.Host = "www.test.com\xff"
+	req.Header.Set("User-Agent", "agent\xff")
+	req.Header.Set("X-Foo", "bar\xff")
+
+	_, span := tracer.Start(t.Context(), "GET\xff", trace.WithSpanKind(trace.SpanKindServer))
+	tracer.CaptureServerRequest(span, req)
+	span.SetStatus(codes.Error, "error\xff")
+	span.End()
+
+	// Closing the tracer flushes the span, without waiting for the batch timeout.
+	require.NoError(t, closer.Close())
+
+	select {
+	case traces := <-traceCh:
+		span := mainSpan(traces)
+		assert.Equal(t, "GET\uFFFD", span.Name())
+		assert.Equal(t, "error\uFFFD", span.Status().Message())
+
+		attributes := span.Attributes().AsRaw()
+		assert.Equal(t, "/foo\uFFFD", attributes["url.path"])
+		assert.Equal(t, "www.test.com\uFFFD", attributes["server.address"])
+		assert.Equal(t, "agent\uFFFD", attributes["user_agent.original"])
+		assert.Equal(t, []any{"bar\uFFFD"}, attributes["http.request.header.x-foo"])
+
+	default:
+		t.Error("Trace not exported")
 	}
 }
 
