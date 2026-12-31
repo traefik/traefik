@@ -222,3 +222,73 @@ func (m *mockConn) SetReadDeadline(_ time.Time) error {
 func (m *mockConn) SetWriteDeadline(_ time.Time) error {
 	panic("implement me")
 }
+
+func TestContainsNTLMorNegotiate(t *testing.T) {
+	testCases := []struct {
+		desc     string
+		values   []string
+		expected bool
+	}{
+		{
+			desc:     "NTLM scheme",
+			values:   []string{"NTLM TlRMTVNTUAAB"},
+			expected: true,
+		},
+		{
+			desc:     "Negotiate scheme",
+			values:   []string{"Negotiate dj1jdA=="},
+			expected: true,
+		},
+		{
+			desc:     "lowercase ntlm scheme",
+			values:   []string{"ntlm TlRMTVNTUAAB"},
+			expected: true,
+		},
+		{
+			desc:     "leading space before the NTLM scheme",
+			values:   []string{" NTLM TlRMTVNTUAAB"},
+			expected: true,
+		},
+		{
+			desc:     "leading tab before the Negotiate scheme",
+			values:   []string{"\tNegotiate dj1jdA=="},
+			expected: true,
+		},
+		{
+			desc:     "leading whitespace before a lowercase ntlm scheme",
+			values:   []string{" \tntlm TlRMTVNTUAAB"},
+			expected: true,
+		},
+		{
+			desc:     "trailing whitespace after the NTLM credential",
+			values:   []string{"NTLM TlRMTVNTUAAB \t"},
+			expected: true,
+		},
+		{
+			desc:     "trailing tab after a Negotiate scheme without credential",
+			values:   []string{"Negotiate\t"},
+			expected: true,
+		},
+		{
+			desc:     "second value with a leading space before the NTLM scheme",
+			values:   []string{"Basic dXNlcjpwYXNz", " NTLM TlRMTVNTUAAB"},
+			expected: true,
+		},
+		{
+			desc:   "scheme that only starts like NTLM",
+			values: []string{"NTLMish dj1jdA=="},
+		},
+		{
+			desc:   "leading space before a scheme that only starts like NTLM",
+			values: []string{" NTLMish dj1jdA=="},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, test.expected, containsNTLMorNegotiate(test.values))
+		})
+	}
+}
