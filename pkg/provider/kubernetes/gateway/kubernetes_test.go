@@ -24520,13 +24520,53 @@ func Test_loadListenerSetListeners(t *testing.T) {
 				{name: "http", reason: string(gatev1.ListenerReasonHostnameConflict)},
 			},
 		},
+		{
+			desc: "Invalid ListenerSet listeners do not claim hostname or port protocol",
+			listenerSets: []*gatev1.ListenerSet{
+				listenerSet("ls-broken", time.Time{},
+					gatev1.ListenerEntry{Name: "broken-http-tls", Protocol: gatev1.HTTPProtocolType, Port: 80, Hostname: new(gatev1.Hostname("app.example.com")), TLS: &gatev1.ListenerTLSConfig{}},
+					gatev1.ListenerEntry{Name: "broken-https-19000", Protocol: gatev1.HTTPSProtocolType, Port: 19000},
+				),
+				listenerSet("ls-valid", time.Time{},
+					gatev1.ListenerEntry{Name: "valid-http", Protocol: gatev1.HTTPProtocolType, Port: 80, Hostname: new(gatev1.Hostname("app.example.com"))},
+					gatev1.ListenerEntry{Name: "valid-tcp-19000", Protocol: gatev1.TCPProtocolType, Port: 19000},
+				),
+			},
+			wantListeners: []wantListener{
+				{name: "broken-http-tls", reason: "InvalidTLSConfiguration"},
+				{name: "broken-https-19000", reason: "InvalidTLSConfiguration"},
+				{name: "valid-http", attached: true},
+				{name: "valid-tcp-19000", attached: true},
+			},
+		},
+		{
+			desc: "Rejected HTTPS ListenerSet with missing certificateRef does not block valid sibling",
+			listenerSets: []*gatev1.ListenerSet{
+				listenerSet("ls-broken", time.Time{},
+					gatev1.ListenerEntry{
+						Name:     "broken-https",
+						Protocol: gatev1.HTTPSProtocolType,
+						Port:     80,
+						Hostname: new(gatev1.Hostname("app.example.com")),
+						TLS:      &gatev1.ListenerTLSConfig{Mode: new(gatev1.TLSModeTerminate)},
+					},
+				),
+				listenerSet("ls-valid", time.Time{},
+					gatev1.ListenerEntry{Name: "valid-tcp", Protocol: gatev1.TCPProtocolType, Port: 80},
+				),
+			},
+			wantListeners: []wantListener{
+				{name: "broken-https", reason: string(gatev1.ListenerReasonInvalidCertificateRef)},
+				{name: "valid-tcp", attached: true},
+			},
+		},
 	}
 
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			p := Provider{EntryPoints: map[string]Entrypoint{"web": {Address: ":80"}}}
+			p := Provider{EntryPoints: map[string]Entrypoint{"web": {Address: ":80"}, "tcp": {Address: ":19000"}}}
 
 			gateway := gateway.DeepCopy()
 			if test.allowedListeners != nil {

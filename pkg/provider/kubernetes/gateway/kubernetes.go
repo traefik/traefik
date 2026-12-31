@@ -777,9 +777,6 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 			continue
 		}
 
-		claims.listeners[listenerKey] = struct{}{}
-		claims.tcpPorts[listener.Port] = isTCP
-
 		if (listener.Protocol == gatev1.HTTPProtocolType || listener.Protocol == gatev1.TCPProtocolType) && listener.TLS != nil {
 			gatewayListeners[i].Status.Conditions = append(gatewayListeners[i].Status.Conditions, metav1.Condition{
 				Type:               string(gatev1.ListenerConditionAccepted),
@@ -1021,7 +1018,9 @@ func (p *Provider) loadGatewayListeners(ctx context.Context, gateway *gatev1.Gat
 			}
 		}
 
-		// The filters and the TLS options are recorded once the listener is valid, so a rejected listener does not hold them.
+		// The listener claim, port protocol, filters, and TLS options are recorded once the listener is valid, so a rejected listener does not hold them.
+		claims.listeners[listenerKey] = struct{}{}
+		claims.tcpPorts[listener.Port] = isTCP
 		if isHTTP {
 			claims.claimHTTPListener(listener.Port, gatewayKey, hostname, gatewayListeners[i].Middlewares, listener.Protocol, gatewayListeners[i].TLSOptions)
 		}
