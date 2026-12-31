@@ -1,6 +1,7 @@
 package tcp
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
@@ -1285,4 +1286,117 @@ func (s *fakeSpiffeSource) GetX509BundleForTrustDomain(trustDomain spiffeid.Trus
 
 func (s *fakeSpiffeSource) GetX509SVID() (*x509svid.SVID, error) {
 	return s.svid, nil
+}
+
+func TestProxyProtocolAfterTLSHandshake(t *testing.T) {
+	testCases := []struct {
+		desc    string
+		version int
+	}{
+		{
+			desc:    "proxy protocol v1",
+			version: 1,
+		},
+		{
+			desc:    "proxy protocol v2",
+			version: 2,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			cert, err := tls.X509KeyPair(localhostCert, localhostKey)
+			require.NoError(t, err)
+
+			backendListener, err := net.Listen("tcp", ":0")
+			require.NoError(t, err)
+			defer backendListener.Close()
+
+			type result struct {
+				header  *proxyproto.Header
+				payload string
+				err     error
+			}
+			results := make(chan result, 1)
+
+			go func() {
+				conn, err := backendListener.Accept()
+				if err != nil {
+					results <- result{err: err}
+					return
+				}
+				defer conn.Close()
+
+				// The TLS handshake comes first: a header sent before it would break the handshake.
+				tlsConn := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{cert}})
+				if err := tlsConn.Handshake(); err != nil {
+					results <- result{err: err}
+					return
+				}
+
+				reader := bufio.NewReader(tlsConn)
+				header, err := proxyproto.Read(reader)
+				if err != nil {
+					results <- result{err: err}
+					return
+				}
+
+				buf := make([]byte, 4)
+				if _, err := io.ReadFull(reader, buf); err != nil {
+					results <- result{err: err}
+					return
+				}
+				_, _ = tlsConn.Write([]byte("PONG"))
+
+				results <- result{header: header, payload: string(buf)}
+			}()
+
+			_, port, err := net.SplitHostPort(backendListener.Addr().String())
+			require.NoError(t, err)
+
+			dialerManager := NewDialerManager(nil)
+			dialerManager.Update(map[string]*dynamic.TCPServersTransport{
+				"test": {
+					TLS: &dynamic.TLSClientConfig{
+						ServerName:         "example.com",
+						RootCAs:            []types.FileOrContent{types.FileOrContent(localhostCert)},
+						InsecureSkipVerify: true,
+					},
+					ProxyProtocol: &dynamic.ProxyProtocol{
+						Version:           test.version,
+						AfterTLSHandshake: true,
+					},
+				},
+			})
+
+			dialer, err := dialerManager.Build(&dynamic.TCPServersLoadBalancer{
+				ServersTransport: "test",
+			}, true)
+			require.NoError(t, err)
+
+			clientConn := &fakeClientConn{
+				localAddr:  &net.TCPAddr{IP: net.ParseIP("2.2.2.2"), Port: 12345},
+				remoteAddr: &net.TCPAddr{IP: net.ParseIP("1.1.1.1"), Port: 12345},
+			}
+
+			conn, err := dialer.Dial("tcp", ":"+port, clientConn)
+			require.NoError(t, err)
+			defer conn.Close()
+
+			_, err = conn.Write([]byte("ping"))
+			require.NoError(t, err)
+
+			buf := make([]byte, 4)
+			_, err = io.ReadFull(conn, buf)
+			require.NoError(t, err)
+			assert.Equal(t, "PONG", string(buf))
+
+			res := <-results
+			require.NoError(t, res.err)
+			assert.Equal(t, "ping", res.payload)
+			assert.Equal(t, byte(test.version), res.header.Version)
+			assert.Equal(t, "2.2.2.2:12345", res.header.DestinationAddr.String())
+			assert.Equal(t, "1.1.1.1:12345", res.header.SourceAddr.String())
+		})
+	}
 }

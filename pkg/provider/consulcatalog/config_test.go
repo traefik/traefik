@@ -2662,6 +2662,223 @@ func Test_buildConfiguration(t *testing.T) {
 			},
 		},
 		{
+			desc:         "tcp connect with PROXY protocol version label",
+			ConnectAware: true,
+			items: []itemData{
+				{
+					ID:         "Test",
+					Node:       "Node1",
+					Datacenter: "dc1",
+					Name:       "Test",
+					Namespace:  "ns",
+					Labels: map[string]string{
+						"traefik.tcp.routers.foo.rule":                       "HostSNI(`foo.bar`)",
+						"traefik.tcp.routers.foo.tls":                        "true",
+						"traefik.consulcatalog.connect":                      "true",
+						"traefik.consulcatalog.connectproxyprotocol.version": "1",
+					},
+					Address: "127.0.0.1",
+					Port:    "80",
+					Status:  api.HealthPassing,
+				},
+			},
+			expected: &dynamic.Configuration{
+				TCP: &dynamic.TCPConfiguration{
+					Routers: map[string]*dynamic.TCPRouter{
+						"foo": {
+							Service: "Test",
+							Rule:    "HostSNI(`foo.bar`)",
+							TLS:     &dynamic.RouterTCPTLSConfig{},
+						},
+					},
+					Middlewares: map[string]*dynamic.TCPMiddleware{},
+					Services: map[string]*dynamic.TCPService{
+						"Test": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{
+								Servers: []dynamic.TCPServer{
+									{
+										Address: "127.0.0.1:80",
+										TLS:     true,
+									},
+								},
+								ServersTransport: "tls-ns-dc1-Test",
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{
+						"tls-ns-dc1-Test": {
+							TLS: &dynamic.TLSClientConfig{
+								ServerName:         "ns-dc1-Test",
+								InsecureSkipVerify: true,
+								RootCAs: []types.FileOrContent{
+									"root",
+								},
+								Certificates: []tls.Certificate{
+									{
+										CertFile: "cert",
+										KeyFile:  "key",
+									},
+								},
+								PeerCertSANs: []tls.SAN{
+									{
+										Type:  tls.SANURIType,
+										Value: "spiffe:///ns/ns/dc/dc1/svc/Test",
+									},
+								},
+							},
+							ProxyProtocol: &dynamic.ProxyProtocol{
+								Version:           1,
+								AfterTLSHandshake: true,
+							},
+						},
+					},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					Services:          map[string]*dynamic.Service{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Stores: map[string]tls.Store{},
+				},
+			},
+		},
+		{
+			desc:         "tcp connect with PROXY protocol enabled by default version",
+			ConnectAware: true,
+			items: []itemData{
+				{
+					ID:         "Test",
+					Node:       "Node1",
+					Datacenter: "dc1",
+					Name:       "Test",
+					Namespace:  "ns",
+					Labels: map[string]string{
+						"traefik.tcp.routers.foo.rule":               "HostSNI(`foo.bar`)",
+						"traefik.tcp.routers.foo.tls":                "true",
+						"traefik.consulcatalog.connect":              "true",
+						"traefik.consulcatalog.connectproxyprotocol": "true",
+					},
+					Address: "127.0.0.1",
+					Port:    "80",
+					Status:  api.HealthPassing,
+				},
+			},
+			expected: &dynamic.Configuration{
+				TCP: &dynamic.TCPConfiguration{
+					Routers: map[string]*dynamic.TCPRouter{
+						"foo": {
+							Service: "Test",
+							Rule:    "HostSNI(`foo.bar`)",
+							TLS:     &dynamic.RouterTCPTLSConfig{},
+						},
+					},
+					Middlewares: map[string]*dynamic.TCPMiddleware{},
+					Services: map[string]*dynamic.TCPService{
+						"Test": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{
+								Servers: []dynamic.TCPServer{
+									{
+										Address: "127.0.0.1:80",
+										TLS:     true,
+									},
+								},
+								ServersTransport: "tls-ns-dc1-Test",
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{
+						"tls-ns-dc1-Test": {
+							TLS: &dynamic.TLSClientConfig{
+								ServerName:         "ns-dc1-Test",
+								InsecureSkipVerify: true,
+								RootCAs: []types.FileOrContent{
+									"root",
+								},
+								Certificates: []tls.Certificate{
+									{
+										CertFile: "cert",
+										KeyFile:  "key",
+									},
+								},
+								PeerCertSANs: []tls.SAN{
+									{
+										Type:  tls.SANURIType,
+										Value: "spiffe:///ns/ns/dc/dc1/svc/Test",
+									},
+								},
+							},
+							ProxyProtocol: &dynamic.ProxyProtocol{
+								Version:           2,
+								AfterTLSHandshake: true,
+							},
+						},
+					},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					Services:          map[string]*dynamic.Service{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Stores: map[string]tls.Store{},
+				},
+			},
+		},
+		{
+			desc:         "tcp connect with unsupported PROXY protocol version",
+			ConnectAware: true,
+			items: []itemData{
+				{
+					ID:         "Test",
+					Node:       "Node1",
+					Datacenter: "dc1",
+					Name:       "Test",
+					Namespace:  "ns",
+					Labels: map[string]string{
+						"traefik.tcp.routers.foo.rule":                       "HostSNI(`foo.bar`)",
+						"traefik.tcp.routers.foo.tls":                        "true",
+						"traefik.consulcatalog.connect":                      "true",
+						"traefik.consulcatalog.connectproxyprotocol.version": "3",
+					},
+					Address: "127.0.0.1",
+					Port:    "80",
+					Status:  api.HealthPassing,
+				},
+			},
+			expected: &dynamic.Configuration{
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					Services:          map[string]*dynamic.TCPService{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					Services:          map[string]*dynamic.Service{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Stores: map[string]tls.Store{},
+				},
+			},
+		},
+		{
 			desc: "udp with label",
 			items: []itemData{
 				{

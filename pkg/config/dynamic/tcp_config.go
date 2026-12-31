@@ -172,6 +172,10 @@ type ProxyProtocol struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=2
 	Version int `description:"Defines the PROXY Protocol version to use." json:"version,omitempty" toml:"version,omitempty" yaml:"version,omitempty" export:"true"`
+
+	// AfterTLSHandshake sends the header inside the TLS session instead of before it.
+	// It is set by providers only (Consul Connect), where the TLS session ends at a sidecar that forwards its payload to the backend.
+	AfterTLSHandshake bool `json:"-" toml:"-" yaml:"-" label:"-" file:"-" kv:"-"`
 }
 
 // SetDefaults Default values for a ProxyProtocol.
