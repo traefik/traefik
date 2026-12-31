@@ -1,14 +1,21 @@
 package docker
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"testing"
 
 	containertypes "github.com/moby/moby/api/types/container"
 	networktypes "github.com/moby/moby/api/types/network"
 	swarmtypes "github.com/moby/moby/api/types/swarm"
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func Test_getPort_docker(t *testing.T) {
@@ -105,6 +112,57 @@ func Test_getPort_swarm(t *testing.T) {
 
 			actual := getPort(dData, test.serverPort)
 			assert.Equal(t, test.expected, actual)
+		})
+	}
+}
+
+func TestCreateClient_NoProviderSpans(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	previousTracerProvider := otel.GetTracerProvider()
+	otel.SetTracerProvider(tracerProvider)
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previousTracerProvider)
+		require.NoError(t, tracerProvider.Shutdown(context.Background()))
+	})
+
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+
+	testCases := []struct {
+		desc      string
+		newClient func(context.Context) (*client.Client, error)
+	}{
+		{
+			desc: "Docker provider",
+			newClient: func(ctx context.Context) (*client.Client, error) {
+				p := Provider{Endpoint: server.URL}
+				return p.createClient(ctx)
+			},
+		},
+		{
+			desc: "Swarm provider",
+			newClient: func(ctx context.Context) (*client.Client, error) {
+				p := SwarmProvider{Endpoint: server.URL}
+				return p.createClient(ctx)
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			exporter.Reset()
+
+			dockerClient, err := test.newClient(t.Context())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = dockerClient.Close() })
+
+			_, err = dockerClient.Ping(t.Context(), client.PingOptions{})
+			require.NoError(t, err)
+
+			assert.Empty(t, exporter.GetSpans())
 		})
 	}
 }

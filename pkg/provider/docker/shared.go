@@ -21,6 +21,7 @@ import (
 	"github.com/traefik/traefik/v3/pkg/provider"
 	"github.com/traefik/traefik/v3/pkg/types"
 	"github.com/traefik/traefik/v3/pkg/version"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 // DefaultTemplateRule The default template for the default rule.
@@ -127,7 +128,9 @@ func createClient(ctx context.Context, cfg ClientConfig) (*client.Client, error)
 
 	opts = append(opts,
 		client.FromEnv,
-		client.WithHTTPHeaders(httpHeaders))
+		client.WithHTTPHeaders(httpHeaders),
+		// The Docker client falls back to the global tracer provider, turning provider API calls into root spans.
+		client.WithTraceProvider(noop.NewTracerProvider()))
 
 	return client.New(opts...)
 }
