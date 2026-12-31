@@ -287,6 +287,10 @@ in order of preference.
 If the client supports ALPN, the selected protocol will be one from this list, 
 and the connection will fail if there is no mutually supported protocol.
 
+`alpnProtocols` does not apply to HTTP/3 connections.
+On an entryPoint with [`http3`](../../../install-configuration/entrypoints.md#http3) enabled,
+HTTP/3 connections negotiate `h3`, whatever the value of `alpnProtocols`.
+
 ```yaml tab="Structured (YAML)"
 # Dynamic configuration
 
