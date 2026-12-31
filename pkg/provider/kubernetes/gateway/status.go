@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"reflect"
+	"slices"
 
 	"github.com/rs/zerolog/log"
 	ktypes "k8s.io/apimachinery/pkg/types"
@@ -89,7 +90,7 @@ func (r *StatusReport) Flush(ctx context.Context, client *Client) {
 	}
 
 	for name, policyStatus := range r.backendTLSPolicies {
-		if err := client.UpdateBackendTLSPolicyStatus(ctx, name, policyStatus); err != nil {
+		if err := client.UpdateBackendTLSPolicyStatus(ctx, name, r.gatewayListeners, policyStatus); err != nil {
 			logger.Warn().Err(err).Str("backend_tls_policy", name.Name).Str("namespace", name.Namespace).Msg("Unable to update BackendTLSPolicy status")
 		}
 	}
@@ -145,5 +146,22 @@ func (r *StatusReport) RecordBackendTLSPolicyStatus(policy ktypes.NamespacedName
 
 	r.backendTLSPolicies[policy] = gatev1.PolicyStatus{
 		Ancestors: append(ancestors, status), // Add the new status to the existing ancestors statuses.
+	}
+}
+
+// RecordUnreferencedBackendTLSPolicies lets Flush remove stale ancestors after the last route
+// stops referencing a Service targeted by a policy.
+func (r *StatusReport) RecordUnreferencedBackendTLSPolicies(policies []*gatev1.BackendTLSPolicy) {
+	for _, policy := range policies {
+		name := ktypes.NamespacedName{Namespace: policy.Namespace, Name: policy.Name}
+		if _, ok := r.backendTLSPolicies[name]; ok {
+			continue
+		}
+
+		if slices.ContainsFunc(policy.Status.Ancestors, func(ancestor gatev1.PolicyAncestorStatus) bool {
+			return ancestor.ControllerName == controllerName
+		}) {
+			r.backendTLSPolicies[name] = gatev1.PolicyStatus{}
+		}
 	}
 }

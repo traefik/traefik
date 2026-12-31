@@ -150,3 +150,33 @@ func TestStatusReport_RecordBackendTLSPolicyStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestStatusReport_RecordUnreferencedBackendTLSPolicies(t *testing.T) {
+	report := newStatusReport()
+	active := ktypes.NamespacedName{Namespace: "default", Name: "policy-1"}
+	ancestor := gatev1.PolicyAncestorStatus{
+		ControllerName: controllerName,
+		AncestorRef:    gatev1.ParentReference{Name: "my-gateway"},
+	}
+	report.RecordBackendTLSPolicyStatus(active, ancestor)
+
+	stale := gatev1.PolicyAncestorStatus{
+		ControllerName: controllerName,
+		AncestorRef:    gatev1.ParentReference{Name: "old-gateway"},
+	}
+	foreign := gatev1.PolicyAncestorStatus{
+		ControllerName: "example.com/other-controller",
+		AncestorRef:    gatev1.ParentReference{Name: "other-gateway"},
+	}
+	report.RecordUnreferencedBackendTLSPolicies([]*gatev1.BackendTLSPolicy{
+		{Namespace: "default", Name: "policy-1", Status: gatev1.PolicyStatus{Ancestors: []gatev1.PolicyAncestorStatus{stale}}},
+		{Namespace: "bar", Name: "policy-1", Status: gatev1.PolicyStatus{Ancestors: []gatev1.PolicyAncestorStatus{foreign, stale}}},
+		{Namespace: "default", Name: "foreign", Status: gatev1.PolicyStatus{Ancestors: []gatev1.PolicyAncestorStatus{foreign}}},
+		{Namespace: "default", Name: "empty"},
+	})
+
+	assert.Equal(t, map[ktypes.NamespacedName]gatev1.PolicyStatus{
+		active:                               {Ancestors: []gatev1.PolicyAncestorStatus{ancestor}},
+		{Namespace: "bar", Name: "policy-1"}: {},
+	}, report.backendTLSPolicies)
+}
