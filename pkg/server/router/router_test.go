@@ -3,11 +3,13 @@ package router
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,12 +20,14 @@ import (
 	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/config/runtime"
+	"github.com/traefik/traefik/v3/pkg/config/static"
 	"github.com/traefik/traefik/v3/pkg/middlewares/capture"
 	"github.com/traefik/traefik/v3/pkg/middlewares/observability"
 	"github.com/traefik/traefik/v3/pkg/middlewares/recovery"
 	"github.com/traefik/traefik/v3/pkg/middlewares/requestdecorator"
 	httpmuxer "github.com/traefik/traefik/v3/pkg/muxer/http"
 	"github.com/traefik/traefik/v3/pkg/observability/tracing"
+	otypes "github.com/traefik/traefik/v3/pkg/observability/types"
 	"github.com/traefik/traefik/v3/pkg/server/middleware"
 	"github.com/traefik/traefik/v3/pkg/server/service"
 	"github.com/traefik/traefik/v3/pkg/testhelpers"
@@ -2219,6 +2223,61 @@ type staticTransport struct {
 
 func (t *staticTransport) RoundTrip(_ *http.Request) (*http.Response, error) {
 	return t.res, nil
+}
+
+// TestManager_BuildHandlers_RouterObservabilityIsolation ensures that a router observability configuration
+// does not override the entry point default used for the routers without one.
+func TestManager_BuildHandlers_RouterObservabilityIsolation(t *testing.T) {
+	routers := map[string]*runtime.RouterInfo{
+		"disabled": {
+			Router: &dynamic.Router{
+				EntryPoints:   []string{"web"},
+				Rule:          "Path(`/disabled`)",
+				Service:       "service",
+				Observability: &dynamic.RouterObservabilityConfig{AccessLogs: new(false)},
+			},
+		},
+	}
+	// Many sibling routers make it very likely that at least one of them
+	// is built after the "disabled" router, whatever the map iteration order.
+	for i := range 20 {
+		routers[fmt.Sprintf("default%d", i)] = &runtime.RouterInfo{
+			Router: &dynamic.Router{
+				EntryPoints: []string{"web"},
+				Rule:        fmt.Sprintf("Path(`/default%d`)", i),
+				Service:     "service",
+			},
+		}
+	}
+
+	parser, err := httpmuxer.NewSyntaxParser()
+	require.NoError(t, err)
+
+	observabilityMgr := middleware.NewObservabilityMgr(static.Configuration{AccessLog: &otypes.AccessLog{}}, nil, nil, nil, nil, nil)
+	manager := NewManager(&runtime.Configuration{Routers: routers}, &accessLogsServiceManager{}, &mockMiddlewareBuilder{}, observabilityMgr, nil, parser, nil)
+
+	for range 5 {
+		handler := manager.BuildHandlers(t.Context(), []string{"web"}, false)["web"]
+		require.NotNil(t, handler)
+
+		for name := range routers {
+			recorder := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/"+name, http.NoBody)
+			handler.ServeHTTP(recorder, req)
+
+			assert.Equal(t, strconv.FormatBool(name != "disabled"), recorder.Body.String(), name)
+		}
+	}
+}
+
+type accessLogsServiceManager struct {
+	mockServiceManager
+}
+
+func (m *accessLogsServiceManager) BuildHTTP(_ context.Context, _ string) (http.Handler, error) {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		_, _ = rw.Write([]byte(strconv.FormatBool(observability.AccessLogsEnabled(req.Context()))))
+	}), nil
 }
 
 type mockServiceManager struct{}

@@ -273,11 +273,12 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, entryPointName str
 			continue
 		}
 
+		routerObsConfig := config
 		if routerConfig.Observability != nil {
-			config = *routerConfig.Observability
+			routerObsConfig = *routerConfig.Observability
 		}
 
-		observabilityChain := m.observabilityMgr.BuildEPChain(ctxRouter, entryPointName, strings.HasSuffix(routerConfig.Service, "@internal"), config, routerConfig.Metadata)
+		observabilityChain := m.observabilityMgr.BuildEPChain(ctxRouter, entryPointName, strings.HasSuffix(routerConfig.Service, "@internal"), routerObsConfig, routerConfig.Metadata)
 		handler, err = observabilityChain.Then(handler)
 		if err != nil {
 			routerConfig.AddError(err, true)
