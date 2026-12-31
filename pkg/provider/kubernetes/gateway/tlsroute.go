@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"regexp"
 	"slices"
@@ -35,6 +36,7 @@ func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithList
 	slices.SortStableFunc(routes, func(a, b *gatev1.TLSRoute) int { return compareRoutes(a, b) })
 
 	served := make(servedRules)
+	denyUnknownHostEntryPoints := make(map[string]struct{})
 
 	for _, route := range routes {
 		logger := log.Ctx(ctx).With().
@@ -97,6 +99,9 @@ func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithList
 						}
 
 						mergeTCPConfiguration(rc.Conf, conf)
+						for _, ep := range router.EntryPoints {
+							denyUnknownHostEntryPoints[ep] = struct{}{}
+						}
 					}
 
 					// Only consider the route attached if the listener is in an "attached" state.
@@ -116,19 +121,20 @@ func (p *Provider) loadTLSRoutes(ctx context.Context, gateways []gatewayWithList
 				Conditions:     parentStatusConditions,
 			})
 		}
+	}
 
-		// When there is at least one TLS listener, we add a default deny-all route to avoid accepting traffic for undefined hosts.
-		// Note that when there is HTTPS listeners this will predate the traffic and reject the connection to undefined hosts instead of returning a 404.
-		if len(conf.TCP.Routers) > 0 {
-			conf.TCP.Routers["deny-unknown-host"] = &dynamic.TCPRouter{
-				Rule:     "HostSNI(`*`) && !ALPN(`h2`) && !ALPN(`http/1.1`)",
-				Priority: 1,
-				Service:  "deny-unknown-host",
-				TLS:      &dynamic.RouterTCPTLSConfig{},
-			}
-			conf.TCP.Services["deny-unknown-host"] = &dynamic.TCPService{
-				LoadBalancer: &dynamic.TCPServersLoadBalancer{},
-			}
+	// When there is at least one TLS listener with an attached TLSRoute, we add a default deny-all route
+	// scoped to those entry points to avoid accepting traffic for undefined hosts without affecting unrelated entry points.
+	if len(denyUnknownHostEntryPoints) > 0 {
+		conf.TCP.Routers["deny-unknown-host"] = &dynamic.TCPRouter{
+			EntryPoints: slices.Sorted(maps.Keys(denyUnknownHostEntryPoints)),
+			Rule:        "HostSNI(`*`) && !ALPN(`h2`) && !ALPN(`http/1.1`)",
+			Priority:    1,
+			Service:     "deny-unknown-host",
+			TLS:         &dynamic.RouterTCPTLSConfig{},
+		}
+		conf.TCP.Services["deny-unknown-host"] = &dynamic.TCPService{
+			LoadBalancer: &dynamic.TCPServersLoadBalancer{},
 		}
 	}
 }
