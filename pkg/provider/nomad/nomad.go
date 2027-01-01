@@ -214,7 +214,19 @@ func (p *Provider) Provide(configurationChan chan<- dynamic.Message, pool *safe.
 				select {
 				case <-ctx.Done():
 					return nil
-				case <-serviceEventsChan:
+				case events, ok := <-serviceEventsChan:
+					if ctx.Err() != nil {
+						return nil
+					}
+
+					if !ok {
+						return errors.New("event stream closed")
+					}
+
+					if events.Err != nil {
+						return fmt.Errorf("reading Nomad events: %w", events.Err)
+					}
+
 					conf, err = p.loadConfiguration(ctx)
 					if err != nil {
 						return fmt.Errorf("loading configuration: %w", err)
@@ -527,12 +539,25 @@ func throttleEvents(ctx context.Context, throttleDuration time.Duration, pool *s
 	// non-blocking write to pendingEvent. This guarantees that writing to
 	// eventChan will never block, and that pendingEvent will have
 	// something in it if there's been an event since we read from that channel.
-	pool.GoCtx(func(ctxPool context.Context) {
+	pool.GoCtx(func(_ context.Context) {
 		for {
 			select {
-			case <-ctxPool.Done():
+			case <-ctx.Done():
 				return
-			case nextEvent := <-eventsChan:
+			case nextEvent, ok := <-eventsChan:
+				if !ok {
+					close(eventsChanBuffered)
+					return
+				}
+
+				if nextEvent.Err != nil {
+					select {
+					case <-ctx.Done():
+					case eventsChanBuffered <- nextEvent:
+					}
+					return
+				}
+
 				select {
 				case eventsChanBuffered <- nextEvent:
 				default:
