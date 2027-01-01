@@ -663,6 +663,51 @@ func TestPopulateUsedBy(t *testing.T) {
 				},
 			},
 		},
+		{
+			desc: "TCP, middlewares used by routers of two providers",
+			conf: &runtime.Configuration{
+				TCPMiddlewares: map[string]*runtime.TCPMiddlewareInfo{
+					"allow@myprovider": {
+						TCPMiddleware: &dynamic.TCPMiddleware{
+							IPAllowList: &dynamic.TCPIPAllowList{SourceRange: []string{"127.0.0.1/32"}},
+						},
+					},
+					"allow@anotherprovider": {
+						TCPMiddleware: &dynamic.TCPMiddleware{
+							IPAllowList: &dynamic.TCPIPAllowList{SourceRange: []string{"10.0.0.0/8"}},
+						},
+					},
+				},
+				TCPRouters: map[string]*runtime.TCPRouterInfo{
+					"foo@myprovider": {
+						TCPRouter: &dynamic.TCPRouter{
+							EntryPoints: []string{"web"},
+							Service:     "foo-service@myprovider",
+							Rule:        "HostSNI(`bar.foo`)",
+							Middlewares: []string{"allow", "unknown"},
+						},
+					},
+					"bar@myprovider": {
+						TCPRouter: &dynamic.TCPRouter{
+							EntryPoints: []string{"web"},
+							Service:     "foo-service@myprovider",
+							Rule:        "HostSNI(`foo.bar`)",
+							Middlewares: []string{"allow@anotherprovider", "allow"},
+						},
+					},
+				},
+			},
+			expected: runtime.Configuration{
+				TCPMiddlewares: map[string]*runtime.TCPMiddlewareInfo{
+					"allow@myprovider": {
+						UsedBy: []string{"bar@myprovider", "foo@myprovider"},
+					},
+					"allow@anotherprovider": {
+						UsedBy: []string{"bar@myprovider"},
+					},
+				},
+			},
+		},
 	}
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
@@ -684,6 +729,11 @@ func TestPopulateUsedBy(t *testing.T) {
 			for key, expectedTCPService := range test.expected.TCPServices {
 				require.NotNil(t, runtimeConf.TCPServices[key])
 				assert.Equal(t, expectedTCPService.UsedBy, runtimeConf.TCPServices[key].UsedBy)
+			}
+
+			for key, expectedTCPMiddleware := range test.expected.TCPMiddlewares {
+				require.NotNil(t, runtimeConf.TCPMiddlewares[key])
+				assert.Equal(t, expectedTCPMiddleware.UsedBy, runtimeConf.TCPMiddlewares[key].UsedBy)
 			}
 		})
 	}
