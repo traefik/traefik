@@ -116,6 +116,23 @@ func newDestination(ctx context.Context, config dynamic.TapRequest, serviceBuild
 	}, nil
 }
 
+func (d *destination) serve(rw http.ResponseWriter, req *http.Request) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			abortErr, ok := p.(error)
+			if !ok || !errors.Is(abortErr, http.ErrAbortHandler) {
+				panic(p)
+			}
+
+			err = fmt.Errorf("tap service response aborted: %w", abortErr)
+		}
+	}()
+
+	d.handler.ServeHTTP(rw, req)
+
+	return nil
+}
+
 type tap struct {
 	name string
 	next http.Handler
@@ -261,7 +278,9 @@ func (t *tap) send(ctx context.Context, dest *destination, host string, rec *rec
 	sendReq.Header.Set(headerRecordKind, rec.Kind)
 
 	recorder := &statusRecorder{header: make(http.Header)}
-	dest.handler.ServeHTTP(recorder, sendReq)
+	if err := dest.serve(recorder, sendReq); err != nil {
+		return err
+	}
 
 	if recorder.status >= http.StatusBadRequest {
 		return fmt.Errorf("tap service returned %d", recorder.status)
