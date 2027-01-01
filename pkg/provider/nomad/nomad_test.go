@@ -1,16 +1,22 @@
 package nomad
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	ptypes "github.com/traefik/paerser/types"
+	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	"github.com/traefik/traefik/v3/pkg/safe"
 	"github.com/traefik/traefik/v3/pkg/types"
 )
 
@@ -465,4 +471,65 @@ func Test_getNomadServiceData(t *testing.T) {
 	items, err := p.getNomadServiceData(t.Context())
 	require.NoError(t, err)
 	require.Len(t, items, 2)
+}
+
+func TestProvider_Provide_interruptedEventStream(t *testing.T) {
+	testCases := []struct {
+		desc             string
+		throttleDuration time.Duration
+	}{
+		{
+			desc: "without throttling",
+		},
+		{
+			desc:             "with throttling",
+			throttleDuration: 10 * time.Millisecond,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var streams, lists atomic.Int64
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/event/stream":
+					streams.Add(1)
+				case "/v1/services":
+					lists.Add(1)
+					_, _ = w.Write([]byte("[]"))
+				}
+			}))
+			t.Cleanup(ts.Close)
+
+			p := new(Provider)
+			p.SetDefaults()
+			p.Endpoint.Address = ts.URL
+			p.Watch = true
+			p.ThrottleDuration = ptypes.Duration(test.throttleDuration)
+			require.NoError(t, p.Init())
+
+			pool := safe.NewPool(t.Context())
+			t.Cleanup(pool.Stop)
+
+			configurationChan := make(chan dynamic.Message)
+			pool.GoCtx(func(ctx context.Context) {
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-configurationChan:
+					}
+				}
+			})
+
+			require.NoError(t, p.Provide(configurationChan, pool))
+
+			require.Eventually(t, func() bool { return streams.Load() >= 2 }, 5*time.Second, 10*time.Millisecond)
+
+			listed := lists.Load()
+			assert.LessOrEqual(t, listed, streams.Load())
+		})
+	}
 }
