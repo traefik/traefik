@@ -1,6 +1,8 @@
 package consulcatalog
 
 import (
+	"slices"
+
 	"github.com/traefik/traefik/v3/pkg/config/label"
 )
 
@@ -28,4 +30,11 @@ func (p *Provider) getExtraConf(labels map[string]string) (configuration, error)
 	}
 
 	return conf, nil
+}
+
+func (p *Provider) mayBeEnabled(tags []string) bool {
+	return p.ExposedByDefault || slices.ContainsFunc(tags, func(tag string) bool {
+		conf, err := p.getExtraConf(tagsToNeutralLabels([]string{tag}, p.Prefix))
+		return err == nil && conf.Enable
+	})
 }

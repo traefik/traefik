@@ -288,12 +288,12 @@ func (p *Provider) getConsulServicesData(ctx context.Context) ([]itemData, error
 			continue
 		}
 
-		if !extraConf.Enable {
+		if !p.mayBeEnabled(tags) {
 			logger.Debug().Msg("Filtering disabled item")
 			continue
 		}
 
-		matches, err := constraints.MatchTags(tags, p.Constraints)
+		matches, err := constraints.MayMatchTags(tags, p.Constraints)
 		if err != nil {
 			logger.Error().Err(err).Msg("Error matching constraint expressions")
 			continue

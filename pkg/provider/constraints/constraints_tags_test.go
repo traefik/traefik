@@ -108,3 +108,68 @@ func TestMatchTags(t *testing.T) {
 		})
 	}
 }
+
+func TestMayMatchTags(t *testing.T) {
+	testCases := []struct {
+		expr        string
+		tags        []string
+		expected    bool
+		expectedErr bool
+	}{
+		{
+			expr:     "",
+			tags:     []string{"hello", "world"},
+			expected: true,
+		},
+		{
+			expr:     `Tag("world")`,
+			tags:     []string{"hello", "world"},
+			expected: true,
+		},
+		{
+			expr:     `Tag("worlds")`,
+			tags:     []string{"hello", "world"},
+			expected: false,
+		},
+		{
+			expr:     `!Tag("world")`,
+			tags:     []string{"hello", "world"},
+			expected: true,
+		},
+		{
+			expr:     `Tag("hello") && !Tag("world")`,
+			tags:     []string{"hello", "world"},
+			expected: true,
+		},
+		{
+			expr:     `Tag("worlds") && !Tag("world")`,
+			tags:     []string{"hello", "world"},
+			expected: false,
+		},
+		{
+			expr:     `!(Tag("hello") && !TagRegex("^wor.+$"))`,
+			tags:     []string{"hello", "world"},
+			expected: true,
+		},
+		{
+			expr:        `Foo("hello")`,
+			tags:        []string{"hello", "world"},
+			expectedErr: true,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.expr, func(t *testing.T) {
+			t.Parallel()
+
+			matches, err := MayMatchTags(test.tags, test.expr)
+			if test.expectedErr {
+				require.Error(t, err)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, test.expected, matches)
+		})
+	}
+}

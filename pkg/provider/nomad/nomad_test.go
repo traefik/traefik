@@ -1,14 +1,17 @@
 package nomad
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/nomad/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/types"
@@ -465,4 +468,128 @@ func Test_getNomadServiceData(t *testing.T) {
 	items, err := p.getNomadServiceData(t.Context())
 	require.NoError(t, err)
 	require.Len(t, items, 2)
+}
+
+func TestProvider_loadConfiguration_instanceTags(t *testing.T) {
+	testCases := []struct {
+		desc             string
+		exposedByDefault bool
+		constraints      string
+		instances        map[string][]string
+		expected         []string
+	}{
+		{
+			desc:             "exposed by default with a disabled instance",
+			exposedByDefault: true,
+			instances: map[string][]string{
+				"10.0.0.1": nil,
+				"10.0.0.2": {"traefik.enable=false"},
+			},
+			expected: []string{"http://10.0.0.1:80"},
+		},
+		{
+			desc:             "exposed by default with an enabled instance and a disabled instance",
+			exposedByDefault: true,
+			instances: map[string][]string{
+				"10.0.0.1": {"traefik.enable=true"},
+				"10.0.0.2": {"traefik.enable=false"},
+			},
+			expected: []string{"http://10.0.0.1:80"},
+		},
+		{
+			desc: "not exposed by default with an enabled instance and a disabled instance",
+			instances: map[string][]string{
+				"10.0.0.1": {"traefik.enable=true"},
+				"10.0.0.2": {"traefik.enable=false"},
+				"10.0.0.3": nil,
+			},
+			expected: []string{"http://10.0.0.1:80"},
+		},
+		{
+			desc: "not exposed by default without enabled instance",
+			instances: map[string][]string{
+				"10.0.0.1": {"foo"},
+				"10.0.0.2": {"traefik.enable=false"},
+			},
+		},
+		{
+			desc:             "instance excluded by the constraints",
+			exposedByDefault: true,
+			constraints:      "Tag(`public`) && !Tag(`canary`)",
+			instances: map[string][]string{
+				"10.0.0.1": {"public"},
+				"10.0.0.2": {"public", "canary"},
+			},
+			expected: []string{"http://10.0.0.1:80"},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			var tags []string
+			for _, instanceTags := range test.instances {
+				for _, tag := range instanceTags {
+					if !slices.Contains(tags, tag) {
+						tags = append(tags, tag)
+					}
+				}
+			}
+			slices.Sort(tags)
+
+			mux := http.NewServeMux()
+			mux.HandleFunc("/v1/services", func(rw http.ResponseWriter, _ *http.Request) {
+				assert.NoError(t, json.NewEncoder(rw).Encode([]api.ServiceRegistrationListStub{{
+					Namespace: "default",
+					Services:  []*api.ServiceRegistrationStub{{ServiceName: "web", Tags: tags}},
+				}}))
+			})
+			mux.HandleFunc("/v1/service/web", func(rw http.ResponseWriter, req *http.Request) {
+				var registrations []api.ServiceRegistration
+				for address, instanceTags := range test.instances {
+					if req.URL.Query().Get("filter") != "" && !slices.Contains(instanceTags, "traefik.enable=true") {
+						continue
+					}
+
+					registrations = append(registrations, api.ServiceRegistration{
+						ID: address, ServiceName: "web", Address: address, Port: 80, Tags: instanceTags,
+					})
+				}
+				assert.NoError(t, json.NewEncoder(rw).Encode(registrations))
+			})
+
+			server := httptest.NewServer(mux)
+			t.Cleanup(server.Close)
+
+			p := new(Provider)
+			p.SetDefaults()
+			p.Endpoint.Address = server.URL
+			p.ExposedByDefault = test.exposedByDefault
+			p.Constraints = test.constraints
+			require.NoError(t, p.Init())
+
+			var err error
+			p.client, err = createClient(p.namespace, p.Endpoint)
+			require.NoError(t, err)
+
+			configuration, err := p.loadConfiguration(t.Context())
+			require.NoError(t, err)
+
+			if len(test.expected) == 0 {
+				assert.Empty(t, configuration.HTTP.Routers)
+				assert.Empty(t, configuration.HTTP.Services)
+				return
+			}
+
+			assert.Contains(t, configuration.HTTP.Routers, "web")
+			require.Contains(t, configuration.HTTP.Services, "web")
+
+			var urls []string
+			for _, server := range configuration.HTTP.Services["web"].LoadBalancer.Servers {
+				urls = append(urls, server.URL)
+			}
+			assert.ElementsMatch(t, test.expected, urls)
+		})
+	}
 }
