@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
+	"github.com/traefik/traefik/v3/pkg/middlewares/accesslog"
 	"github.com/traefik/traefik/v3/pkg/testhelpers"
 )
 
@@ -177,4 +179,45 @@ func TestDigestAuthUserHeaderCanonical(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, res.StatusCode)
 	assert.True(t, nextCalled)
+}
+
+func TestDigestAuthFailClientUsername(t *testing.T) {
+	testCases := []struct {
+		desc        string
+		headerField string
+	}{
+		{
+			desc: "without header field",
+		},
+		{
+			desc:        "with header field",
+			headerField: "X-User",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {})
+
+			authMiddleware, err := NewDigest(t.Context(), next, dynamic.DigestAuth{
+				Users:       []string{"test:traefik:a2688e031edb4be6a3797f3882655c05"},
+				HeaderField: test.headerField,
+			}, "authName")
+			require.NoError(t, err)
+
+			logData := &accesslog.LogData{Core: accesslog.CoreLogData{}}
+
+			req := testhelpers.MustNewRequest(http.MethodGet, "http://localhost", nil)
+			req = req.WithContext(context.WithValue(req.Context(), accesslog.DataTableKey, logData))
+			req.Header.Set("Authorization", `Digest username="test", realm="traefik"`)
+
+			recorder := httptest.NewRecorder()
+			authMiddleware.ServeHTTP(recorder, req)
+
+			assert.Equal(t, http.StatusUnauthorized, recorder.Code)
+			assert.Equal(t, "test", logData.Core[accesslog.ClientUsername])
+		})
+	}
 }
