@@ -62,12 +62,7 @@ func (d *digestAuth) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 
 	username, authinfo := d.auth.CheckAuth(req)
 	if username == "" {
-		headerField := d.headerField
-		if d.headerField == "" {
-			headerField = "Authorization"
-		}
-
-		auth := goauth.DigestAuthParams(req.Header.Get(headerField))
+		auth := goauth.DigestAuthParams(req.Header.Get(authorizationHeader))
 		if auth["username"] != "" {
 			logData := accesslog.GetLogData(req)
 			if logData != nil {
