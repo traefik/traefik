@@ -483,3 +483,81 @@ func TestFailoverInvalidStatusCodeRange(t *testing.T) {
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "strconv")
 }
+
+func TestFailoverStatusCodeTrailers(t *testing.T) {
+	testCases := []struct {
+		desc                  string
+		handlerStatusCode     int
+		expectedHandler       string
+		expectedAnnounced     string
+		expectedUnannounced   string
+		expectedLeakedPrimary string
+	}{
+		{
+			desc:                  "main handler succeeds and preserves announced and unannounced trailers",
+			handlerStatusCode:     http.StatusOK,
+			expectedHandler:       "handler",
+			expectedAnnounced:     "handler-announced",
+			expectedUnannounced:   "0",
+			expectedLeakedPrimary: "",
+		},
+		{
+			desc:                  "main handler triggers failover without leaking its trailers to fallback",
+			handlerStatusCode:     http.StatusServiceUnavailable,
+			expectedHandler:       "fallback",
+			expectedAnnounced:     "fallback-announced",
+			expectedUnannounced:   "0",
+			expectedLeakedPrimary: "",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			failover, err := New(t.Context(), &dynamic.Failover{
+				Errors: &dynamic.FailoverError{
+					Status: []string{"503"},
+				},
+			})
+			require.NoError(t, err)
+
+			failover.SetHandler(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				rw.Header().Set("server", "handler")
+				rw.Header().Add("Trailer", "X-Announced-Trailer")
+				rw.WriteHeader(test.handlerStatusCode)
+				_, err := rw.Write([]byte("main response"))
+				require.NoError(t, err)
+				rw.Header().Set("X-Announced-Trailer", "handler-announced")
+				rw.Header().Set(http.TrailerPrefix+"Grpc-Status", "0")
+				rw.Header().Set(http.TrailerPrefix+"X-Primary-Only", "leaked")
+			}))
+
+			failover.SetFallbackHandler(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				rw.Header().Set("server", "fallback")
+				rw.Header().Add("Trailer", "X-Announced-Trailer")
+				rw.WriteHeader(http.StatusOK)
+				_, err := rw.Write([]byte("fallback response"))
+				require.NoError(t, err)
+				rw.Header().Set("X-Announced-Trailer", "fallback-announced")
+				rw.Header().Set(http.TrailerPrefix+"Grpc-Status", "0")
+			}))
+
+			server := httptest.NewServer(failover)
+			defer server.Close()
+
+			resp, err := server.Client().Get(server.URL)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+
+			_, err = io.ReadAll(resp.Body)
+			require.NoError(t, err)
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, test.expectedHandler, resp.Header.Get("server"))
+			assert.Equal(t, test.expectedAnnounced, resp.Trailer.Get("X-Announced-Trailer"))
+			assert.Equal(t, test.expectedUnannounced, resp.Trailer.Get("Grpc-Status"))
+			if test.handlerStatusCode == http.StatusServiceUnavailable {
+				assert.Equal(t, test.expectedLeakedPrimary, resp.Trailer.Get("X-Primary-Only"))
+			}
+		})
+	}
+}

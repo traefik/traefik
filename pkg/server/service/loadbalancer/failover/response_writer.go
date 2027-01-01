@@ -29,6 +29,10 @@ func (r *responseWriter) Write(b []byte) (int, error) {
 }
 
 func (r *responseWriter) Header() http.Header {
+	if r.written && !r.needFallback {
+		return r.ResponseWriter.Header()
+	}
+
 	if r.header == nil {
 		r.header = make(http.Header)
 	}
