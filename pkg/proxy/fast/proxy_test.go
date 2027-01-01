@@ -1,6 +1,7 @@
 package fast
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -773,6 +774,85 @@ func TestTransferEncodingChunked(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "chunk 0\nchunk 1\nchunk 2\n", string(body))
+}
+
+func TestStreamingResponseFlushed(t *testing.T) {
+	testCases := []struct {
+		desc     string
+		response string
+		expected string
+	}{
+		{
+			desc:     "chunked response without any chunk yet",
+			response: "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+		},
+		{
+			desc:     "chunked response with a first chunk",
+			response: "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nfoo\r\n",
+			expected: "foo",
+		},
+		{
+			desc:     "response without Content-Length nor body yet",
+			response: "HTTP/1.1 200 OK\r\n\r\n",
+		},
+		{
+			desc:     "response without Content-Length with a partial body",
+			response: "HTTP/1.1 200 OK\r\n\r\nfoo",
+			expected: "foo",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			backendListener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = backendListener.Close() })
+
+			builder := NewProxyBuilder(&transportManagerMock{serversTransport: &dynamic.ServersTransport{MaxIdleConnsPerHost: 1}}, static.FastProxyConfig{})
+
+			proxyHandler, err := builder.Build("", testhelpers.MustParseURL("http://"+backendListener.Addr().String()), true, true)
+			require.NoError(t, err)
+
+			proxyServer := httptest.NewServer(proxyHandler)
+			t.Cleanup(proxyServer.Close)
+
+			done := make(chan struct{})
+			t.Cleanup(func() { close(done) })
+
+			go func() {
+				conn, err := backendListener.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+
+				if _, err := http.ReadRequest(bufio.NewReader(conn)); err != nil {
+					return
+				}
+
+				_, _ = conn.Write([]byte(test.response))
+				<-done
+			}()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			t.Cleanup(cancel)
+
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, proxyServer.URL, http.NoBody)
+			require.NoError(t, err)
+
+			res, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = res.Body.Close() })
+
+			body := make([]byte, len(test.expected))
+			_, err = io.ReadFull(res.Body, body)
+			require.NoError(t, err)
+
+			assert.Equal(t, test.expected, string(body))
+		})
+	}
 }
 
 func TestConnectRequest(t *testing.T) {

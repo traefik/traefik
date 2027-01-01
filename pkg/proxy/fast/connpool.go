@@ -237,6 +237,14 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 		return nil
 	}
 
+	wf := &writeFlusher{r.RW}
+
+	if contentLength < 0 && c.br.Buffered() == 0 {
+		if err := wf.flush(); err != nil {
+			return err
+		}
+	}
+
 	// Chunked response, Content-Length is set to -1 by FastProxy when "Transfer-Encoding: chunked" header is received.
 	if contentLength == -1 {
 		cbr := httputil.NewChunkedReader(c.br)
@@ -247,7 +255,7 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 		}
 		defer c.bufferPool.Put(b)
 
-		if _, err := io.CopyBuffer(&writeFlusher{r.RW}, cbr, b); err != nil {
+		if _, err := io.CopyBuffer(wf, cbr, b); err != nil {
 			return err
 		}
 
@@ -287,7 +295,7 @@ func (c *conn) handleResponse(r rwWithUpgrade) error {
 		}
 		defer c.bufferPool.Put(b)
 
-		if _, err := io.CopyBuffer(r.RW, c.br, b); err != nil {
+		if _, err := io.CopyBuffer(wf, c.br, b); err != nil {
 			return err
 		}
 

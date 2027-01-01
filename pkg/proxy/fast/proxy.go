@@ -81,12 +81,16 @@ func (w *writeFlusher) Write(b []byte) (int, error) {
 		return n, err
 	}
 
+	return n, w.flush()
+}
+
+func (w *writeFlusher) flush() error {
 	// ErrNotSupported is ignored to keep flushing a no-op on writers that cannot flush.
 	if err := http.NewResponseController(w.rw).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return n, err
+		return err
 	}
 
-	return n, nil
+	return nil
 }
 
 type timeoutError struct {
