@@ -15,6 +15,14 @@ type constraintTagFunc func([]string) bool
 // - `Tag(tagValue)`
 // - `TagRegex(regexValue)`.
 func MatchTags(tags []string, expr string) (bool, error) {
+	return matchTags(tags, expr, notTagFunc)
+}
+
+func MayMatchTags(tags []string, expr string) (bool, error) {
+	return matchTags(tags, expr, anyTagFunc)
+}
+
+func matchTags(tags []string, expr string, not func(constraintTagFunc) constraintTagFunc) (bool, error) {
 	if expr == "" {
 		return true, nil
 	}
@@ -22,7 +30,7 @@ func MatchTags(tags []string, expr string) (bool, error) {
 	p, err := predicate.NewParser(predicate.Def{
 		Operators: predicate.Operators{
 			AND: andTagFunc,
-			NOT: notTagFunc,
+			NOT: not,
 			OR:  orTagFunc,
 		},
 		Functions: map[string]any{
@@ -80,5 +88,11 @@ func orTagFunc(a, b constraintTagFunc) constraintTagFunc {
 func notTagFunc(a constraintTagFunc) constraintTagFunc {
 	return func(tags []string) bool {
 		return !a(tags)
+	}
+}
+
+func anyTagFunc(_ constraintTagFunc) constraintTagFunc {
+	return func(_ []string) bool {
+		return true
 	}
 }

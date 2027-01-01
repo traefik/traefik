@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -322,13 +323,12 @@ func (p *Provider) getNomadServiceData(ctx context.Context) ([]item, error) {
 		for _, service := range stub.Services {
 			logger := log.Ctx(ctx).With().Str("serviceName", service.ServiceName).Logger()
 
-			extraConf := p.getExtraConf(service.Tags)
-			if !extraConf.Enable {
+			if !p.mayBeEnabled(service.Tags) {
 				logger.Debug().Msg("Filter Nomad service that is not enabled")
 				continue
 			}
 
-			matches, err := constraints.MatchTags(service.Tags, p.Constraints)
+			matches, err := constraints.MayMatchTags(service.Tags, p.Constraints)
 			if err != nil {
 				logger.Error().Err(err).Msg("Error matching constraint expressions")
 				continue
@@ -470,6 +470,12 @@ func (p *Provider) getExtraConf(tags []string) configuration {
 	}
 
 	return configuration{Enable: enabled, Canary: canary}
+}
+
+func (p *Provider) mayBeEnabled(tags []string) bool {
+	return p.ExposedByDefault || slices.ContainsFunc(tags, func(tag string) bool {
+		return p.getExtraConf([]string{tag}).Enable
+	})
 }
 
 // fetchService queries Nomad API for services matching name,
