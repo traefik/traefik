@@ -24,6 +24,7 @@ type Manager struct {
 	configs        map[string]*runtime.TCPServiceInfo
 	rand           *rand.Rand // For the initial shuffling of load-balancers.
 	healthCheckers map[string]*healthcheck.ServiceTCPHealthChecker
+	services       map[string]tcp.Handler
 }
 
 // NewManager creates a new manager.
@@ -31,6 +32,7 @@ func NewManager(conf *runtime.Configuration, dialerManager *tcp.DialerManager) *
 	return &Manager{
 		dialerManager:  dialerManager,
 		healthCheckers: make(map[string]*healthcheck.ServiceTCPHealthChecker),
+		services:       make(map[string]tcp.Handler),
 		configs:        conf.TCPServices,
 		rand:           rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
@@ -42,6 +44,10 @@ func (m *Manager) BuildTCP(rootCtx context.Context, serviceName string) (tcp.Han
 
 	logger := log.Ctx(rootCtx).With().Str(logs.ServiceName, serviceQualifiedName).Logger()
 	ctx := provider.AddInContext(rootCtx, serviceQualifiedName)
+
+	if handler, ok := m.services[serviceQualifiedName]; ok {
+		return handler, nil
+	}
 
 	conf, ok := m.configs[serviceQualifiedName]
 	if !ok {
@@ -108,7 +114,7 @@ func (m *Manager) BuildTCP(rootCtx context.Context, serviceName string) (tcp.Han
 		}
 
 		if conf.LoadBalancer.HealthCheck != nil {
-			m.healthCheckers[serviceName] = healthcheck.NewServiceTCPHealthChecker(
+			m.healthCheckers[serviceQualifiedName] = healthcheck.NewServiceTCPHealthChecker(
 				ctx,
 				conf.LoadBalancer.HealthCheck,
 				loadBalancer,
@@ -116,6 +122,8 @@ func (m *Manager) BuildTCP(rootCtx context.Context, serviceName string) (tcp.Han
 				slices.Collect(maps.Values(uniqHealthCheckTargets)),
 				serviceQualifiedName)
 		}
+
+		m.services[serviceQualifiedName] = loadBalancer
 
 		return loadBalancer, nil
 
@@ -161,6 +169,8 @@ func (m *Manager) BuildTCP(rootCtx context.Context, serviceName string) (tcp.Han
 			log.Ctx(ctx).Debug().Str("parent", serviceName).Str("child", service.Name).
 				Msg("Child service will update parent on status change")
 		}
+
+		m.services[serviceQualifiedName] = loadBalancer
 
 		return loadBalancer, nil
 
