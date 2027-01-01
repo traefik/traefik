@@ -177,6 +177,14 @@ func (c *Configuration) PopulateUsedBy() {
 			continue
 		}
 
+		for _, midName := range routerInfo.TCPRouter.Middlewares {
+			fullMidName := getQualifiedName(providerName, midName)
+			if _, ok := c.TCPMiddlewares[fullMidName]; !ok {
+				continue
+			}
+			c.TCPMiddlewares[fullMidName].UsedBy = append(c.TCPMiddlewares[fullMidName].UsedBy, routerName)
+		}
+
 		serviceName := getQualifiedName(providerName, routerInfo.TCPRouter.Service)
 		if _, ok := c.TCPServices[serviceName]; !ok {
 			continue
