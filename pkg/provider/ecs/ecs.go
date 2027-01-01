@@ -248,16 +248,16 @@ func (p *Provider) listInstances(ctx context.Context, client *awsClient) ([]ecsI
 					Cluster: &c,
 				})
 				if err != nil {
-					logger.Error().Msgf("Unable to describe tasks for %v", page.TaskArns)
-				} else {
-					for _, t := range resp.Tasks {
-						if p.HealthyTasksOnly && t.HealthStatus != ecstypes.HealthStatusHealthy {
-							logger.Debug().Msgf("Skipping unhealthy task %s", aws.ToString(t.TaskArn))
-							continue
-						}
+					return nil, fmt.Errorf("describing tasks: %w", err)
+				}
 
-						tasks[aws.ToString(t.TaskArn)] = t
+				for _, t := range resp.Tasks {
+					if p.HealthyTasksOnly && t.HealthStatus != ecstypes.HealthStatusHealthy {
+						logger.Debug().Msgf("Skipping unhealthy task %s", aws.ToString(t.TaskArn))
+						continue
 					}
+
+					tasks[aws.ToString(t.TaskArn)] = t
 				}
 			}
 		}

@@ -1,9 +1,19 @@
 package ecs
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/ecs"
+	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 )
 
 func TestChunkIDs(t *testing.T) {
@@ -80,5 +90,47 @@ func TestChunkIDs(t *testing.T) {
 
 			assert.Equal(t, test.expected, outCount)
 		})
+	}
+}
+
+func TestProvider_loadConfiguration_describeTasksError(t *testing.T) {
+	client := newTestClient(t, func(rw http.ResponseWriter, req *http.Request) {
+		if strings.HasSuffix(req.Header.Get("X-Amz-Target"), ".ListTasks") {
+			_, _ = rw.Write([]byte(`{"taskArns":["arn:aws:ecs:us-east-1:123456789012:task/default/0123456789ab"]}`))
+			return
+		}
+
+		rw.WriteHeader(http.StatusBadRequest)
+		_, _ = rw.Write([]byte(`{"__type":"ThrottlingException","message":"Rate exceeded"}`))
+	})
+
+	p := &Provider{}
+	p.SetDefaults()
+	require.NoError(t, p.Init())
+
+	configurationChan := make(chan dynamic.Message, 1)
+
+	err := p.loadConfiguration(t.Context(), client, configurationChan)
+	require.ErrorContains(t, err, "describing tasks")
+	assert.Empty(t, configurationChan)
+}
+
+func newTestClient(t *testing.T, handler http.HandlerFunc) *awsClient {
+	t.Helper()
+
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+
+	cfg := aws.Config{
+		Region:           "us-east-1",
+		BaseEndpoint:     aws.String(server.URL),
+		Credentials:      credentials.NewStaticCredentialsProvider("key", "secret", ""),
+		RetryMaxAttempts: 1,
+	}
+
+	return &awsClient{
+		ecs: ecs.NewFromConfig(cfg),
+		ec2: ec2.NewFromConfig(cfg),
+		ssm: ssm.NewFromConfig(cfg),
 	}
 }
