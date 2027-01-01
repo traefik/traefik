@@ -358,9 +358,10 @@ func (p *Provider) listInstances(ctx context.Context, client *awsClient) ([]ecsI
 					}
 
 					mach = &machine{
-						privateIP: privateIPAddress,
-						ports:     ports,
-						state:     stateName,
+						privateIP:    privateIPAddress,
+						ports:        ports,
+						state:        stateName,
+						healthStatus: task.HealthStatus,
 					}
 				}
 
