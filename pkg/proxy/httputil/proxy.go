@@ -61,7 +61,33 @@ func buildSingleHostProxy(target *url.URL, passHostHeader bool, preservePath boo
 		ErrorHandler:  ErrorHandler,
 	}
 
-	return newH2CUpgradeHandler(proxy)
+	return newEarlyResponseHandler(newH2CUpgradeHandler(proxy))
+}
+
+// noCloseBody prevents httputil.ReverseProxy's deferred outreq.Body.Close from
+// deadlocking on an HTTP/1.1 request body whose Read is still blocked in
+// http.Transport's writeLoop after the backend sent an early response.
+// http.Server.finishRequest closes the original body after flushing the
+// response and aborting any pending read.
+//
+// This is a temporary workaround for https://go.dev/issue/83703.
+// It has to be removed once the go directive in go.mod requires a Go release carrying that fix.
+type noCloseBody struct {
+	io.ReadCloser
+}
+
+func (noCloseBody) Close() error {
+	return nil
+}
+
+func newEarlyResponseHandler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		if req.ProtoMajor == 1 && req.Close && req.Body != nil && req.Body != http.NoBody && req.ContentLength != 0 && req.Context().Value(http.ServerContextKey) != nil {
+			req.Body = noCloseBody{ReadCloser: req.Body}
+		}
+
+		next.ServeHTTP(rw, req)
+	})
 }
 
 func rewriteRequestBuilder(target *url.URL, passHostHeader bool, preservePath bool) func(*httputil.ProxyRequest) {

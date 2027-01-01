@@ -1,9 +1,12 @@
 package httputil
 
 import (
+	"bufio"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -329,4 +332,54 @@ func TestBidirectionalStreamEndedByBackend(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("The end of the stream was not forwarded to the client")
 	}
+}
+
+// TestEarlyBackendResponseForStalledBody ensures that an early HTTP/1.1 response from the backend
+// (such as 408 Request Timeout) is forwarded to the client even when the client has stalled sending
+// its request body with Connection: close. Regression test for https://go.dev/issue/83703.
+func TestEarlyBackendResponseForStalledBody(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				br := bufio.NewReader(c)
+				for {
+					line, err := br.ReadString('\n')
+					if err != nil || line == "\r\n" {
+						break
+					}
+				}
+				_ = c.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+				_, _ = io.Copy(io.Discard, br)
+				_, _ = io.WriteString(c, "HTTP/1.1 408 Request Timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+			}(conn)
+		}
+	}()
+
+	backendURL := testhelpers.MustParseURL("http://" + ln.Addr().String())
+	p := buildSingleHostProxy(backendURL, false, false, 0, http.DefaultTransport, newBufferPool())
+	proxy := httptest.NewServer(p)
+	t.Cleanup(proxy.Close)
+
+	conn, err := net.Dial("tcp", strings.TrimPrefix(proxy.URL, "http://"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	_, err = fmt.Fprintf(conn, "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\nConnection: close\r\n\r\n%s", strings.Repeat("a", 50))
+	require.NoError(t, err)
+
+	err = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	require.NoError(t, err)
+
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, "HTTP/1.1 408 Request Timeout", strings.TrimSpace(line))
 }
