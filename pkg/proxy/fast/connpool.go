@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/http/httputil"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ type rwWithUpgrade struct {
 	ReqMethod string
 	RW        http.ResponseWriter
 	Upgrade   upgradeHandler
+	Trace     *httptrace.ClientTrace
 
 	// ResponseHeaderTimer bounds the wait for the response headers to the responseHeaderTimeout, it is nil when none is configured.
 	// It is armed by roundTrip once the request is written, and stopped once the final response headers are read.
@@ -125,6 +127,10 @@ func (c *conn) readLoop() {
 		}
 
 		r := <-c.RWCh
+		if r.Trace != nil && r.Trace.GotFirstResponseByte != nil {
+			r.Trace.GotFirstResponseByte()
+		}
+
 		if err = c.handleResponse(r); err != nil {
 			c.ErrCh <- err
 			return
