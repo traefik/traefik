@@ -345,6 +345,7 @@ func (p *ReverseProxy) roundTrip(rw http.ResponseWriter, req *http.Request, outR
 			ReqMethod:           req.Method,
 			RW:                  rw,
 			Upgrade:             upgradeResponseHandler(req.Context(), reqUpType),
+			Trace:               trace,
 			ResponseHeaderTimer: responseHeaderTimer,
 		}:
 
