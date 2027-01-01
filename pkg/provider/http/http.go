@@ -71,6 +71,7 @@ func (p *Provider) Init() error {
 		}
 
 		p.httpClient.Transport = &http.Transport{
+			Proxy:           http.ProxyFromEnvironment,
 			TLSClientConfig: tlsConfig,
 		}
 	}

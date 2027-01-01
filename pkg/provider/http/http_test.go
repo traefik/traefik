@@ -14,6 +14,7 @@ import (
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/safe"
 	"github.com/traefik/traefik/v3/pkg/tls"
+	"github.com/traefik/traefik/v3/pkg/types"
 )
 
 func TestProvider_Init(t *testing.T) {
@@ -56,6 +57,20 @@ func TestProvider_Init(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestProvider_Init_tlsProxyFromEnvironment(t *testing.T) {
+	provider := &Provider{
+		Endpoint:     "https://localhost:8080",
+		PollInterval: ptypes.Duration(time.Second),
+		TLS:          &types.ClientTLS{InsecureSkipVerify: true},
+	}
+
+	require.NoError(t, provider.Init())
+
+	transport, ok := provider.httpClient.Transport.(*http.Transport)
+	require.True(t, ok)
+	assert.NotNil(t, transport.Proxy)
 }
 
 func TestProvider_SetDefaults(t *testing.T) {
