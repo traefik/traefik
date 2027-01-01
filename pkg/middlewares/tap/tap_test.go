@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
+	"net/http/httputil"
 	"net/textproto"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -341,6 +343,87 @@ func TestServeHTTP_rejectOnRecordErrorRejectsRequest(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
 	assert.False(t, called, "the request must not reach the backend when its record cannot be sent")
+}
+
+func TestServeHTTP_abortedRecord(t *testing.T) {
+	testCases := []struct {
+		desc                string
+		response            bool
+		rejectOnRecordError bool
+		expectedStatus      int
+		expectedBody        string
+	}{
+		{
+			desc:           "request record",
+			expectedStatus: http.StatusOK,
+			expectedBody:   "pong",
+		},
+		{
+			desc:                "request record, rejecting on record error",
+			rejectOnRecordError: true,
+			expectedStatus:      http.StatusInternalServerError,
+			expectedBody:        http.StatusText(http.StatusInternalServerError) + "\n",
+		},
+		{
+			desc:           "response record",
+			response:       true,
+			expectedStatus: http.StatusOK,
+			expectedBody:   "pong",
+		},
+		{
+			desc:                "response record, rejecting on record error",
+			response:            true,
+			rejectOnRecordError: true,
+			expectedStatus:      http.StatusInternalServerError,
+			expectedBody:        http.StatusText(http.StatusInternalServerError) + "\n",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			tapServer := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				rw.Header().Set("Content-Length", "10")
+				rw.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(tapServer.Close)
+
+			tapURL, err := url.Parse(tapServer.URL)
+			require.NoError(t, err)
+
+			builder := serviceBuilderFunc(func(_ context.Context, _ string) (http.Handler, error) {
+				return httputil.NewSingleHostReverseProxy(tapURL), nil
+			})
+
+			var config dynamic.Tap
+			if test.response {
+				config.Response = responseRecordConfig()
+				config.Response.RejectOnRecordError = test.rejectOnRecordError
+			} else {
+				config.Request = requestRecordConfig()
+				config.Request.RejectOnRecordError = test.rejectOnRecordError
+			}
+
+			handler := newTap(t, config, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				_, err := rw.Write([]byte("pong"))
+				assert.NoError(t, err)
+			}), builder)
+
+			server := httptest.NewServer(handler)
+			t.Cleanup(server.Close)
+
+			resp, err := http.Get(server.URL)
+			require.NoError(t, err)
+
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			assert.Equal(t, test.expectedStatus, resp.StatusCode)
+			assert.Equal(t, test.expectedBody, string(body))
+		})
+	}
 }
 
 // TestServeHTTP_interimRecordStatus asserts that an informational status from a tap service
