@@ -2,7 +2,9 @@ package fast
 
 import (
 	"crypto/tls"
+	"io"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -185,4 +187,109 @@ func TestConnWithTimeouts(t *testing.T) {
 			<-serverDone
 		})
 	}
+}
+
+func TestConnWithTimeoutsWriteRefreshesReadDeadline(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		desc         string
+		readTimeout  time.Duration
+		wantDeadline bool
+	}{
+		{
+			desc:         "write restarts the read deadline",
+			readTimeout:  time.Second,
+			wantDeadline: true,
+		},
+		{
+			desc:         "write does not set a read deadline without read timeout",
+			readTimeout:  0,
+			wantDeadline: false,
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			client, server := net.Pipe()
+			t.Cleanup(func() {
+				_ = client.Close()
+				_ = server.Close()
+			})
+
+			recorder := &deadlineRecordingConn{Conn: client}
+			conn := &connWithTimeouts{
+				Conn:        recorder,
+				readTimeout: test.readTimeout,
+			}
+
+			// A pending Read models the read loop peeking an idle pooled
+			// connection, which arms the read deadline before any request is written.
+			readDone := make(chan struct{})
+			go func() {
+				defer close(readDone)
+				buf := make([]byte, 5)
+				_, _ = io.ReadFull(conn, buf)
+			}()
+
+			if test.readTimeout > 0 {
+				require.Eventually(t, func() bool {
+					return len(recorder.readDeadlineCalls()) == 1
+				}, time.Second, time.Millisecond)
+			}
+
+			writeDone := make(chan error, 1)
+			go func() {
+				_, err := conn.Write([]byte("HELLO"))
+				writeDone <- err
+			}()
+
+			request := make([]byte, 5)
+			_, err := io.ReadFull(server, request)
+			require.NoError(t, err)
+			require.Equal(t, "HELLO", string(request))
+			require.NoError(t, <-writeDone)
+
+			deadlines := recorder.readDeadlineCalls()
+			if !test.wantDeadline {
+				require.Empty(t, deadlines)
+				_, err = server.Write([]byte("WORLD"))
+				require.NoError(t, err)
+				<-readDone
+				return
+			}
+
+			require.Len(t, deadlines, 2)
+			require.True(t, deadlines[1].After(deadlines[0]))
+			require.WithinDuration(t, time.Now().Add(test.readTimeout), deadlines[1], 500*time.Millisecond)
+
+			_, err = server.Write([]byte("WORLD"))
+			require.NoError(t, err)
+			<-readDone
+		})
+	}
+}
+
+type deadlineRecordingConn struct {
+	net.Conn
+
+	mu            sync.Mutex
+	readDeadlines []time.Time
+}
+
+func (c *deadlineRecordingConn) SetReadDeadline(t time.Time) error {
+	c.mu.Lock()
+	c.readDeadlines = append(c.readDeadlines, t)
+	c.mu.Unlock()
+
+	return c.Conn.SetReadDeadline(t)
+}
+
+func (c *deadlineRecordingConn) readDeadlineCalls() []time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return append([]time.Time(nil), c.readDeadlines...)
 }
