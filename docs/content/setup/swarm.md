@@ -298,8 +298,10 @@ You can enable distributed tracing to follow requests through Traefik.
 ```yaml
 command:
   # ...
-  - "--tracing.otel=true"
-  - "--tracing.otel.grpcendpoint=otel-collector:4317"
+  - "--tracing.otlp.grpc.endpoint=otel-collector:4317"
+  - "--tracing.otlp.grpc.insecure=true" # Remove if the collector uses TLS
+  # To send traces over HTTP instead, replace the two lines above with:
+  # - "--tracing.otlp.http.endpoint=http://otel-collector:4318/v1/traces"
 ```
 
 !!! note

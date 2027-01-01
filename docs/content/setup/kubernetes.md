@@ -386,9 +386,10 @@ Distributed tracing helps understand request latency and flow through your syste
 
 ```yaml
 additionalArguments:
-  - "--tracing.otel=true"
-  - "--tracing.otel.grpcendpoint=otel-collector.observability:4317" # Adjust endpoint as needed
-  - "--tracing.otel.httpendpoint=otel-collector.observability:4318" # Adjust endpoint as needed
+  - "--tracing.otlp.grpc.endpoint=otel-collector.observability:4317" # Adjust endpoint as needed
+  - "--tracing.otlp.grpc.insecure=true" # Remove if the collector uses TLS
+  # To send traces over HTTP instead, replace the two lines above with:
+  # - "--tracing.otlp.http.endpoint=http://otel-collector.observability:4318/v1/traces"
 ```
 
 This enables OTel tracing and specifies the collector endpoint. Consult the [Tracing Documentation](../reference/install-configuration/observability/tracing.md) for details on OTel tracing.
