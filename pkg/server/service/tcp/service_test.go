@@ -1,12 +1,17 @@
 package tcp
 
 import (
+	"context"
+	"net"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	ptypes "github.com/traefik/paerser/types"
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/config/runtime"
+	"github.com/traefik/traefik/v3/pkg/healthcheck"
 	"github.com/traefik/traefik/v3/pkg/server/provider"
 	"github.com/traefik/traefik/v3/pkg/tcp"
 )
@@ -350,6 +355,86 @@ func TestManager_BuildTCP(t *testing.T) {
 
 				assert.Equal(t, test.expectedStatus, serviceInfo.Status)
 				assert.Equal(t, test.expectedErrs, serviceInfo.Err)
+			}
+		})
+	}
+}
+
+func TestManager_LaunchHealthCheck(t *testing.T) {
+	testCases := []struct {
+		desc      string
+		services  []string
+		providers []string
+	}{
+		{
+			desc:      "service built twice",
+			services:  []string{"foo@file"},
+			providers: []string{"file", "file"},
+		},
+		{
+			desc:      "services with the same name in two providers",
+			services:  []string{"foo@file", "foo@docker"},
+			providers: []string{"file", "docker"},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+
+			address := listener.Addr().String()
+			require.NoError(t, listener.Close())
+
+			configs := make(map[string]*runtime.TCPServiceInfo)
+			for _, name := range test.services {
+				configs[name] = &runtime.TCPServiceInfo{
+					TCPService: &dynamic.TCPService{
+						LoadBalancer: &dynamic.TCPServersLoadBalancer{
+							Servers: []dynamic.TCPServer{{Address: address}},
+							HealthCheck: &dynamic.TCPServerHealthCheck{
+								Interval: ptypes.Duration(10 * time.Millisecond),
+								Timeout:  ptypes.Duration(time.Second),
+							},
+						},
+					},
+				}
+			}
+
+			dialerManager := tcp.NewDialerManager(nil)
+			dialerManager.Update(map[string]*dynamic.TCPServersTransport{"default@internal": {}})
+
+			manager := NewManager(&runtime.Configuration{TCPServices: configs}, dialerManager)
+
+			down := make([]chan struct{}, len(test.providers))
+			for i, providerName := range test.providers {
+				handler, err := manager.BuildTCP(provider.AddInContext(t.Context(), "router@"+providerName), "foo")
+				require.NoError(t, err)
+
+				updater, ok := handler.(healthcheck.StatusUpdater)
+				require.True(t, ok)
+
+				down[i] = make(chan struct{})
+				require.NoError(t, updater.RegisterStatusUpdater(func(up bool) {
+					if !up {
+						close(down[i])
+					}
+				}))
+			}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+
+			manager.LaunchHealthCheck(ctx)
+
+			for i := range down {
+				select {
+				case <-down[i]:
+				case <-time.After(5 * time.Second):
+					t.Fatalf("handler %d was not updated by the health check", i)
+				}
 			}
 		})
 	}
