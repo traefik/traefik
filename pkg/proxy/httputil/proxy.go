@@ -120,6 +120,8 @@ func rewriteRequestBuilder(target *url.URL, passHostHeader bool, preservePath bo
 			pr.Out.Trailer[name] = nil
 		}
 
+		pr.Out.Body = newRequestBody(pr.Out)
+
 		pr.Out.Proto = "HTTP/1.1"
 		pr.Out.ProtoMajor = 1
 		pr.Out.ProtoMinor = 1
