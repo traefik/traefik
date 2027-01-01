@@ -44,7 +44,7 @@ require (
 	github.com/klauspost/compress v1.20.4
 	github.com/kvtools/consul v1.0.2
 	github.com/kvtools/etcdv3 v1.0.3
-	github.com/kvtools/redis v1.2.1
+	github.com/kvtools/redis v1.3.1
 	github.com/kvtools/valkeyrie v1.0.0
 	github.com/kvtools/zookeeper v1.0.2
 	github.com/miekg/dns v1.1.74
