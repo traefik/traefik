@@ -30,6 +30,8 @@ const defaultTemplateRule = "Host(`{{ normalize .Name }}`)"
 // ProviderName is the Consul Catalog provider name.
 const ProviderName = "consulcatalog"
 
+const requestTimeout = 30 * time.Second
+
 var _ provider.Provider = (*Provider)(nil)
 
 type itemData struct {
@@ -271,9 +273,10 @@ func (p *Provider) getConsulServicesData(ctx context.Context) ([]itemData, error
 	// The query option "Filter" is not supported by /catalog/services.
 	// https://www.consul.io/api/catalog.html#list-services
 	opts := &api.QueryOptions{AllowStale: p.Stale, RequireConsistent: p.RequireConsistent, UseCache: p.Cache}
-	opts = opts.WithContext(ctx)
 
-	serviceNames, _, err := p.client.Catalog().Services(opts)
+	requestCtx, cancel := context.WithTimeout(ctx, requestTimeout)
+	serviceNames, _, err := p.client.Catalog().Services(opts.WithContext(requestCtx))
+	cancel()
 	if err != nil {
 		return nil, err
 	}
@@ -364,14 +367,15 @@ func (p *Provider) fetchService(ctx context.Context, name string, connectEnabled
 	}
 
 	opts := &api.QueryOptions{AllowStale: p.Stale, RequireConsistent: p.RequireConsistent, UseCache: p.Cache}
-	opts = opts.WithContext(ctx)
 
 	healthFunc := p.client.Health().Service
 	if connectEnabled {
 		healthFunc = p.client.Health().Connect
 	}
 
-	consulServices, _, err := healthFunc(name, tagFilter, false, opts)
+	requestCtx, cancel := context.WithTimeout(ctx, requestTimeout)
+	consulServices, _, err := healthFunc(name, tagFilter, false, opts.WithContext(requestCtx))
+	cancel()
 	if err != nil {
 		return nil, nil, err
 	}
