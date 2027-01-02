@@ -200,3 +200,30 @@ type MetricsMock struct {
 func (m *MetricsMock) ServiceServerUpGauge() gokitmetrics.Gauge {
 	return m.Gauge
 }
+
+type syncGauge struct {
+	mu    sync.Mutex
+	value float64
+}
+
+func (g *syncGauge) With(_ ...string) gokitmetrics.Gauge {
+	return g
+}
+
+func (g *syncGauge) Set(value float64) {
+	g.mu.Lock()
+	g.value = value
+	g.mu.Unlock()
+}
+
+func (g *syncGauge) Add(delta float64) {
+	g.mu.Lock()
+	g.value += delta
+	g.mu.Unlock()
+}
+
+func (g *syncGauge) Value() float64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.value
+}
