@@ -3,10 +3,18 @@ package tls
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/mldsa"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -486,43 +494,60 @@ func TestManager_Get_DefaultValues(t *testing.T) {
 	}, config.CipherSuites)
 }
 
-func TestHasPostQuantumCurve(t *testing.T) {
+func TestIsPostQuantumOnly(t *testing.T) {
 	testCases := []struct {
-		desc   string
-		curves []string
-		want   bool
+		desc       string
+		minVersion string
+		curves     []string
+		want       bool
 	}{
 		{
-			desc:   "classical curves only",
-			curves: []string{"CurveP521", "CurveP384", "X25519"},
+			desc: "defaults",
 		},
 		{
-			desc:   "RFC names only",
-			curves: []string{"secp256r1", "x25519"},
+			desc:       "TLS 1.3 without curves",
+			minVersion: "VersionTLS13",
 		},
 		{
-			desc:   "unknown curve",
-			curves: []string{"foobar"},
+			desc:       "TLS 1.3 with classical curves",
+			minVersion: "VersionTLS13",
+			curves:     []string{"CurveP521", "x25519"},
 		},
 		{
-			desc:   "X25519MLKEM768",
-			curves: []string{"X25519", "X25519MLKEM768"},
-			want:   true,
+			desc:       "TLS 1.3 with post-quantum and classical curves",
+			minVersion: "VersionTLS13",
+			curves:     []string{"X25519MLKEM768", "X25519"},
 		},
 		{
-			desc:   "SecP256r1MLKEM768 RFC name",
-			curves: []string{"secp256r1mlkem768"},
-			want:   true,
+			desc:       "TLS 1.3 with an unknown curve",
+			minVersion: "VersionTLS13",
+			curves:     []string{"X25519MLKEM768", "foobar"},
 		},
 		{
-			desc:   "SecP384r1MLKEM1024",
-			curves: []string{"CurveP384", "SecP384r1MLKEM1024"},
-			want:   true,
+			desc:   "post-quantum curves without minimum version",
+			curves: []string{"X25519MLKEM768"},
 		},
 		{
-			desc:   "MLKEM1024",
-			curves: []string{"MLKEM1024"},
-			want:   true,
+			desc:       "post-quantum curves with TLS 1.2",
+			minVersion: "VersionTLS12",
+			curves:     []string{"X25519MLKEM768"},
+		},
+		{
+			desc:       "post-quantum curves with an unknown minimum version",
+			minVersion: "foobar",
+			curves:     []string{"X25519MLKEM768"},
+		},
+		{
+			desc:       "TLS 1.3 with all the post-quantum curves",
+			minVersion: "VersionTLS13",
+			curves:     []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", "MLKEM1024"},
+			want:       true,
+		},
+		{
+			desc:       "TLS 1.3 with a post-quantum curve RFC name",
+			minVersion: "VersionTLS13",
+			curves:     []string{"secp256r1mlkem768"},
+			want:       true,
 		},
 	}
 
@@ -530,7 +555,7 @@ func TestHasPostQuantumCurve(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, test.want, hasPostQuantumCurve(test.curves))
+			assert.Equal(t, test.want, IsPostQuantumOnly(test.minVersion, test.curves))
 		})
 	}
 }
@@ -595,4 +620,154 @@ func TestManager_Get_PostQuantumCurvePreferences(t *testing.T) {
 			assert.Equal(t, test.expected, client.ConnectionState().CurveID)
 		})
 	}
+}
+
+func TestManager_Get_CertificateKeyTypes(t *testing.T) {
+	testCases := []struct {
+		desc             string
+		generateKey      func() (crypto.Signer, error)
+		expectedTLS12Err string
+	}{
+		{
+			desc:        "RSA",
+			generateKey: func() (crypto.Signer, error) { return rsa.GenerateKey(rand.Reader, 2048) },
+		},
+		{
+			desc:        "ECDSA",
+			generateKey: func() (crypto.Signer, error) { return ecdsa.GenerateKey(elliptic.P256(), rand.Reader) },
+		},
+		{
+			desc: "Ed25519",
+			generateKey: func() (crypto.Signer, error) {
+				_, key, err := ed25519.GenerateKey(rand.Reader)
+				return key, err
+			},
+		},
+		{
+			desc:             "ML-DSA-44",
+			generateKey:      func() (crypto.Signer, error) { return mldsa.GenerateKey(mldsa.MLDSA44()) },
+			expectedTLS12Err: "tls: ML-DSA certificates require TLS 1.3",
+		},
+		{
+			desc:             "ML-DSA-65",
+			generateKey:      func() (crypto.Signer, error) { return mldsa.GenerateKey(mldsa.MLDSA65()) },
+			expectedTLS12Err: "tls: ML-DSA certificates require TLS 1.3",
+		},
+		{
+			desc:             "ML-DSA-87",
+			generateKey:      func() (crypto.Signer, error) { return mldsa.GenerateKey(mldsa.MLDSA87()) },
+			expectedTLS12Err: "tls: ML-DSA certificates require TLS 1.3",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			caCert, caKey := generateCertificate(t, test.generateKey, &x509.Certificate{
+				SerialNumber:          big.NewInt(1),
+				Subject:               pkix.Name{CommonName: "ca"},
+				NotBefore:             time.Now(),
+				NotAfter:              time.Now().Add(time.Hour),
+				KeyUsage:              x509.KeyUsageCertSign,
+				BasicConstraintsValid: true,
+				IsCA:                  true,
+			}, nil, nil)
+			serverCert, serverKey := generateCertificate(t, test.generateKey, &x509.Certificate{
+				SerialNumber: big.NewInt(2),
+				DNSNames:     []string{"example.com"},
+				NotBefore:    time.Now(),
+				NotAfter:     time.Now().Add(time.Hour),
+				ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+			}, caCert, caKey)
+			clientCert, clientKey := generateCertificate(t, test.generateKey, &x509.Certificate{
+				SerialNumber: big.NewInt(3),
+				Subject:      pkix.Name{CommonName: "client"},
+				NotBefore:    time.Now(),
+				NotAfter:     time.Now().Add(time.Hour),
+				ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+			}, caCert, caKey)
+
+			serverKeyDER, err := x509.MarshalPKCS8PrivateKey(serverKey)
+			require.NoError(t, err)
+
+			caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caCert.Raw})
+
+			tlsManager := NewManager(nil)
+			tlsManager.UpdateConfigs(t.Context(), nil, map[string]Options{
+				"default": {
+					ClientAuth: ClientAuth{
+						CAFiles:        []types.FileOrContent{types.FileOrContent(caPEM)},
+						ClientAuthType: "RequireAndVerifyClientCert",
+					},
+				},
+			}, []*CertAndStores{{
+				CertFile: types.FileOrContent(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: serverCert.Raw})),
+				KeyFile:  types.FileOrContent(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: serverKeyDER})),
+			}})
+
+			serverConfig, err := tlsManager.Get("default", "default")
+			require.NoError(t, err)
+
+			roots := x509.NewCertPool()
+			roots.AddCert(caCert)
+
+			for _, version := range []uint16{tls.VersionTLS12, tls.VersionTLS13} {
+				t.Run(tls.VersionName(version), func(t *testing.T) {
+					clientConn, serverConn := net.Pipe()
+					t.Cleanup(func() {
+						_ = clientConn.Close()
+						_ = serverConn.Close()
+					})
+
+					server := tls.Server(serverConn, serverConfig)
+					serverErr := make(chan error, 1)
+					go func() {
+						serverErr <- server.HandshakeContext(t.Context())
+					}()
+
+					client := tls.Client(clientConn, &tls.Config{
+						ServerName:   "example.com",
+						RootCAs:      roots,
+						Certificates: []tls.Certificate{{Certificate: [][]byte{clientCert.Raw}, PrivateKey: clientKey}},
+						MinVersion:   version,
+						MaxVersion:   version,
+					})
+					err := client.HandshakeContext(t.Context())
+
+					if version == tls.VersionTLS12 && test.expectedTLS12Err != "" {
+						assert.ErrorContains(t, err, "tls: internal error")
+						_ = clientConn.Close()
+						assert.ErrorContains(t, <-serverErr, test.expectedTLS12Err)
+						return
+					}
+
+					require.NoError(t, err)
+					require.NoError(t, <-serverErr)
+					assert.Equal(t, serverCert.Raw, client.ConnectionState().PeerCertificates[0].Raw)
+					assert.Equal(t, clientCert.Raw, server.ConnectionState().PeerCertificates[0].Raw)
+				})
+			}
+		})
+	}
+}
+
+// generateCertificate generates a key and a certificate for it, signed by parent, or self-signed when parent is nil.
+func generateCertificate(t *testing.T, generateKey func() (crypto.Signer, error), template, parent *x509.Certificate, parentKey crypto.Signer) (*x509.Certificate, crypto.Signer) {
+	t.Helper()
+
+	key, err := generateKey()
+	require.NoError(t, err)
+
+	if parent == nil {
+		parent, parentKey = template, key
+	}
+
+	certDER, err := x509.CreateCertificate(rand.Reader, template, parent, key.Public(), parentKey)
+	require.NoError(t, err)
+
+	cert, err := x509.ParseCertificate(certDER)
+	require.NoError(t, err)
+
+	return cert, key
 }

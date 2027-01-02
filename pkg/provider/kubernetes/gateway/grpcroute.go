@@ -457,13 +457,25 @@ func (p *Provider) loadGRPCServers(gatewayName, gatewayNamespace, namespace stri
 			serversTransport, resolvedRefCondition = p.loadServersTransport(namespace, policy, listener.BackendClientCertificates)
 
 			policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, resolvedRefCondition)
+
+			// An invalid TLS option rejects the policy as an unresolved reference does,
+			// so that the backend is not reached with TLS settings weaker than the ones the policy asks for.
+			var errReason gatev1.PolicyConditionReason
+			var errMessage string
 			if resolvedRefCondition.Status == metav1.ConditionFalse {
+				errReason, errMessage = gatev1.BackendTLSPolicyReasonNoValidCACertificate, resolvedRefCondition.Message
+			} else if err := applyTLSOptions(serversTransport, policy.Spec.Options); err != nil {
+				errReason, errMessage = gatev1.PolicyReasonInvalid, err.Error()
+			}
+
+			if errReason != "" {
 				policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, metav1.Condition{
 					Type:               string(gatev1.PolicyConditionAccepted),
 					Status:             metav1.ConditionFalse,
 					ObservedGeneration: policy.Generation,
 					LastTransitionTime: metav1.Now(),
-					Reason:             string(gatev1.BackendTLSPolicyReasonNoValidCACertificate),
+					Reason:             string(errReason),
+					Message:            errMessage,
 				})
 			} else {
 				policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, metav1.Condition{
@@ -479,14 +491,14 @@ func (p *Provider) loadGRPCServers(gatewayName, gatewayNamespace, namespace stri
 
 			// When something went wrong during the loading of a ServersTransport,
 			// we stop here and return a route condition error.
-			if resolvedRefCondition.Status == metav1.ConditionFalse {
+			if errReason != "" {
 				return nil, nil, nil, &metav1.Condition{
 					Type:               string(gatev1.RouteConditionResolvedRefs),
 					Status:             metav1.ConditionFalse,
 					ObservedGeneration: route.Generation,
 					LastTransitionTime: metav1.Now(),
 					Reason:             string(gatev1.RouteReasonRefNotPermitted),
-					Message:            fmt.Sprintf("Cannot apply BackendTLSPolicy for Service %s/%s: %s", namespace, string(backendRef.Name), resolvedRefCondition.Message),
+					Message:            fmt.Sprintf("Cannot apply BackendTLSPolicy for Service %s/%s: %s", namespace, string(backendRef.Name), errMessage),
 				}
 			}
 

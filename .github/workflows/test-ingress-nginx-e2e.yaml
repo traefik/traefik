@@ -1,0 +1,105 @@
+name: Test ingress-nginx e2e
+
+on:
+  pull_request:
+    branches:
+      - '*'
+    paths:
+      - '.github/workflows/test-ingress-nginx-e2e.yaml'
+      - 'pkg/provider/kubernetes/ingress-nginx/**'
+      - 'integration/ingressnginx/**'
+
+env:
+  CGO_ENABLED: 0
+
+permissions:
+  contents: read
+
+jobs:
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v6.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v6.4.0
+        with:
+          go-version-file: '.go-version'
+          check-latest: true
+
+      - name: Avoid generating webui
+        run: |
+          touch webui/static/index.html
+
+      - name: Build binary
+        run: make binary-linux-amd64
+
+      - name: Artifact traefik binary
+        uses: actions/upload-artifact@v6.0.0
+        with:
+          name: traefik-ingress-nginx-e2e
+          path: ./dist/linux/amd64/traefik
+          retention-days: 1
+
+  test-ingress-nginx-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs:
+      - build
+    strategy:
+      fail-fast: false
+      matrix:
+        parallel: [4]
+        index: [0, 1, 2, 3]
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v6.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v6.4.0
+        with:
+          go-version-file: '.go-version'
+          check-latest: true
+
+      - name: Download traefik binary
+        uses: actions/download-artifact@v7.0.0
+        with:
+          name: traefik-ingress-nginx-e2e
+          path: ./dist/linux/amd64/
+
+      - name: Build image
+        run: |
+          chmod +x ./dist/linux/amd64/traefik
+          docker buildx build --load --platform=linux/amd64 -t traefik/traefik:ingress-nginx-e2e -f Dockerfile .
+
+      - name: Ingress-nginx e2e tests
+        run: |
+          set -o pipefail
+          SUITES=$(grep -ho '^func Test[A-Za-z0-9_]*' integration/ingressnginx/*_test.go \
+            | sed 's/^func //' | sort \
+            | awk -v n=${{ matrix.parallel }} -v i=${{ matrix.index }} '(NR - 1) % n == i' \
+            | paste -sd '|' -)
+          go test ./integration/ingressnginx -v -count=1 -timeout=40m -tags ingressNginxE2E -run "^(${SUITES})$" | tee e2e.log
+
+      - name: Durations
+        if: always()
+        run: |
+          {
+            echo '| Suite | Result | Duration |'
+            echo '|---|---|---|'
+            grep -E '^--- (PASS|FAIL|SKIP): Test' e2e.log \
+              | sed -E 's/^--- ([A-Z]+): (Test[^ ]+) \(([0-9.]+)s\)$/\3 \2 \1/' \
+              | sort -rn \
+              | awk '{ printf "| %s | %s | %ss |\n", $2, $3, $1 }'
+            grep -E '^(ok|FAIL)\s' e2e.log || true
+          } >> "$GITHUB_STEP_SUMMARY"

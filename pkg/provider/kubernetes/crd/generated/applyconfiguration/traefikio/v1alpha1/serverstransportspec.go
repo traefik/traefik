@@ -54,6 +54,8 @@ type ServersTransportSpecApplyConfiguration struct {
 	MinVersion *string `json:"minVersion,omitempty"`
 	// MaxVersion defines the maximum TLS version to use when contacting backend servers.
 	MaxVersion *string `json:"maxVersion,omitempty"`
+	// CurvePreferences defines the key exchanges to offer when contacting backend servers.
+	CurvePreferences []string `json:"curvePreferences,omitempty"`
 	// MaxIdleConnsPerHost controls the maximum idle (keep-alive) to keep per-host.
 	MaxIdleConnsPerHost *int `json:"maxIdleConnsPerHost,omitempty"`
 	// ForwardingTimeouts defines the timeouts for requests forwarded to the backend servers.
@@ -148,6 +150,16 @@ func (b *ServersTransportSpecApplyConfiguration) WithMinVersion(value string) *S
 // If called multiple times, the MaxVersion field is set to the value of the last call.
 func (b *ServersTransportSpecApplyConfiguration) WithMaxVersion(value string) *ServersTransportSpecApplyConfiguration {
 	b.MaxVersion = &value
+	return b
+}
+
+// WithCurvePreferences adds the given value to the CurvePreferences field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the CurvePreferences field.
+func (b *ServersTransportSpecApplyConfiguration) WithCurvePreferences(values ...string) *ServersTransportSpecApplyConfiguration {
+	for i := range values {
+		b.CurvePreferences = append(b.CurvePreferences, values[i])
+	}
 	return b
 }
 

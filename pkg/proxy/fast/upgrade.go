@@ -85,7 +85,7 @@ func upgradeResponseHandler(ctx context.Context, reqUpType string) upgradeHandle
 		spc := switchProtocolCopier{user: conn, backend: backConn}
 		go spc.copyToBackend(errCh)
 		go spc.copyFromBackend(errCh)
-		<-errCh
+		<-errCh //nolint:errcheck // Waits for one of the copies to end, its error is not relevant.
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/traefik/traefik/v3/pkg/config/dynamic"
 	"github.com/traefik/traefik/v3/pkg/middlewares"
+	"github.com/traefik/traefik/v3/pkg/middlewares/ingressnginx"
 	"github.com/traefik/traefik/v3/pkg/middlewares/observability"
 )
 
@@ -130,6 +131,8 @@ func (rt *rewriteTarget) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		http.Redirect(rw, req, newTargetURL.String(), http.StatusFound)
 		return
 	}
+
+	req = ingressnginx.WithRequestURI(req)
 
 	if rt.xForwardedPrefix != "" {
 		prefix := rt.xForwardedPrefix

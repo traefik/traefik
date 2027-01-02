@@ -7080,6 +7080,127 @@ func TestLoadHTTPRoutes(t *testing.T) {
 			},
 		},
 		{
+			desc:  "Simple HTTPRoute and BackendTLSPolicy with TLS options",
+			paths: []string{"services.yml", "httproute/with_backend_tls_policy_options.yml"},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					Services:          map[string]*dynamic.TCPService{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"listener-web-http-5b3226d4ebd42b7200f1": {
+							EntryPoints: []string{"web"},
+							Rule:        `Host("*")`,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93": {
+							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
+							Service:    "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr",
+							Rule:       `Host("foo.com") && Path("/bar")`,
+							Priority:   100008,
+							RuleSyntax: "default",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/matches/0"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares: map[string]*dynamic.Middleware{},
+					Services: map[string]*dynamic.Service{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-whoami-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-whoami-0": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Strategy: dynamic.BalancerStrategyWRR,
+								Servers: []dynamic.Server{
+									{
+										URL: "https://10.10.0.1:80",
+									},
+									{
+										URL: "https://10.10.0.2:80",
+									},
+								},
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: ptypes.Duration(100 * time.Millisecond),
+								},
+								ServersTransport: "httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-whoami-0",
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/spec/ports/1"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute", Namespace: "default", Name: "http-app-1", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "80",
+								},
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.ServersTransport{
+						"httproute-default-http-app-1-gw-default-my-gateway-ep-web-0-799bcbf0c2317c5d1c93-svc-default-whoami-0": {
+							ServerName:       "whoami",
+							MinVersion:       "VersionTLS13",
+							MaxVersion:       "VersionTLS13",
+							CipherSuites:     []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"},
+							CurvePreferences: []string{"X25519MLKEM768"},
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "BackendTLSPolicy", Namespace: "default", Name: "policy-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "BackendTLSPolicy", Namespace: "default", Name: "policy-1", Path: "/spec"},
+									},
+								},
+							},
+						},
+					},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+		{
 			desc:     "Simple HTTPRoute with NativeLBByDefault enabled",
 			paths:    []string{"services.yml", "httproute/simple.yml"},
 			nativeLB: true,
@@ -10335,6 +10456,127 @@ func TestLoadGRPCRoutes(t *testing.T) {
 					ServersTransports: map[string]*dynamic.ServersTransport{
 						"grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-svc-default-whoami-0": {
 							ServerName: "whoami",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "BackendTLSPolicy", Namespace: "default", Name: "backend-tls-policy"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "BackendTLSPolicy", Namespace: "default", Name: "backend-tls-policy", Path: "/spec"},
+									},
+								},
+							},
+						},
+					},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+				},
+			},
+		},
+		{
+			desc:  "Simple GRPCRoute and BackendTLSPolicy with TLS options",
+			paths: []string{"services.yml", "grpcroute/with_backend_tls_policy_options.yml"},
+			entryPoints: map[string]Entrypoint{"web": {
+				Address: ":80",
+			}},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers:           map[string]*dynamic.TCPRouter{},
+					Middlewares:       map[string]*dynamic.TCPMiddleware{},
+					Services:          map[string]*dynamic.TCPService{},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers: map[string]*dynamic.Router{
+						"listener-web-http-5b3226d4ebd42b7200f1": {
+							EntryPoints: []string{"web"},
+							Rule:        `Host("*")`,
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+						"grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296": {
+							ParentRefs: []string{"listener-web-http-5b3226d4ebd42b7200f1"},
+							Service:    "grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-wrr",
+							Rule:       `Host("foo.com") && PathPrefix("/")`,
+							Priority:   22,
+							RuleSyntax: "default",
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1", Path: "/spec/rules/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares: map[string]*dynamic.Middleware{},
+					Services: map[string]*dynamic.Service{
+						"grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-wrr": {
+							Weighted: &dynamic.WeightedRoundRobin{
+								Services: []dynamic.WRRService{
+									{
+										Name:   "grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-svc-default-whoami-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+						"grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-svc-default-whoami-0": {
+							LoadBalancer: &dynamic.ServersLoadBalancer{
+								Strategy: dynamic.BalancerStrategyWRR,
+								Servers: []dynamic.Server{
+									{
+										URL: "https://10.10.0.1:80",
+									},
+									{
+										URL: "https://10.10.0.2:80",
+									},
+								},
+								PassHostHeader: new(true),
+								ResponseForwarding: &dynamic.ResponseForwarding{
+									FlushInterval: ptypes.Duration(100 * time.Millisecond),
+								},
+								ServersTransport: "grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-svc-default-whoami-0",
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/spec/ports/1"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GRPCRoute", Namespace: "default", Name: "grpc-app-1", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "80",
+								},
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.ServersTransport{
+						"grpcroute-default-grpc-app-1-gw-default-my-gateway-ep-web-0-0abda411573f19f36296-svc-default-whoami-0": {
+							ServerName:       "whoami",
+							MinVersion:       "VersionTLS13",
+							MaxVersion:       "VersionTLS13",
+							CipherSuites:     []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"},
+							CurvePreferences: []string{"X25519MLKEM768"},
 							Metadata: &dynamic.Metadata{
 								Kubernetes: &dynamic.KubernetesMetadata{
 									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "BackendTLSPolicy", Namespace: "default", Name: "backend-tls-policy"},
@@ -16201,6 +16443,261 @@ func TestLoadTLSRoutes(t *testing.T) {
 			},
 		},
 		{
+			desc:  "Simple TLSRoute and BackendTLSPolicy with TLS options",
+			paths: []string{"services.yml", "tlsroute/with_backend_tls_policy_options.yml"},
+			entryPoints: map[string]Entrypoint{"tls": {
+				Address: ":9001",
+			}},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers: map[string]*dynamic.TCPRouter{
+						"deny-unknown-host": {
+							Rule:     "HostSNI(`*`) && !ALPN(`h2`) && !ALPN(`http/1.1`)",
+							Priority: 1,
+							Service:  "deny-unknown-host",
+							TLS:      &dynamic.RouterTCPTLSConfig{},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5": {
+							EntryPoints: []string{"tls"},
+							Service:     "tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-wrr",
+							Rule:        `HostSNI("foo.com")`,
+							Priority:    7,
+							RuleSyntax:  "default",
+							TLS:         &dynamic.RouterTCPTLSConfig{},
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares: map[string]*dynamic.TCPMiddleware{},
+					Services: map[string]*dynamic.TCPService{
+						"deny-unknown-host": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-wrr": {
+							Weighted: &dynamic.TCPWeightedRoundRobin{
+								Services: []dynamic.TCPWRRService{
+									{
+										Name:   "tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-svc-default-whoami-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-svc-default-whoami-0": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{
+								Servers: []dynamic.TCPServer{
+									{
+										Address: "10.10.0.1:80",
+										TLS:     true,
+									},
+									{
+										Address: "10.10.0.2:80",
+										TLS:     true,
+									},
+								},
+								ServersTransport: "tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-svc-default-whoami-0",
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/spec/ports/1"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "80",
+								},
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{
+						"tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-svc-default-whoami-0": {
+							TLS: &dynamic.TLSClientConfig{
+								ServerName:       "whoami",
+								MinVersion:       "VersionTLS13",
+								MaxVersion:       "VersionTLS13",
+								CipherSuites:     []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"},
+								CurvePreferences: []string{"X25519MLKEM768"},
+							},
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "BackendTLSPolicy", Namespace: "default", Name: "policy-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "BackendTLSPolicy", Namespace: "default", Name: "policy-1", Path: "/spec"},
+									},
+								},
+							},
+						},
+					},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					Services:          map[string]*dynamic.Service{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{},
+					Certificates: []*tls.CertAndStores{
+						{
+							CertFile: types.FileOrContent(listenerCert),
+							KeyFile:  types.FileOrContent(listenerKey),
+						},
+					},
+				},
+			},
+		},
+		{
+			desc:  "Simple TLSRoute and listener TLS options",
+			paths: []string{"services.yml", "tlsroute/with_listener_tls_options.yml"},
+			entryPoints: map[string]Entrypoint{"tls": {
+				Address: ":9001",
+			}},
+			expected: &dynamic.Configuration{
+				UDP: &dynamic.UDPConfiguration{
+					Routers:  map[string]*dynamic.UDPRouter{},
+					Services: map[string]*dynamic.UDPService{},
+				},
+				TCP: &dynamic.TCPConfiguration{
+					Routers: map[string]*dynamic.TCPRouter{
+						"deny-unknown-host": {
+							Rule:     "HostSNI(`*`) && !ALPN(`h2`) && !ALPN(`http/1.1`)",
+							Priority: 1,
+							Service:  "deny-unknown-host",
+							TLS:      &dynamic.RouterTCPTLSConfig{},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5": {
+							EntryPoints: []string{"tls"},
+							Service:     "tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-wrr",
+							Rule:        `HostSNI("foo.com")`,
+							Priority:    7,
+							RuleSyntax:  "default",
+							TLS: &dynamic.RouterTCPTLSConfig{
+								Options: makeListenerTLSOptionsName(kindGateway, "default", "my-gateway", "tls"),
+							},
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway", Namespace: "default", Name: "my-gateway", Path: "/spec/listeners/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/parentRefs/0"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0"},
+									},
+								},
+							},
+						},
+					},
+					Middlewares: map[string]*dynamic.TCPMiddleware{},
+					Services: map[string]*dynamic.TCPService{
+						"deny-unknown-host": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-wrr": {
+							Weighted: &dynamic.TCPWeightedRoundRobin{
+								Services: []dynamic.TCPWRRService{
+									{
+										Name:   "tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-svc-default-whoami-0",
+										Weight: new(1),
+									},
+								},
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0/backendRefs"},
+									},
+								},
+							},
+						},
+						"tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-svc-default-whoami-0": {
+							LoadBalancer: &dynamic.TCPServersLoadBalancer{
+								Servers: []dynamic.TCPServer{
+									{
+										Address: "10.10.0.1:80",
+										TLS:     true,
+									},
+									{
+										Address: "10.10.0.2:80",
+										TLS:     true,
+									},
+								},
+								ServersTransport: "tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-svc-default-whoami-0",
+							},
+							Metadata: &dynamic.ServiceMetadata{
+								Kubernetes: &dynamic.KubernetesServiceMetadata{
+									Primary: &dynamic.KubernetesRef{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami"},
+									Sources: dynamic.KubernetesSources{
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/metadata/annotations"},
+										{Version: "v1", Kind: "Service", Namespace: "default", Name: "whoami", Path: "/spec/ports/1"},
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "TLSRoute", Namespace: "default", Name: "tls-app-1", Path: "/spec/rules/0/backendRefs/0"},
+									},
+									ServicePort: "80",
+								},
+							},
+						},
+					},
+					ServersTransports: map[string]*dynamic.TCPServersTransport{
+						"tlsroute-default-tls-app-1-gw-default-my-gateway-ep-tls-0-5c999a999d12ac0531c5-svc-default-whoami-0": {
+							TLS: &dynamic.TLSClientConfig{
+								ServerName: "whoami",
+							},
+							Metadata: &dynamic.Metadata{
+								Kubernetes: &dynamic.KubernetesMetadata{
+									Primary: &dynamic.KubernetesRef{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "BackendTLSPolicy", Namespace: "default", Name: "policy-1"},
+									Sources: dynamic.KubernetesSources{
+										{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "BackendTLSPolicy", Namespace: "default", Name: "policy-1", Path: "/spec"},
+									},
+								},
+							},
+						},
+					},
+				},
+				HTTP: &dynamic.HTTPConfiguration{
+					Routers:           map[string]*dynamic.Router{},
+					Middlewares:       map[string]*dynamic.Middleware{},
+					Services:          map[string]*dynamic.Service{},
+					ServersTransports: map[string]*dynamic.ServersTransport{},
+				},
+				TLS: &dynamic.TLSConfiguration{
+					Options: map[string]tls.Options{
+						makeListenerTLSOptionsName(kindGateway, "default", "my-gateway", "tls"): {
+							MinVersion:       "VersionTLS13",
+							CurvePreferences: []string{"X25519MLKEM768"},
+							CipherSuites:     tls.DefaultTLSOptions.CipherSuites,
+							ALPNProtocols:    tls.DefaultTLSOptions.ALPNProtocols,
+						},
+					},
+					Certificates: []*tls.CertAndStores{
+						{
+							CertFile: types.FileOrContent(listenerCert),
+							KeyFile:  types.FileOrContent(listenerKey),
+						},
+					},
+				},
+			},
+		},
+		{
 			desc:  "TLSRoute with nil endpointslice port name",
 			paths: []string{"services.yml", "tlsroute/with_nil_endpointslice_port_name.yml"},
 			entryPoints: map[string]Entrypoint{
@@ -21933,7 +22430,7 @@ func Test_loadGatewayListeners(t *testing.T) {
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
 			conf := &dynamic.Configuration{TLS: &dynamic.TLSConfiguration{}}
-			listeners := p.loadGatewayListeners(t.Context(), test.gateway, nil, newListenerClaims(map[gatev1.PortNumber]*tls.ClientAuth{}, map[gatev1.PortNumber][]listenerFiltersClaim{}), conf)
+			listeners := p.loadGatewayListeners(t.Context(), test.gateway, nil, newListenerClaims(map[gatev1.PortNumber]*tls.ClientAuth{}, map[gatev1.PortNumber][]httpListenerClaim{}), conf)
 
 			require.Len(t, listeners, 1)
 			assert.Equal(t, test.expectedAttached, listeners[0].Attached)
@@ -22076,16 +22573,16 @@ func Test_loadGatewayListeners_frontendValidationConflict(t *testing.T) {
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
 			frontendValidations := map[gatev1.PortNumber]*tls.ClientAuth{}
-			listenerFilters := map[gatev1.PortNumber][]listenerFiltersClaim{}
+			httpListeners := map[gatev1.PortNumber][]httpListenerClaim{}
 			conf := &dynamic.Configuration{TLS: &dynamic.TLSConfiguration{}}
 
 			gateway := newGateway("my-gateway", nil, newValidation("ca-configmap", gatev1.AllowValidOnly))
-			listeners := p.loadGatewayListeners(t.Context(), gateway, nil, newListenerClaims(frontendValidations, listenerFilters), conf)
+			listeners := p.loadGatewayListeners(t.Context(), gateway, nil, newListenerClaims(frontendValidations, httpListeners), conf)
 			require.Len(t, listeners, 1)
 			require.True(t, listeners[0].Attached)
 
 			gateway = newGateway("my-other-gateway", test.hostname, test.validation)
-			listeners = p.loadGatewayListeners(t.Context(), gateway, nil, newListenerClaims(frontendValidations, listenerFilters), conf)
+			listeners = p.loadGatewayListeners(t.Context(), gateway, nil, newListenerClaims(frontendValidations, httpListeners), conf)
 			require.Len(t, listeners, 1)
 			assert.Equal(t, test.expectedAttached, listeners[0].Attached)
 
@@ -22103,6 +22600,225 @@ func Test_loadGatewayListeners_frontendValidationConflict(t *testing.T) {
 			assert.Len(t, conf.TLS.Certificates, expectedCertificates)
 		})
 	}
+}
+
+func Test_loadGatewayListeners_tlsOptions(t *testing.T) {
+	k8sObjects, gwObjects := readResources(t, []string{"frontend_validation_ca_refs.yml"})
+
+	kubeClient := kubefake.NewClientset(k8sObjects...)
+	gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+
+	client := NewClient(&Provider{}, kubeClient, gwClient)
+
+	eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+	require.NoError(t, err)
+	<-eventCh
+
+	p := Provider{
+		EntryPoints: map[string]Entrypoint{"websecure": {Address: ":443"}},
+		k8sClient:   client,
+	}
+
+	newGateway := func(name string, protocol gatev1.ProtocolType, hostname string, options map[gatev1.AnnotationKey]gatev1.AnnotationValue) *gatev1.Gateway {
+		return &gatev1.Gateway{
+			Name:       name,
+			Namespace:  "default",
+			Generation: 1,
+			Spec: gatev1.GatewaySpec{
+				Listeners: []gatev1.Listener{
+					{
+						Name:     "listener",
+						Protocol: protocol,
+						Port:     443,
+						Hostname: new(gatev1.Hostname(hostname)),
+						TLS: &gatev1.ListenerTLSConfig{
+							CertificateRefs: []gatev1.SecretObjectReference{
+								{Kind: new(gatev1.Kind("Secret")), Group: new(gatev1.Group("")), Name: "tls-secret"},
+							},
+							Options: options,
+						},
+					},
+				},
+			},
+		}
+	}
+
+	options := map[gatev1.AnnotationKey]gatev1.AnnotationValue{
+		"traefik.io/tls-min-version":       "VersionTLS13",
+		"traefik.io/tls-max-version":       "VersionTLS13",
+		"traefik.io/tls-cipher-suites":     "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+		"traefik.io/tls-curve-preferences": "X25519MLKEM768",
+		"traefik.io/tls-sni-strict":        "true",
+		"example.com/other-option":         "ignored",
+	}
+
+	expectedTLSOptions := tls.Options{
+		MinVersion:       "VersionTLS13",
+		MaxVersion:       "VersionTLS13",
+		CipherSuites:     []string{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"},
+		CurvePreferences: []string{"X25519MLKEM768"},
+		SniStrict:        true,
+		ALPNProtocols:    tls.DefaultTLSOptions.ALPNProtocols,
+	}
+
+	testCases := []struct {
+		desc             string
+		protocol         gatev1.ProtocolType
+		hostname         string
+		options          map[gatev1.AnnotationKey]gatev1.AnnotationValue
+		expectedReason   string
+		expectedMessage  string
+		expectedTLSConf  map[string]tls.Options
+		expectedTLSOptsN string
+	}{
+		{
+			desc:     "the TLS options of an HTTPS listener are set on its parent router",
+			protocol: gatev1.HTTPSProtocolType,
+			hostname: "bar.com",
+			options:  options,
+			expectedTLSConf: map[string]tls.Options{
+				makeListenerRouterName(uniqListener{epName: "websecure", protocol: gatev1.HTTPSProtocolType, port: 443}, "foo.com"): {
+					ALPNProtocols: tls.DefaultTLSOptions.ALPNProtocols,
+					CipherSuites:  tls.DefaultTLSOptions.CipherSuites,
+				},
+				makeListenerRouterName(uniqListener{epName: "websecure", protocol: gatev1.HTTPSProtocolType, port: 443}, "bar.com"): expectedTLSOptions,
+			},
+		},
+		{
+			desc:             "the TLS options of a TLS listener are named after it",
+			protocol:         gatev1.TLSProtocolType,
+			hostname:         "bar.com",
+			options:          options,
+			expectedTLSOptsN: makeListenerTLSOptionsName(kindGateway, "default", "younger", "listener"),
+			expectedTLSConf: map[string]tls.Options{
+				makeListenerRouterName(uniqListener{epName: "websecure", protocol: gatev1.HTTPSProtocolType, port: 443}, "foo.com"): {
+					ALPNProtocols: tls.DefaultTLSOptions.ALPNProtocols,
+					CipherSuites:  tls.DefaultTLSOptions.CipherSuites,
+				},
+				makeListenerTLSOptionsName(kindGateway, "default", "younger", "listener"): expectedTLSOptions,
+			},
+		},
+		{
+			desc:            "an unsupported TLS option rejects the listener",
+			protocol:        gatev1.HTTPSProtocolType,
+			hostname:        "bar.com",
+			options:         map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-curve-preference": "X25519MLKEM768"},
+			expectedReason:  "InvalidTLSConfiguration",
+			expectedMessage: `unsupported TLS option "traefik.io/tls-curve-preference"`,
+		},
+		{
+			desc:            "an invalid TLS option value rejects the listener",
+			protocol:        gatev1.HTTPSProtocolType,
+			hostname:        "bar.com",
+			options:         map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-curve-preferences": "foo"},
+			expectedReason:  "InvalidTLSConfiguration",
+			expectedMessage: `invalid TLS option "traefik.io/tls-curve-preferences": unknown curve "foo"`,
+		},
+		{
+			desc:            "other TLS options than an older Gateway on an overlapping hostname reject the listener",
+			protocol:        gatev1.HTTPSProtocolType,
+			hostname:        "foo.com",
+			options:         options,
+			expectedReason:  string(listenerReasonTLSOptionsConflict),
+			expectedMessage: "An older Gateway already declares different TLS options for an overlapping hostname on this port",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			frontendValidations := map[gatev1.PortNumber]*tls.ClientAuth{}
+			httpListeners := map[gatev1.PortNumber][]httpListenerClaim{}
+			conf := &dynamic.Configuration{
+				HTTP: &dynamic.HTTPConfiguration{Routers: map[string]*dynamic.Router{}},
+				TLS:  &dynamic.TLSConfiguration{Options: map[string]tls.Options{}},
+			}
+
+			older := newGateway("older", gatev1.HTTPSProtocolType, "foo.com", nil)
+			olderListeners := p.loadGatewayListeners(t.Context(), older, nil, newListenerClaims(frontendValidations, httpListeners), conf)
+			require.Len(t, olderListeners, 1)
+			require.True(t, olderListeners[0].Attached)
+
+			younger := newGateway("younger", test.protocol, test.hostname, test.options)
+			youngerListeners := p.loadGatewayListeners(t.Context(), younger, nil, newListenerClaims(frontendValidations, httpListeners), conf)
+			require.Len(t, youngerListeners, 1)
+
+			if test.expectedReason != "" {
+				assert.False(t, youngerListeners[0].Attached)
+				assert.Len(t, httpListeners[443], 1)
+
+				accepted := meta.FindStatusCondition(youngerListeners[0].Status.Conditions, string(gatev1.ListenerConditionAccepted))
+				require.NotNil(t, accepted)
+				assert.Equal(t, metav1.ConditionFalse, accepted.Status)
+				assert.Equal(t, test.expectedReason, accepted.Reason)
+				assert.Equal(t, test.expectedMessage, accepted.Message)
+
+				return
+			}
+
+			require.True(t, youngerListeners[0].Attached)
+			assert.Equal(t, test.expectedTLSOptsN, youngerListeners[0].TLSOptionsName)
+
+			p.buildListenerRouters([]gatewayWithListeners{
+				{gateway: older, listeners: olderListeners},
+				{gateway: younger, listeners: youngerListeners},
+			}, frontendValidations, conf)
+
+			assert.Equal(t, test.expectedTLSConf, conf.TLS.Options)
+		})
+	}
+}
+
+func Test_loadGatewayListeners_tlsOptions_rejectedListenerClaims(t *testing.T) {
+	k8sObjects, gwObjects := readResources(t, []string{"frontend_validation_ca_refs.yml"})
+
+	kubeClient := kubefake.NewClientset(k8sObjects...)
+	gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+
+	client := NewClient(&Provider{}, kubeClient, gwClient)
+
+	eventCh, err := client.WatchAll(t.Context(), nil, make(chan struct{}))
+	require.NoError(t, err)
+	<-eventCh
+
+	p := Provider{
+		EntryPoints: map[string]Entrypoint{"websecure": {Address: ":443"}},
+		k8sClient:   client,
+	}
+
+	gateway := &gatev1.Gateway{
+		Name:       "gateway",
+		Namespace:  "default",
+		Generation: 1,
+		Spec: gatev1.GatewaySpec{
+			Listeners: []gatev1.Listener{
+				{
+					Name:     "listener",
+					Protocol: gatev1.HTTPSProtocolType,
+					Port:     443,
+					TLS: &gatev1.ListenerTLSConfig{
+						CertificateRefs: []gatev1.SecretObjectReference{
+							{Kind: new(gatev1.Kind("Secret")), Group: new(gatev1.Group("")), Name: "tls-secret"},
+						},
+						Options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-min-version": "foo"},
+					},
+				},
+			},
+		},
+	}
+
+	frontendValidations := map[gatev1.PortNumber]*tls.ClientAuth{}
+	httpListeners := map[gatev1.PortNumber][]httpListenerClaim{}
+	conf := &dynamic.Configuration{
+		HTTP: &dynamic.HTTPConfiguration{Routers: map[string]*dynamic.Router{}},
+		TLS:  &dynamic.TLSConfiguration{Options: map[string]tls.Options{}},
+	}
+
+	listeners := p.loadGatewayListeners(t.Context(), gateway, nil, newListenerClaims(frontendValidations, httpListeners), conf)
+	require.Len(t, listeners, 1)
+
+	assert.False(t, listeners[0].Attached)
+	assert.Empty(t, frontendValidations)
+	assert.Empty(t, httpListeners)
 }
 
 func TestLoadHTTPRoutes_listenerFilters(t *testing.T) {
@@ -22573,18 +23289,18 @@ func Test_loadGatewayListeners_listenerFiltersConflict(t *testing.T) {
 			t.Parallel()
 
 			frontendValidations := map[gatev1.PortNumber]*tls.ClientAuth{}
-			listenerFilters := map[gatev1.PortNumber][]listenerFiltersClaim{}
+			httpListeners := map[gatev1.PortNumber][]httpListenerClaim{}
 			conf := &dynamic.Configuration{
 				HTTP: &dynamic.HTTPConfiguration{Middlewares: map[string]*dynamic.Middleware{}},
 				TLS:  &dynamic.TLSConfiguration{},
 			}
 
-			listeners := p.loadGatewayListeners(t.Context(), newGateway("older", test.older), nil, newListenerClaims(frontendValidations, listenerFilters), conf)
+			listeners := p.loadGatewayListeners(t.Context(), newGateway("older", test.older), nil, newListenerClaims(frontendValidations, httpListeners), conf)
 			for i, l := range listeners {
 				require.Equal(t, !test.older[i].invalid, l.Attached)
 			}
 
-			listeners = p.loadGatewayListeners(t.Context(), newGateway("younger", test.younger), nil, newListenerClaims(frontendValidations, listenerFilters), conf)
+			listeners = p.loadGatewayListeners(t.Context(), newGateway("younger", test.younger), nil, newListenerClaims(frontendValidations, httpListeners), conf)
 			require.Len(t, listeners, len(test.expected))
 
 			for i, l := range listeners {
@@ -22634,7 +23350,7 @@ func Test_loadGatewayListeners_listenerFiltersProtocol(t *testing.T) {
 		HTTP: &dynamic.HTTPConfiguration{Middlewares: map[string]*dynamic.Middleware{}},
 		TLS:  &dynamic.TLSConfiguration{},
 	}
-	claims := newListenerClaims(map[gatev1.PortNumber]*tls.ClientAuth{}, map[gatev1.PortNumber][]listenerFiltersClaim{})
+	claims := newListenerClaims(map[gatev1.PortNumber]*tls.ClientAuth{}, map[gatev1.PortNumber][]httpListenerClaim{})
 
 	listeners := p.loadGatewayListeners(t.Context(), gateway, nil, claims, conf)
 	require.Len(t, listeners, 1)
@@ -22680,7 +23396,7 @@ func Test_loadGatewayListeners_listenerSetFilters(t *testing.T) {
 		HTTP: &dynamic.HTTPConfiguration{Middlewares: map[string]*dynamic.Middleware{}},
 		TLS:  &dynamic.TLSConfiguration{},
 	}
-	claims := newListenerClaims(map[gatev1.PortNumber]*tls.ClientAuth{}, map[gatev1.PortNumber][]listenerFiltersClaim{})
+	claims := newListenerClaims(map[gatev1.PortNumber]*tls.ClientAuth{}, map[gatev1.PortNumber][]httpListenerClaim{})
 
 	listeners := p.loadGatewayListeners(t.Context(), gateway, listenerSet, claims, conf)
 	require.Len(t, listeners, 1)
@@ -22996,6 +23712,64 @@ func TestProvider_BuildConfiguration_TLSCertificatesOrder(t *testing.T) {
 	}
 
 	assert.Equal(t, []string{"bar.example.com", "foo.example.com", "default-b.example.com", "default-a.example.com"}, commonNames)
+}
+
+func Test_applyTLSOptions_invalid(t *testing.T) {
+	testCases := []struct {
+		desc     string
+		options  map[gatev1.AnnotationKey]gatev1.AnnotationValue
+		expected string
+	}{
+		{
+			desc: "unsupported option",
+			options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{
+				"traefik.io/tls-min-version":       "VersionTLS13",
+				"traefik.io/tls-curve-preference":  "X25519MLKEM768",
+				"example.com/tls-curve-preference": "X25519MLKEM768",
+			},
+			expected: `unsupported TLS option "traefik.io/tls-curve-preference"`,
+		},
+		{
+			desc:     "unknown minimum version",
+			options:  map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-min-version": "1.3"},
+			expected: `invalid TLS option "traefik.io/tls-min-version": unknown version "1.3"`,
+		},
+		{
+			desc:     "unknown maximum version",
+			options:  map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-max-version": "1.3"},
+			expected: `invalid TLS option "traefik.io/tls-max-version": unknown version "1.3"`,
+		},
+		{
+			desc:     "unknown cipher suite",
+			options:  map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-cipher-suites": "TLS_AES_128_GCM_SHA256,foo"},
+			expected: `invalid TLS option "traefik.io/tls-cipher-suites": unknown cipher suite "foo"`,
+		},
+		{
+			desc:     "unknown curve",
+			options:  map[gatev1.AnnotationKey]gatev1.AnnotationValue{"traefik.io/tls-curve-preferences": ""},
+			expected: `invalid TLS option "traefik.io/tls-curve-preferences": unknown curve ""`,
+		},
+		{
+			desc: "minimum version above the maximum version",
+			options: map[gatev1.AnnotationKey]gatev1.AnnotationValue{
+				"traefik.io/tls-min-version": "VersionTLS13",
+				"traefik.io/tls-max-version": "VersionTLS12",
+			},
+			expected: "invalid TLS options: minimum version VersionTLS13 is above the maximum version VersionTLS12",
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			err := applyTLSOptions(&dynamic.ServersTransport{}, test.options)
+			require.EqualError(t, err, test.expected)
+
+			err = applyTCPTLSOptions(&dynamic.TLSClientConfig{}, test.options)
+			require.EqualError(t, err, test.expected)
+		})
+	}
 }
 
 func TestProvider_BuildConfiguration_BackendTLSPolicyAncestorNamespace(t *testing.T) {
@@ -23759,7 +24533,7 @@ func Test_loadListenerSetListeners(t *testing.T) {
 				gateway.Spec.AllowedListeners = test.allowedListeners
 			}
 
-			claims := newListenerClaims(map[gatev1.PortNumber]*tls.ClientAuth{}, map[gatev1.PortNumber][]listenerFiltersClaim{})
+			claims := newListenerClaims(map[gatev1.PortNumber]*tls.ClientAuth{}, map[gatev1.PortNumber][]httpListenerClaim{})
 			if test.gatewayListener != nil {
 				gatewayWithListener := gateway.DeepCopy()
 				gatewayWithListener.Spec.Listeners = []gatev1.Listener{*test.gatewayListener}
