@@ -108,16 +108,6 @@ func (r *StatusReport) RecordListenerSetStatus(listenerSet ktypes.NamespacedName
 	r.listenerSets[listenerSet] = status
 }
 
-// When the last parent is refused there is no replacement status to trigger the merge.
-func (r *StatusReport) clearRefusedRouteParents(routes map[ktypes.NamespacedName]gatev1.RouteStatus, route metav1.Object, parents []gatev1.RouteParentStatus) {
-	for _, parent := range parents {
-		if isRefusedListenerSetParent(route.GetNamespace(), parent, r.gatewayListeners) {
-			routes[ktypes.NamespacedName{Namespace: route.GetNamespace(), Name: route.GetName()}] = gatev1.RouteStatus{}
-			return
-		}
-	}
-}
-
 func (r *StatusReport) RecordHTTPRouteStatus(route ktypes.NamespacedName, status gatev1.RouteParentStatus) {
 	r.httpRoutes[route] = gatev1.RouteStatus{
 		Parents: append(r.httpRoutes[route].Parents, status),
@@ -156,5 +146,15 @@ func (r *StatusReport) RecordBackendTLSPolicyStatus(policy ktypes.NamespacedName
 
 	r.backendTLSPolicies[policy] = gatev1.PolicyStatus{
 		Ancestors: append(ancestors, status), // Add the new status to the existing ancestors statuses.
+	}
+}
+
+// When the last parent is refused there is no replacement status to trigger the merge.
+func (r *StatusReport) clearRefusedRouteParents(routes map[ktypes.NamespacedName]gatev1.RouteStatus, route metav1.Object, parents []gatev1.RouteParentStatus) {
+	for _, parent := range parents {
+		if isRefusedListenerSetParent(route.GetNamespace(), parent, r.gatewayListeners) {
+			routes[ktypes.NamespacedName{Namespace: route.GetNamespace(), Name: route.GetName()}] = gatev1.RouteStatus{}
+			return
+		}
 	}
 }
