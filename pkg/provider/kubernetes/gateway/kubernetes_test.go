@@ -20586,6 +20586,63 @@ func Test_loadRoutes_multipleGatewaysParentRefs(t *testing.T) {
 	}
 }
 
+func Test_loadHTTPRoute_refusedListenerSet(t *testing.T) {
+	k8sObjects, gwObjects := readResources(t, []string{"services.yml", "mixed/with_listenerset_not_allowed.yml"})
+	gwClient := newGatewaySimpleClientSet(t, gwObjects...)
+	routes := gwClient.GatewayV1().HTTPRoutes("default")
+	route, err := routes.Get(t.Context(), "http-app-1", metav1.GetOptions{})
+	require.NoError(t, err)
+
+	// The ListenerSet was accepted before the Gateway restricted its allowed listeners.
+	stale := gatev1.RouteParentStatus{
+		ControllerName: controllerName,
+		ParentRef:      route.Spec.ParentRefs[0],
+		Conditions: []metav1.Condition{{
+			Type:   string(gatev1.RouteConditionAccepted),
+			Status: metav1.ConditionTrue,
+		}},
+	}
+	route.Status.Parents = []gatev1.RouteParentStatus{stale}
+	_, err = routes.UpdateStatus(t.Context(), route, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	otherController := stale
+	otherController.ControllerName = "example.com/other-controller"
+	otherNamespace := stale
+	otherNamespace.ParentRef.Namespace = new(gatev1.Namespace("other"))
+
+	mixed := route.DeepCopy()
+	mixed.Name = "mixed"
+	mixed.Spec.ParentRefs = append(mixed.Spec.ParentRefs, gatev1.ParentReference{Name: "my-gateway"}, otherNamespace.ParentRef)
+	mixed.Status.Parents = append(mixed.Status.Parents, otherController, otherNamespace)
+	_, err = routes.Create(t.Context(), mixed, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	client := NewClient(&Provider{}, kubefake.NewClientset(k8sObjects...), gwClient)
+	eventCh, err := client.WatchAll(t.Context(), nil, t.Context().Done())
+	require.NoError(t, err)
+	<-eventCh
+
+	p := Provider{
+		EntryPoints: map[string]Entrypoint{"web": {Address: ":80"}, "web2": {Address: ":8080"}},
+		k8sClient:   client,
+	}
+
+	_, report, err := p.BuildConfiguration(t.Context())
+	require.NoError(t, err)
+	report.Flush(t.Context(), client)
+
+	route, err = routes.Get(t.Context(), route.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Empty(t, route.Status.Parents)
+
+	mixed, err = routes.Get(t.Context(), mixed.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Len(t, mixed.Status.Parents, 3)
+	assert.Equal(t, gatev1.ObjectName("my-gateway"), mixed.Status.Parents[0].ParentRef.Name)
+	assert.ElementsMatch(t, []gatev1.RouteParentStatus{otherController, otherNamespace}, mixed.Status.Parents[1:])
+}
+
 func Test_loadHTTPAndGRPCRoutes_hostnameConflict(t *testing.T) {
 	testCases := []struct {
 		desc            string
@@ -24541,12 +24598,15 @@ func Test_loadListenerSetListeners(t *testing.T) {
 			}
 
 			statusReport := newStatusReport()
-			listeners := p.loadListenerSetListeners(t.Context(), gateway, test.listenerSets, claims, &dynamic.Configuration{TLS: &dynamic.TLSConfiguration{}}, statusReport)
+			listeners, refused := p.loadListenerSetListeners(t.Context(), gateway, test.listenerSets, claims, &dynamic.Configuration{TLS: &dynamic.TLSConfiguration{}}, statusReport)
 			require.Len(t, listeners, len(test.wantListeners))
 
+			require.Len(t, refused, len(test.wantNotAllowed))
 			require.Len(t, statusReport.listenerSets, len(test.wantNotAllowed))
 			for _, name := range test.wantNotAllowed {
-				status, ok := statusReport.listenerSets[ktypes.NamespacedName{Namespace: "default", Name: name}]
+				key := ktypes.NamespacedName{Namespace: "default", Name: name}
+				assert.Contains(t, refused, key)
+				status, ok := statusReport.listenerSets[key]
 				require.True(t, ok)
 				require.Len(t, status.Conditions, 2)
 				for _, condition := range status.Conditions {

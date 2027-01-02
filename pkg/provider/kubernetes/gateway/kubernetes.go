@@ -225,8 +225,10 @@ type gatewayListener struct {
 }
 
 type gatewayWithListeners struct {
-	gateway   *gatev1.Gateway
-	listeners []gatewayListener
+	gateway             *gatev1.Gateway
+	listeners           []gatewayListener
+	refusedListenerSets []ktypes.NamespacedName
+
 	// errResolvedRefsCondition is the ResolvedRefs condition reporting an unresolved Gateway own reference,
 	// nil when they are all resolved.
 	errResolvedRefsCondition *metav1.Condition
@@ -464,7 +466,8 @@ func (p *Provider) BuildConfiguration(ctx context.Context) (*dynamic.Configurati
 
 		listeners := p.loadGatewayListeners(logger.WithContext(ctx), gateway, nil, claims, conf)
 
-		listeners = append(listeners, p.loadListenerSetListeners(logger.WithContext(ctx), gateway, listenerSets, claims, conf, statusReport)...)
+		setListeners, refusedListenerSets := p.loadListenerSetListeners(logger.WithContext(ctx), gateway, listenerSets, claims, conf, statusReport)
+		listeners = append(listeners, setListeners...)
 
 		// The backend TLS configuration is defined at the Gateway level,
 		// so the ListenerSet listeners use the one of their parent Gateway.
@@ -477,6 +480,7 @@ func (p *Provider) BuildConfiguration(ctx context.Context) (*dynamic.Configurati
 		gatewaysWithListeners = append(gatewaysWithListeners, gatewayWithListeners{
 			gateway:                  gateway,
 			listeners:                listeners,
+			refusedListenerSets:      refusedListenerSets,
 			errResolvedRefsCondition: errResolvedRefsCondition,
 		})
 	}
@@ -1285,8 +1289,9 @@ func makeListenerFiltersConditions(generation int64, conditionType gatev1.Listen
 
 // loadListenerSetListeners loads the listeners of the ListenerSets referencing the given Gateway,
 // and reports the status of the ones its AllowedListeners policy refuses.
-func (p *Provider) loadListenerSetListeners(ctx context.Context, gateway *gatev1.Gateway, listenerSets []*gatev1.ListenerSet, claims *listenerClaims, conf *dynamic.Configuration, statusReport *StatusReport) []gatewayListener {
+func (p *Provider) loadListenerSetListeners(ctx context.Context, gateway *gatev1.Gateway, listenerSets []*gatev1.ListenerSet, claims *listenerClaims, conf *dynamic.Configuration, statusReport *StatusReport) ([]gatewayListener, []ktypes.NamespacedName) {
 	var listeners []gatewayListener
+	var refused []ktypes.NamespacedName
 	for _, listenerSet := range listenerSets {
 		if !listenerSetRefsGateway(listenerSet, gateway) {
 			continue
@@ -1299,7 +1304,9 @@ func (p *Provider) loadListenerSetListeners(ctx context.Context, gateway *gatev1
 				Msg("ListenerSet not allowed by Gateway's AllowedListeners")
 
 			const message = "ListenerSet is not allowed by the Gateway's AllowedListeners policy"
-			statusReport.RecordListenerSetStatus(ktypes.NamespacedName{Namespace: listenerSet.Namespace, Name: listenerSet.Name}, gatev1.ListenerSetStatus{
+			name := ktypes.NamespacedName{Namespace: listenerSet.Namespace, Name: listenerSet.Name}
+			refused = append(refused, name)
+			statusReport.RecordListenerSetStatus(name, gatev1.ListenerSetStatus{
 				Conditions: []metav1.Condition{
 					makeListenerSetCondition(gatev1.ListenerSetConditionAccepted, metav1.ConditionFalse, listenerSet.Generation, string(gatev1.ListenerSetReasonNotAllowed), message),
 					makeListenerSetCondition(gatev1.ListenerSetConditionProgrammed, metav1.ConditionFalse, listenerSet.Generation, string(gatev1.ListenerSetReasonNotAllowed), message),
@@ -1312,7 +1319,7 @@ func (p *Provider) loadListenerSetListeners(ctx context.Context, gateway *gatev1
 		listeners = append(listeners, p.loadGatewayListeners(ctx, gateway, listenerSet, claims, conf)...)
 	}
 
-	return listeners
+	return listeners, refused
 }
 
 type frontendValidation struct {

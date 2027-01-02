@@ -931,6 +931,22 @@ func newExternalClusterClientsets(endpoint, caFilePath string, token types.FileO
 	return createClientsetsFromConfig(config, qps, burst)
 }
 
+// A refused ListenerSet no longer serves listeners, but this instance still owns its route statuses.
+func isRefusedListenerSetParent(routeNamespace string, parent gatev1.RouteParentStatus, gateways []gatewayWithListeners) bool {
+	ref := parent.ParentRef
+	if parent.ControllerName != controllerName || ptr.Deref(ref.Kind, kindGateway) != kindListenerSet || ptr.Deref(ref.Group, gatev1.GroupName) != gatev1.GroupName {
+		return false
+	}
+
+	name := ktypes.NamespacedName{
+		Namespace: string(ptr.Deref(ref.Namespace, gatev1.Namespace(routeNamespace))),
+		Name:      string(ref.Name),
+	}
+	return slices.ContainsFunc(gateways, func(gateway gatewayWithListeners) bool {
+		return slices.Contains(gateway.refusedListenerSets, name)
+	})
+}
+
 // mergeRouteParentStatuses returns the desired parentStatuses augmented with the current parentStatuses Traefik does not own.
 func mergeRouteParentStatuses(routeNamespace string, currentParents, desiredParents []gatev1.RouteParentStatus, gateways []gatewayWithListeners) []gatev1.RouteParentStatus {
 	parentStatuses := make([]gatev1.RouteParentStatus, len(desiredParents))
@@ -946,14 +962,14 @@ func mergeRouteParentStatuses(routeNamespace string, currentParents, desiredPare
 		// TODO: Implement a mechanism to clean up old parentStatus for gateways that no instance manages.
 		// Also, keep statuses from gateways managed by other Traefik instances.
 		// We consider a status managed by the current instance when the parentRef targets one of the managed gateways.
-		// A ListenerSet parentRef is managed when one of the managed gateways loads the listeners of that ListenerSet.
+		// A managed Gateway owns the status of a ListenerSet even when it refuses its listeners.
 		// SectionName or Port is not used.
 		owner := listenerOwner{
 			Kind:      string(ptr.Deref(currentParent.ParentRef.Kind, kindGateway)),
 			Namespace: string(ptr.Deref(currentParent.ParentRef.Namespace, gatev1.Namespace(routeNamespace))),
 			Name:      string(currentParent.ParentRef.Name),
 		}
-		if gatewayForOwner(gateways, owner) == nil {
+		if gatewayForOwner(gateways, owner) == nil && !isRefusedListenerSetParent(routeNamespace, currentParent, gateways) {
 			parentStatuses = append(parentStatuses, currentParent)
 		}
 	}
