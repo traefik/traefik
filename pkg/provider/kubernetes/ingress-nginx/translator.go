@@ -472,13 +472,15 @@ func appendNonCanaryRule(rule string, c *canaryConfig) string {
 	return fmt.Sprintf("(%s) && (%s)", rule, strings.Join(rules, " || "))
 }
 
+// appendLimitAllowlistRule restricts rule to the allowlisted client IPs.
+// The ClientIP matcher takes a single IP or CIDR, so each entry gets its own matcher.
 func appendLimitAllowlistRule(rule string, allowlist []string) string {
-	quoted := make([]string, 0, len(allowlist))
+	matchers := make([]string, 0, len(allowlist))
 	for _, cidr := range allowlist {
-		quoted = append(quoted, fmt.Sprintf("%q", cidr))
+		matchers = append(matchers, fmt.Sprintf("ClientIP(%q)", cidr))
 	}
 
-	return fmt.Sprintf("(%s) && ClientIP(%s)", rule, strings.Join(quoted, ", "))
+	return fmt.Sprintf("(%s) && (%s)", rule, strings.Join(matchers, " || "))
 }
 
 // buildSticky returns a Sticky model if the affinity model is set to "cookie" and nil otherwise.

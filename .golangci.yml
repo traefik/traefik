@@ -48,6 +48,7 @@ linters:
     - testpackage # Too strict
     - tparallel # Not relevant
     - varnamelen # Not relevant
+    - wastedassign # Too slow on the large Kubernetes providers test cases, mostly covered by ineffassign
     - wrapcheck # Too strict
     - wsl # Too strict
     - wsl_v5 # Too strict

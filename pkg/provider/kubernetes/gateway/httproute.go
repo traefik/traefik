@@ -668,13 +668,25 @@ func (p *Provider) loadHTTPServers(gatewayName, gatewayNamespace, namespace stri
 			serversTransport, resolvedRefCondition = p.loadServersTransport(namespace, policy, listener.BackendClientCertificates)
 
 			policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, resolvedRefCondition)
+
+			// An invalid TLS option rejects the policy as an unresolved reference does,
+			// so that the backend is not reached with TLS settings weaker than the ones the policy asks for.
+			var errReason gatev1.PolicyConditionReason
+			var errMessage string
 			if resolvedRefCondition.Status == metav1.ConditionFalse {
+				errReason, errMessage = gatev1.BackendTLSPolicyReasonNoValidCACertificate, resolvedRefCondition.Message
+			} else if err := applyTLSOptions(serversTransport, policy.Spec.Options); err != nil {
+				errReason, errMessage = gatev1.PolicyReasonInvalid, err.Error()
+			}
+
+			if errReason != "" {
 				policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, metav1.Condition{
 					Type:               string(gatev1.PolicyConditionAccepted),
 					Status:             metav1.ConditionFalse,
 					ObservedGeneration: policy.Generation,
 					LastTransitionTime: metav1.Now(),
-					Reason:             string(gatev1.BackendTLSPolicyReasonNoValidCACertificate),
+					Reason:             string(errReason),
+					Message:            errMessage,
 				})
 			} else {
 				policyAncestorStatus.Conditions = append(policyAncestorStatus.Conditions, metav1.Condition{
@@ -690,14 +702,14 @@ func (p *Provider) loadHTTPServers(gatewayName, gatewayNamespace, namespace stri
 
 			// When something wen wrong during the loading of a ServersTransport,
 			// we stop here and return a route condition error.
-			if resolvedRefCondition.Status == metav1.ConditionFalse {
+			if errReason != "" {
 				return nil, nil, nil, &metav1.Condition{
 					Type:               string(gatev1.RouteConditionResolvedRefs),
 					Status:             metav1.ConditionFalse,
 					ObservedGeneration: route.Generation,
 					LastTransitionTime: metav1.Now(),
 					Reason:             string(gatev1.RouteReasonRefNotPermitted),
-					Message:            fmt.Sprintf("Cannot apply BackendTLSPolicy for Service %s/%s: %s", namespace, string(backendRef.Name), resolvedRefCondition.Message),
+					Message:            fmt.Sprintf("Cannot apply BackendTLSPolicy for Service %s/%s: %s", namespace, string(backendRef.Name), errMessage),
 				}
 			}
 
@@ -898,6 +910,106 @@ func (p *Provider) loadServersTransport(namespace string, policy *gatev1.Backend
 		LastTransitionTime: metav1.Now(),
 		Reason:             string(gatev1.BackendTLSPolicyReasonResolvedRefs),
 	}
+}
+
+// backendTLSOptions holds the TLS settings from the options of a BackendTLSPolicy.
+type backendTLSOptions struct {
+	MinVersion       string
+	MaxVersion       string
+	CipherSuites     []string
+	CurvePreferences []string
+}
+
+// applyTLSOptions sets the TLS settings from the BackendTLSPolicy options on the given ServersTransport.
+// The options of the other implementations are ignored.
+func applyTLSOptions(st *dynamic.ServersTransport, options map[gatev1.AnnotationKey]gatev1.AnnotationValue) error {
+	opts, err := parseTLSOptions(options)
+	if err != nil {
+		return err
+	}
+
+	st.MinVersion = opts.MinVersion
+	st.MaxVersion = opts.MaxVersion
+	st.CipherSuites = opts.CipherSuites
+	st.CurvePreferences = opts.CurvePreferences
+
+	return nil
+}
+
+// applyTCPTLSOptions sets the TLS settings from the BackendTLSPolicy options on the given TCP ServersTransport TLS configuration.
+// The options of the other implementations are ignored.
+func applyTCPTLSOptions(tlsConfig *dynamic.TLSClientConfig, options map[gatev1.AnnotationKey]gatev1.AnnotationValue) error {
+	opts, err := parseTLSOptions(options)
+	if err != nil {
+		return err
+	}
+
+	tlsConfig.MinVersion = opts.MinVersion
+	tlsConfig.MaxVersion = opts.MaxVersion
+	tlsConfig.CipherSuites = opts.CipherSuites
+	tlsConfig.CurvePreferences = opts.CurvePreferences
+
+	return nil
+}
+
+// parseTLSOptions reads and validates the TLS settings from the BackendTLSPolicy options.
+// The options of the other implementations are ignored.
+func parseTLSOptions(options map[gatev1.AnnotationKey]gatev1.AnnotationValue) (backendTLSOptions, error) {
+	var opts backendTLSOptions
+
+	// The options are sorted to report a stable error.
+	for _, key := range slices.Sorted(maps.Keys(options)) {
+		if !strings.HasPrefix(string(key), annotationsPrefix) {
+			continue
+		}
+
+		value := string(options[key])
+
+		switch key {
+		case tlsOptionMinVersion:
+			if _, ok := tls.MinVersion[value]; !ok {
+				return backendTLSOptions{}, fmt.Errorf("invalid TLS option %q: unknown version %q", key, value)
+			}
+			opts.MinVersion = value
+		case tlsOptionMaxVersion:
+			if _, ok := tls.MaxVersion[value]; !ok {
+				return backendTLSOptions{}, fmt.Errorf("invalid TLS option %q: unknown version %q", key, value)
+			}
+			opts.MaxVersion = value
+		case tlsOptionCipherSuites:
+			opts.CipherSuites = splitTLSOption(value)
+			for _, cipherSuite := range opts.CipherSuites {
+				if _, ok := tls.CipherSuites[cipherSuite]; !ok {
+					return backendTLSOptions{}, fmt.Errorf("invalid TLS option %q: unknown cipher suite %q", key, cipherSuite)
+				}
+			}
+		case tlsOptionCurvePreferences:
+			opts.CurvePreferences = splitTLSOption(value)
+			for _, curve := range opts.CurvePreferences {
+				if _, ok := tls.CurveIDs[curve]; !ok {
+					return backendTLSOptions{}, fmt.Errorf("invalid TLS option %q: unknown curve %q", key, curve)
+				}
+			}
+		default:
+			return backendTLSOptions{}, fmt.Errorf("unsupported TLS option %q", key)
+		}
+	}
+
+	// An invalid TLS setting would make the ServersTransport fall back on the default TLS configuration.
+	if opts.MaxVersion != "" && tls.MinVersion[opts.MinVersion] > tls.MaxVersion[opts.MaxVersion] {
+		return backendTLSOptions{}, fmt.Errorf("invalid TLS options: minimum version %s is above the maximum version %s", opts.MinVersion, opts.MaxVersion)
+	}
+
+	return opts, nil
+}
+
+func splitTLSOption(value string) []string {
+	var values []string
+	for v := range strings.SplitSeq(value, ",") {
+		values = append(values, strings.TrimSpace(v))
+	}
+
+	return values
 }
 
 func buildHostRule(hostnames []gatev1.Hostname) (string, int) {
